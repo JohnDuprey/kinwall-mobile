@@ -16,6 +16,19 @@ extension View {
     }
 }
 
+/// A page's first load (nothing kept from last time): a spinner with words, since a bare spinner in
+/// a List row can look like an empty row.
+struct LoadingRow: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().frame(width: 20)
+            Text(text).foregroundStyle(.secondary)
+        }
+    }
+}
+
 private struct WhenShown: ViewModifier {
     @Environment(\.watchPage) private var current
     let page: WatchDestination

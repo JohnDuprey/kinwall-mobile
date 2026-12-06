@@ -58,6 +58,17 @@ import Testing
         #expect(p.applied(to: [milk], list: "L").count == 1 && p.changes.count == 2)
     }
 
+    @Test func pagesKeepWhatTheyLastLoaded() throws {
+        let defaults = try #require(UserDefaults(suiteName: "WatchCacheTests"))
+        defer { defaults.removePersistentDomain(forName: "WatchCacheTests") }
+        let chores = [ChoreDay(id: "c1", title: "Feed the dog", emoji: nil, memberId: "m1", points: 1, completed: false, completedBy: nil, checklist: nil)]
+        WatchCache.save(chores, "chores", defaults)
+        let back: [ChoreDay]? = WatchCache.load("chores", defaults)
+        #expect(back == chores)
+        let missing: [ChoreDay]? = WatchCache.load("nothing", defaults)
+        #expect(missing == nil)
+    }
+
     @Test func waitingChangesSurviveARestart() throws {
         let defaults = try #require(UserDefaults(suiteName: "WatchExtrasTests"))
         defer { defaults.removePersistentDomain(forName: "WatchExtrasTests") }

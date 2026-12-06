@@ -50,7 +50,7 @@ struct PointsView: View {
                 if off {
                     Text("Chores are turned off in Kinwall.").foregroundStyle(.secondary)
                 } else if phase == .loading && member == nil {
-                    ProgressView()
+                    LoadingRow("Loading points…")
                 } else if phase == .failed && member == nil {
                     Text("Can't reach Kinwall right now").foregroundStyle(.secondary)
                     Button("Try again") { Task { await load() } }
@@ -116,7 +116,7 @@ struct MessagesView: View {
                     Text("Can't reach Kinwall right now").foregroundStyle(.secondary)
                     Button("Try again") { Task { await load() } }
                 } else {
-                    ProgressView()
+                    LoadingRow("Loading messages…")
                 }
             }
             .navigationTitle("Messages")
@@ -157,7 +157,7 @@ struct FamilyView: View {
                     Text("Can't reach Kinwall right now").foregroundStyle(.secondary)
                     Button("Try again") { Task { await load() } }
                 } else {
-                    ProgressView()
+                    LoadingRow("Loading the family…")
                 }
             }
             .navigationTitle("Family")

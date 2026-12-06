@@ -35,7 +35,7 @@ struct TodayView: View {
                 } else if failed {
                     Text("Can't reach Kinwall right now").foregroundStyle(.secondary)
                 } else {
-                    ProgressView()
+                    LoadingRow("Loading today…")
                 }
             }
             .navigationTitle("Today")
@@ -58,10 +58,20 @@ struct TodayView: View {
         }
     }
 
+    /// Opens with today's board from last time (WatchCache), then refreshes it.
     private func load() async {
+        if board == nil, let cached: Board = WatchCache.load("today"), cached.today == HouseholdDate.key(timezone: nil) {
+            board = cached
+            members = WatchCache.load("members") ?? []
+        }
         async let m = client.members()
-        do { board = try await client.board(days: 1); failed = false } catch { failed = board == nil }
+        do {
+            let fresh = try await client.board(days: 1)
+            board = fresh; failed = false
+            WatchCache.save(fresh, "today")
+        } catch { failed = board == nil }
         members = (try? await m) ?? members
+        WatchCache.save(members, "members")
     }
 }
 
@@ -85,7 +95,7 @@ struct ChoresView: View {
                 if off {
                     Text("Chores are turned off in Kinwall.").foregroundStyle(.secondary)
                 } else if phase == .loading && members.isEmpty { // a reload keeps the list on screen
-                    ProgressView()
+                    LoadingRow("Loading chores…")
                 } else if phase == .failed {
                     Text("Can't reach Kinwall right now").foregroundStyle(.secondary)
                     Button("Try again") { Task { await load() } }
@@ -175,7 +185,13 @@ struct ChoresView: View {
         await load()
     }
 
+    /// What My chores keeps between launches (WatchCache): today's list, shown at once, then refreshed.
+    private struct Kept: Codable { let day: String; let timezone: String?; let members: [Member]; let chores: [ChoreDay] }
+
     private func load() async {
+        if members.isEmpty, let kept: Kept = WatchCache.load("chores"), kept.day == HouseholdDate.key(timezone: kept.timezone) {
+            (day, members, chores) = (kept.day, kept.members, kept.chores)
+        }
         phase = .loading
         phase = await WatchLoadPhase.completing {
             let settings = try? await client.settings()
@@ -187,7 +203,9 @@ struct ChoresView: View {
             async let m = client.members()
             async let c = client.chores(on: day)
             (members, chores) = try await (m, c)
+            WatchCache.save(Kept(day: day, timezone: settings?.timezone, members: members, chores: chores), "chores")
         }
+        if phase == .failed && !members.isEmpty { phase = .loaded } // offline: keep showing what's kept
     }
 }
 
@@ -220,7 +238,7 @@ struct CheckInView: View {
                 if off {
                     Text("Check-ins are turned off in Kinwall.").foregroundStyle(.secondary)
                 } else if phase == .loading && check == nil {
-                    ProgressView()
+                    LoadingRow("Loading your check-in…")
                 } else if phase == .failed && check == nil {
                     Text("Can't reach Kinwall right now").foregroundStyle(.secondary)
                     Button("Try again") { Task { await load() } }
@@ -234,7 +252,7 @@ struct CheckInView: View {
                     step(check, person)
                     if let saveError { Text(saveError).font(.footnote).foregroundStyle(.red) }
                 } else {
-                    ProgressView()
+                    LoadingRow("Loading your check-in…")
                 }
             }
             .navigationTitle("Check-in")
@@ -364,7 +382,7 @@ struct MedsView: View {
                         }
                     }
                 } else {
-                    ProgressView()
+                    LoadingRow("Checking medicines…")
                 }
             }
             .navigationTitle("💊 Take now")
@@ -400,7 +418,7 @@ struct ListsView: View {
             List {
                 switch state {
                 case .off: Text("Lists are turned off in Kinwall.").foregroundStyle(.secondary)
-                case .loading: ProgressView()
+                case .loading: LoadingRow("Loading lists…")
                 case .failed: Text("Can't reach Kinwall right now").foregroundStyle(.secondary)
                 case .loaded:
                     if state.isEmpty { Text("No lists yet").foregroundStyle(.secondary) }
@@ -423,11 +441,15 @@ struct ListsView: View {
     }
 
     private func load() async {
+        if state.isLoading, let kept: [FamilyList] = WatchCache.load("lists") { state = .loaded(kept) } // last time's, then refreshed
         var pending = PendingListChanges.load()
         if !pending.isEmpty { await pending.flush(client); pending.save() }
         if await !client.features().lists { state = .off; return }
-        do { state = .loaded(try await client.lists()) }
-        catch { if state.lists.isEmpty { state = .failed } }
+        do {
+            let lists = try await client.lists()
+            state = .loaded(lists)
+            WatchCache.save(lists, "lists")
+        } catch { if state.lists.isEmpty { state = .failed } }
     }
 }
 
