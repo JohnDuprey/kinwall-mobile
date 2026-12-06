@@ -97,17 +97,17 @@ struct FamilyActivity: View {
 struct SmallActivity: View {
     let context: ActivityViewContext<KinwallActivityAttributes>
     var body: some View {
-        // What it is on top, the countdown (or count) big under it, and a cooking timer's button
-        // centered on the right: the number is what a glance at the wrist is for.
+        // The Watch app's Timers row (targets/watch/TimerRow.swift): the countdown big, what it is
+        // under it, what it's for under that, and a cooking timer's round button on the right.
+        let about = context.attributes.kind == "medication" || context.headline.localizedCaseInsensitiveContains(context.attributes.name) ? nil : context.attributes.name
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(context.attributes.icon).font(.footnote)
-                    Text(context.headline).font(.footnote.weight(.semibold)).foregroundStyle(context.due ? ActivityTheme.accent : .primary).lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true) // wraps to a second line instead of cutting off
-                }
-                Trailing(context: context).font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(ActivityTheme.accent)
-                    .lineLimit(1).minimumScaleFactor(0.6)
+            VStack(alignment: .leading, spacing: 1) {
+                // The countdown keeps its size; the headline takes the second line only when no detail line follows.
+                Trailing(context: context, alignment: .leading).font(.title2.weight(.semibold)).foregroundStyle(ActivityTheme.accent)
+                    .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
+                Text(context.headline).font(.headline).foregroundStyle(context.due ? ActivityTheme.accent : .primary)
+                    .lineLimit(about == nil ? 2 : 1).minimumScaleFactor(0.85)
+                if let about { Text("\(context.attributes.icon) \(about)").font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if context.attributes.kind == "cooking" { CookingTimerButton(context: context, size: 40) }
@@ -173,13 +173,15 @@ extension ActivityViewContext<KinwallActivityAttributes> {
 /// The countdown, or what the activity counts.
 struct Trailing: View {
     let context: ActivityViewContext<KinwallActivityAttributes>
+    /// A widget's live countdown fills its row, so it needs telling which edge to keep to.
+    var alignment: TextAlignment = .trailing
     var body: some View {
         if context.attributes.kind == "shopping" {
             Text("\(context.s.count) left").monospacedDigit()
         } else if let left = context.s.left {
             Text(Duration.seconds(ceil(left / 1000)).formatted(.time(pattern: left >= 3_600_000 ? .hourMinuteSecond : .minuteSecond))).monospacedDigit()
         } else if let date = context.s.date, !context.due {
-            Text(timerInterval: Date.now...max(date, .now), countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
+            Text(timerInterval: Date.now...max(date, .now), countsDown: true).monospacedDigit().multilineTextAlignment(alignment)
         } else {
             Text(context.attributes.kind == "cooking" ? "Done" : "Now")
         }
@@ -191,41 +193,39 @@ struct Trailing: View {
 struct LockScreenActivity: View {
     let context: ActivityViewContext<KinwallActivityAttributes>
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(context.attributes.icon).font(.title3)
-                Text(lead).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
-                Spacer(minLength: 8)
-                Trailing(context: context).font(.title2.weight(.semibold)).foregroundStyle(ActivityTheme.accent).lineLimit(1).frame(maxWidth: 110, alignment: .trailing)
-                if context.attributes.kind == "cooking" { CookingTimerButton(context: context) }
+        // Like the Watch's Timers row and small card, with the Lock Screen's room: what the number
+        // means in small type, the countdown (or count) large, the headline and its details under
+        // it, a cooking timer's round button on the right, and any other buttons along the bottom.
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(context.attributes.icon) \(lead)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                    Trailing(context: context, alignment: .leading).font(.system(size: 40, weight: .semibold, design: .rounded)).foregroundStyle(ActivityTheme.accent)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Text(context.headline).font(.headline).foregroundStyle(context.due ? ActivityTheme.accent : .primary).lineLimit(2)
+                    if let line = context.stepLine { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                    if context.attributes.kind == "event", let location = context.s.event?.location { Text(location).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                    if context.attributes.kind == "shopping" { ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary) }
+                    if context.attributes.kind == "medication" { Text(context.medicationLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if context.attributes.kind == "cooking" { CookingTimerButton(context: context, size: 56) }
             }
-            Text(context.headline).font(.headline).foregroundStyle(context.due ? ActivityTheme.accent : .primary).lineLimit(2)
-            if let line = context.stepLine { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
-            if context.attributes.kind == "event" {
-                if let location = context.s.event?.location { Text(location).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
-                EventStopButton(context: context)
-            }
-            if context.attributes.kind == "shopping" {
-                ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary)
-                ShoppingButtons(context: context)
-            }
-            if context.attributes.kind == "medication" {
-                Text(context.medicationLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                DoseButtons(context: context)
-            }
+            if context.attributes.kind == "event" { EventStopButton(context: context) }
+            if context.attributes.kind == "shopping" { ShoppingButtons(context: context) }
+            if context.attributes.kind == "medication" { DoseButtons(context: context) }
         }
         .padding(16)
     }
 
-    /// Leave / prep: "Soccer practice · leave in" before the countdown; the others: their name (a
-    /// cooking timer's step goes under its headline).
+    /// What the big number means: "Leave in", "Starts in", "Start prep in"; otherwise the recipe,
+    /// store or medicine label (a medicine's is generic unless the device opted into names).
     private var lead: String {
         switch context.attributes.kind {
         case "event": context.s.detail ?? "Event"
-        case "leave": context.due ? context.attributes.name : "\(context.attributes.name) · leave in"
-        case "prep": context.due ? context.attributes.name : "\(context.attributes.name) · start prep in"
-        // Shopping: the count is on the right; where things are goes under the item (ShoppingLineView).
-        default: context.attributes.name // a medicine: the web app's label, generic unless the device opted into names
+        case "leave": context.due ? context.attributes.name : "Leave in"
+        case "prep": context.due ? context.attributes.name : "Start prep in"
+        default: context.attributes.name
         }
     }
 }
@@ -318,17 +318,18 @@ struct EventStopButton: View {
 
 struct CookingTimerButton: View {
     let context: ActivityViewContext<KinwallActivityAttributes>
-    /// 44 on the Lock Screen and in the Dynamic Island; smaller in the small (Watch, CarPlay) card.
+    /// 44 in the Dynamic Island; 56 on the Lock Screen; 40 in the small (Watch, CarPlay) card.
     var size: CGFloat = 44
     var body: some View {
         if !context.due, let id = context.s.timerId, let end = context.s.timerEnd {
             let paused = context.s.left != nil
             let intent = SetCookingTimerIntent(timerId: id, start: paused, endsAt: end, revision: context.s.nativeRevision ?? "")
             let label = Label(paused ? "Start" : "Pause", systemImage: paused ? "play.fill" : "pause.fill").labelStyle(.iconOnly)
-            if size < 44 {
-                // The small card: a drawn circle, since a bordered button keeps a wide minimum on the Watch.
+            if size != 44 {
+                // A drawn circle of exactly this size: the small card's (a bordered button keeps a wide
+                // minimum on the Watch) and the Lock Screen's.
                 Button(intent: intent) {
-                    label.font(.body.weight(.semibold)).foregroundStyle(ActivityTheme.accent)
+                    label.font(size > 44 ? .title2.weight(.semibold) : .body.weight(.semibold)).foregroundStyle(ActivityTheme.accent)
                         .frame(width: size, height: size).background(Circle().fill(ActivityTheme.accent.opacity(0.25)))
                 }
                 .buttonStyle(.plain)
