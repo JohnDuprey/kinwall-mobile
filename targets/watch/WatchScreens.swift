@@ -46,7 +46,7 @@ struct TodayView: View {
 
     private func row(_ label: String, _ e: BoardEvent) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption2.weight(.heavy)).foregroundStyle(.orange)
+            Text(label).font(.caption2.weight(.heavy)).foregroundStyle(Color.kinwallAccent)
             Text(e.title).font(.headline).lineLimit(2)
             if label == "NOW", let end = e.endDate {
                 Text("ends in \(end, style: .timer)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
@@ -132,7 +132,7 @@ struct ChoresView: View {
             switch timers.running(chore.id, phone: link.phoneTimers) {
             case .until(let end):
                 Label { Text(timerInterval: Date.now...max(end, .now), countsDown: true).monospacedDigit() } icon: { Image(systemName: "timer") }
-                    .foregroundStyle(.orange).padding(.leading, 24)
+                    .foregroundStyle(Color.kinwallAccent).padding(.leading, 24)
             case .paused(let left):
                 Label("Paused · \(Duration.seconds(left).formatted(.time(pattern: .minuteSecond))) left", systemImage: "pause.circle")
                     .foregroundStyle(.secondary).padding(.leading, 24)

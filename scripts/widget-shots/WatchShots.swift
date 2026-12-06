@@ -26,8 +26,8 @@ let sizes: [WidgetFamily: CGSize] = [.accessoryRectangular: CGSize(width: 172, h
 @MainActor func timersPage() {
     let soon = Date.now.addingTimeInterval(192)
     let rows: [TimerRow] = [
-        TimerRow(name: "10 min", detail: "Timer", end: soon, action: .init(label: "Pause", systemImage: "pause.fill", tint: .orange) {}),
-        TimerRow(name: "Rice", detail: "Tuesday Tacos · Step 3 · Simmer", left: 84, action: .init(label: "Start", systemImage: "play.fill", tint: .orange) {}),
+        TimerRow(name: "10 min", detail: "Timer", end: soon, action: .init(label: "Pause", systemImage: "pause.fill", tint: .kinwallAccent) {}),
+        TimerRow(name: "Rice", detail: "Tuesday Tacos · Step 3 · Simmer", left: 84, action: .init(label: "Start", systemImage: "play.fill", tint: .kinwallAccent) {}),
         TimerRow(name: "Pasta", detail: "Tuesday Tacos", end: .now.addingTimeInterval(-20)),
         TimerRow(name: "Practice piano", end: .now.addingTimeInterval(900), action: .init(label: "Mark done", systemImage: "checkmark", tint: .green) {}),
     ]

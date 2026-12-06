@@ -17,9 +17,9 @@ struct TimerRow: View {
                     if let left {
                         Text(Duration.seconds(left).formatted(.time(pattern: .minuteSecond))).foregroundStyle(.secondary)
                     } else if let end, end > .now {
-                        Text(timerInterval: Date.now...end, countsDown: true).foregroundStyle(.orange)
+                        Text(timerInterval: Date.now...end, countsDown: true).foregroundStyle(Color.kinwallAccent)
                     } else {
-                        Text("Time's up").foregroundStyle(.orange)
+                        Text("Time's up").foregroundStyle(Color.kinwallAccent)
                     }
                 }
                 .font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
@@ -39,4 +39,10 @@ struct TimerRow: View {
         }
         .padding(.vertical, 2)
     }
+}
+
+extension Color {
+    /// The Watch app's accent: the Live Activities' blue on dark (ActivityTheme.accentOnDark in
+    /// targets/widgets/LiveActivities.swift), so a timer looks the same in the app and the Smart Stack.
+    static let kinwallAccent = Color(red: 0x6C / 255, green: 0xB4 / 255, blue: 0xEE / 255)
 }
