@@ -46,11 +46,13 @@ public class KinwallNativeModule: Module {
         AsyncFunction("routineApply") { (json: String) in try await RoutineMode.apply(json: json) }
         Events("watchStateChanged", "activityToken", "link", "cookingTimerChanged")
         Function("cookingTimerChanges") { CookingTimerControls.changes() }
-        OnCreate {
+        // Weak all the way down: the observers and watch.onChange outlive this closure, and a strong
+        // outer capture would make the inner [weak self] pointless.
+        OnCreate { [weak self] in
             NotificationCenter.default.addObserver(forName: CookingTimerControls.changed, object: nil, queue: .main) { [weak self] _ in self?.sendEvent("cookingTimerChanged") }
             NotificationCenter.default.addObserver(forName: PendingLink.posted, object: nil, queue: .main) { [weak self] _ in self?.sendEvent("link") }
-            self.watch.onChange = { [weak self] in self?.sendEvent("watchStateChanged") }
-            self.watch.start()
+            self?.watch.onChange = { [weak self] in self?.sendEvent("watchStateChanged") }
+            self?.watch.start()
             LiveActivities.watchPush { [weak self] token in self?.emitActivityToken(token) }
         }
         Function("activityPushTokens") { () -> [[String: Any]] in
@@ -61,7 +63,7 @@ public class KinwallNativeModule: Module {
         /// Live Activities (LiveActivities.swift): `payload` is the web app's JSON for that kind; a
         /// cooking one also sets its timers' alarms (CookingAlarms.swift).
         /// `colors` the family's (#RRGGBB bg, fg, accent), or nil for Kinwall's.
-        AsyncFunction("activitySet") { (kind: String, payload: String, colors: [String: String]?) in
+        AsyncFunction("activitySet") { [weak self] (kind: String, payload: String, colors: [String: String]?) in
             let theme = colors.flatMap { c in c["bg"].flatMap { bg in c["fg"].flatMap { fg in c["accent"].map { KinwallActivityAttributes.Colors(bg: bg, fg: fg, accent: $0) } } } }
             if kind == "cooking" { try await CookingTimerControls.set(json: payload, colors: theme); return }
             try await LiveActivities.set(kind: kind, json: payload, colors: theme) { [weak self] token in self?.emitActivityToken(token) }
