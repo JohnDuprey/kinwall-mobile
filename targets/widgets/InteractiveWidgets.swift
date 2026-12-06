@@ -69,9 +69,9 @@ struct ChoresView: View {
 
     var body: some View {
         if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.off { ProblemView(problem: .choresOff) } else {
-            let limit = family == .systemLarge ? 8 : 3
+            let limit = family == .systemLarge ? 8 : family == .systemMedium ? 6 : 3
             let left = entry.chores.filter { !$0.isTicked }.count
-            VStack(alignment: .leading, spacing: family == .systemSmall ? 5 : 6) {
+            VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : family == .systemSmall ? 5 : 6) {
                 HStack {
                     Text(entry.member.map { "\($0.avatar ?? "") \($0.name)".uppercased() } ?? "CHORES").font(.caption.weight(.heavy)).foregroundStyle(Palette.accent).lineLimit(1)
                     Spacer()
@@ -79,18 +79,24 @@ struct ChoresView: View {
                         Text(left == 0 ? "All done 🎉" : "\(left) left").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     }
                 }
-                if entry.chores.isEmpty { Text("No chores today.").font(family == .systemSmall ? .footnote : .subheadline).foregroundStyle(.secondary) }
-                ForEach(entry.chores.prefix(limit)) { chore in row(chore) }
-                Spacer(minLength: 0)
+                if entry.chores.isEmpty {
+                    EmptyNote(icon: "checkmark.seal", text: "No chores today")
+                } else {
+                    TwoColumns(items: Array(entry.chores.prefix(limit)), split: family == .systemMedium) { row($0) }
+                    Spacer(minLength: 0)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
+    /// Small, and medium in two columns: the chore's emoji is the checkbox, so the title gets the
+    /// width (and two lines).
+    private var compact: Bool { family == .systemSmall || (family == .systemMedium && entry.chores.count > 3) }
+
     @ViewBuilder private func row(_ chore: ChoreDay) -> some View {
-        let label = HStack(spacing: family == .systemSmall ? 6 : 8) {
-            if family == .systemSmall {
-                // Small: the chore's emoji is the checkbox, so the title gets the width (and two lines).
+        let label = HStack(spacing: compact ? 6 : 8) {
+            if compact {
                 ZStack {
                     Circle().strokeBorder(chore.isTicked ? Color.green : Color.secondary.opacity(0.5), lineWidth: 1.5)
                         .background(Circle().fill(chore.isTicked ? Color.green : Color.clear))
@@ -98,7 +104,7 @@ struct ChoresView: View {
                     else { Text(chore.emoji ?? "⭐").font(.footnote) }
                 }
                 .frame(width: 26, height: 26)
-                Text(chore.title).font(.footnote.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85)
+                Text(chore.title).font(.footnote.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.leading)
                     .strikethrough(chore.isTicked).foregroundStyle(chore.isTicked ? .secondary : .primary)
             } else {
                 Image(systemName: chore.isTicked ? "checkmark.circle.fill" : "circle")
@@ -170,17 +176,19 @@ struct ListWidgetView: View {
     var body: some View {
         if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
             let open = list.items.filter { !$0.done }
-            VStack(alignment: .leading, spacing: 6) {
+            let limit = family == .systemLarge ? 9 : 6
+            VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 6) {
                 HStack {
                     Text("\(list.list.emoji ?? "") \(list.list.name)".uppercased()).font(.caption.weight(.heavy)).foregroundStyle(Palette.accent).lineLimit(1)
                     Spacer()
                     Text(open.isEmpty ? "All done 🎉" : "\(open.count) left").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                ForEach(open.prefix(family == .systemLarge ? 9 : 3)) { item in
+                if open.isEmpty { EmptyNote(icon: "checkmark.circle", text: "Nothing left on \(list.list.name)") }
+                TwoColumns(items: Array(open.prefix(limit)), split: family == .systemMedium) { item in
                     let label = HStack(spacing: 8) {
                         Image(systemName: "circle").font(.title3).foregroundStyle(.secondary)
-                        Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if let q = item.quantity, !q.isEmpty { Text(q).font(.caption).foregroundStyle(.secondary) }
+                        Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1).layoutPriority(1)
+                        if let q = item.quantity, !q.isEmpty { Text(q).font(.caption).foregroundStyle(.secondary).lineLimit(1) } // gives way to the title
                         Spacer(minLength: 0)
                     }
                     if entry.demo {
@@ -190,12 +198,31 @@ struct ListWidgetView: View {
                             .buttonStyle(.plain)
                     }
                 }
-                if open.count > (family == .systemLarge ? 9 : 3) { Text("+\(open.count - (family == .systemLarge ? 9 : 3)) more").font(.caption).foregroundStyle(.secondary) }
-                Spacer(minLength: 0)
+                if open.count > limit { Text("+\(open.count - limit) more").font(.caption).foregroundStyle(.secondary) }
+                if !open.isEmpty { Spacer(minLength: 0) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             Text("Choose a list: press and hold, then Edit Widget.").font(.caption).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// Rows down one column, or (medium, more than three) down two side by side, so a wide widget
+/// uses its width: the first three on the left, the rest on the right.
+struct TwoColumns<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    let split: Bool
+    @ViewBuilder let row: (Item) -> Row
+    var body: some View {
+        if split && items.count > 3 {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) { ForEach(items.prefix(3)) { row($0) } }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) { ForEach(items.dropFirst(3)) { row($0) } }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            ForEach(items) { row($0) }
         }
     }
 }

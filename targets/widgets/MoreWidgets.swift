@@ -112,8 +112,7 @@ struct TakeNowView: View {
                         }
                         if entry.doses.count > 1 { Text("+\(entry.doses.count - 1) more").font(.caption2).foregroundStyle(.secondary) }
                     } else {
-                        Text("Nothing due").font(.subheadline).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
+                        EmptyNote(icon: "checkmark.circle", text: "Nothing due")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

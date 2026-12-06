@@ -106,6 +106,7 @@ struct NextEventView: View {
                     }
                 } else {
                     Text("Nothing more today").font(.headline)
+                    Text("Enjoy the evening.").font(.caption)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -189,15 +190,16 @@ struct MedsDueView: View {
         let n = entry.count ?? 0
         switch family {
         case .accessoryRectangular:
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text(entry.off ? "💊 Medicine is off" : entry.count == nil ? "💊 Open Take now to refresh" : n == 0 ? "💊 Nothing due" : "💊 \(n) due")
-                    Spacer(minLength: 2)
-                    if let at = entry.doses?.first?.dueDate {
-                        Text(at, style: .time)
-                    }
-                }.font(.caption.weight(.semibold)).lineLimit(1)
+            // Three lines like Next event: what it is, how many, and when the first one was due.
+            VStack(alignment: .leading, spacing: 1) {
+                Text("💊 Take now").font(.caption.weight(.semibold)).widgetAccentable()
+                Text(entry.off ? "Medicine is off" : entry.count == nil ? "Open to refresh" : n == 0 ? "Nothing due" : n == 1 ? "1 due" : "\(n) due")
+                    .font(.headline).lineLimit(1)
+                if n > 0, let at = entry.doses?.first?.dueDate {
+                    Text("since \(at.formatted(date: .omitted, time: .shortened))").font(.caption)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         case .accessoryInline: Text(entry.off ? "💊 Off" : entry.count == nil ? "💊 Open Take now" : n == 0 ? "💊 Nothing due" : "💊 \(n) due")
         case .accessoryCorner: Image(systemName: "pills.fill").widgetLabel { Text(entry.off ? "Off" : entry.count == nil ? "Open Take now" : n == 0 ? "None due" : "\(n) due") }
         default:

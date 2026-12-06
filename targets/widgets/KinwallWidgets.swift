@@ -125,12 +125,27 @@ struct ProblemView: View {
         case .checkInsOff: ("moon.zzz", "Check-ins are turned off in Kinwall")
         case .medicineOff: ("moon.zzz", "Medicine is turned off in Kinwall")
         }
-        VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: icon).foregroundStyle(.secondary)
-            Text(text)
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.title3).foregroundStyle(.secondary)
+            Text(text).font(.caption.weight(.semibold)).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Nothing to show under a widget's header ("No chores today."): centered in the space that's left.
+struct EmptyNote: View {
+    let icon: String
+    let text: String
+    var detail: String? = nil
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).font(.title3).foregroundStyle(.secondary)
+            Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -155,10 +170,13 @@ struct NowNextView: View {
         let (now, next) = entry.nowNext
         switch family {
         case .accessoryInline:
-            if let next { Text("\(next.title) · \(next.timeText)") } else { Text("Nothing more today") }
+            if entry.problem == .signedOut { Text("Open Kinwall to sign in") } else if let next { Text("\(next.title) · \(next.timeText)") } else { Text("Nothing more today") }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
-                if let next {
+                if entry.problem == .signedOut {
+                    Text("Kinwall").font(.headline).widgetAccentable()
+                    Text("Open Kinwall to sign in").font(.caption)
+                } else if let next {
                     Text(next.title).font(.headline).widgetAccentable().lineLimit(1)
                     Text(next.timeText).font(.caption)
                     if let leave = next.leaveDate, leave > entry.date { Text("🚗 leave in \(leave, style: .timer)").font(.caption).monospacedDigit() }
@@ -167,14 +185,21 @@ struct NowNextView: View {
                 }
             }
         default:
-            if let problem = entry.problem { ProblemView(problem: problem) } else {
-                VStack(alignment: .leading, spacing: family == .systemSmall ? 6 : 8) {
+            if let problem = entry.problem { ProblemView(problem: problem) } else if now == nil && next == nil {
+                EmptyNote(icon: "calendar", text: "Nothing more today", detail: "Enjoy the evening.")
+            } else if family == .systemMedium {
+                // Medium: Now and Next side by side, centered top to bottom.
+                HStack(alignment: .top, spacing: 12) {
+                    if let now { row(label: "NOW", event: now, strong: true).frame(maxWidth: .infinity, alignment: .leading) }
+                    if now != nil && next != nil { Divider() }
+                    if let next { row(label: "NEXT", event: next, strong: true).frame(maxWidth: .infinity, alignment: .leading) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
                     if let now { row(label: "NOW", event: now, strong: true) }
                     if let next { row(label: "NEXT", event: next, strong: now == nil) }
-                    if now == nil && next == nil {
-                        Text("Nothing more today").font(.headline)
-                        Text("Enjoy the evening.").font(.caption).foregroundStyle(.secondary)
-                    }
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -216,20 +241,40 @@ struct TodayView: View {
 
     var body: some View {
         if let problem = entry.problem { ProblemView(problem: problem) } else {
-            let events = entry.todayEvents.prefix(family == .systemLarge ? 7 : 3)
+            let large = family == .systemLarge
+            let chores = entry.board?.chores ?? []
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("TODAY").font(.caption.weight(.heavy)).foregroundStyle(Palette.accent)
-                    Spacer()
-                    let chores = entry.choresLeft
-                    if chores.total > 0 {
-                        Text(chores.remaining == 0 ? "Chores done 🎉" : "\(chores.remaining) chores left")
-                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("TODAY").font(.caption.weight(.heavy)).foregroundStyle(Palette.accent)
+                if large {
+                    // Large: the day's events from the top, each person's chores along the bottom.
+                    events(7)
+                    if !chores.isEmpty {
+                        Divider().padding(.vertical, 2)
+                        ForEach(chores.prefix(4), id: \.memberId) { choreRow($0) }
+                    }
+                } else {
+                    // Medium: events on the left, each person's chores on the right.
+                    HStack(alignment: .top, spacing: 12) {
+                        events(3)
+                        if !chores.isEmpty {
+                            Divider()
+                            VStack(alignment: .leading, spacing: 6) { ForEach(chores.prefix(4), id: \.memberId) { choreRow($0) } }
+                                .frame(width: 112)
+                        }
                     }
                 }
-                if events.isEmpty {
-                    Text("Nothing on the calendar today.").font(.subheadline).foregroundStyle(.secondary)
-                }
+            }
+            .padding(.bottom, large && entry.demo ? 14 : 0) // clear of the Demo badge
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    @ViewBuilder private func events(_ limit: Int) -> some View {
+        let events = entry.todayEvents.prefix(limit)
+        if events.isEmpty {
+            EmptyNote(icon: "calendar", text: "Nothing on the calendar today")
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
                 ForEach(events) { e in
                     HStack(spacing: 8) {
                         RoundedRectangle(cornerRadius: 2).fill(Palette.member(e.color)).frame(width: 4, height: 28)
@@ -239,20 +284,18 @@ struct TodayView: View {
                         }
                     }
                 }
-                if family == .systemLarge, let board = entry.board, !board.chores.isEmpty {
-                    Divider().padding(.vertical, 2)
-                    ForEach(board.chores, id: \.memberId) { c in
-                        HStack(spacing: 8) {
-                            Text(c.avatar ?? "🌟")
-                            Text(c.name ?? "Anyone").font(.caption.weight(.semibold))
-                            Spacer()
-                            Text(c.remaining == 0 ? "done" : "\(c.remaining) left").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private func choreRow(_ c: Board.ChoreProgress) -> some View {
+        HStack(spacing: 6) {
+            Text(c.avatar ?? "🌟").font(.caption)
+            Text(c.name ?? "Anyone").font(.caption.weight(.semibold)).lineLimit(1)
+            Spacer(minLength: 4)
+            Text(c.remaining == 0 ? "done ✓" : "\(c.remaining) left").font(.caption).foregroundStyle(.secondary).fixedSize()
         }
     }
 }

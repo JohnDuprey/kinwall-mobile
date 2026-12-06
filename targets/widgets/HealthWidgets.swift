@@ -30,10 +30,10 @@ enum Owner {
 struct OwnerProblemView: View {
     let owner: Owner
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(spacing: 4) {
             switch owner {
             case .shared:
-                Image(systemName: "person.crop.circle").foregroundStyle(.secondary)
+                Image(systemName: "person.crop.circle").font(.title3).foregroundStyle(.secondary)
                 Text("Only on a person's own device").font(.caption.weight(.semibold))
                 Text("Set who uses this iPhone in Kinwall under Settings → Access.").font(.caption2).foregroundStyle(.secondary)
             case .offline: ProblemView(problem: .offline)
@@ -41,7 +41,8 @@ struct OwnerProblemView: View {
             default: ProblemView(problem: .signedOut)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -56,6 +57,7 @@ struct FocusHidden: ViewModifier {
                 Image(systemName: "moon.fill")
             }
             .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             content
         }
@@ -127,10 +129,12 @@ struct CheckInView: View {
                     row(TempCheck.feelingChoices(custom: check.custom ?? [], limit: 5).map { ("", $0.capitalized, TempCheckAnswerIntent(member: person, field: "feelings", value: $0)) })
                 case .goal:
                     question("Goal for today?")
+                    Spacer(minLength: 0)
                     Link(destination: URL(string: "family.kinwall.app:/open?to=checkin&member=\(person)")!) {
                         Label("Type it in Kinwall", systemImage: "square.and.pencil").font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity).padding(.vertical, 8).background(Capsule().fill(Palette.accent.opacity(0.15)))
+                            .frame(maxWidth: .infinity).padding(.vertical, 10).background(Capsule().fill(Palette.accent.opacity(0.15)))
                     }
+                    Spacer(minLength: 0)
                 case .followup:
                     question("Did you finish your goal?")
                     if let goal = check.goal { Text(goal).font(.caption).foregroundStyle(.secondary).lineLimit(1).privacySensitive() }
@@ -139,13 +143,14 @@ struct CheckInView: View {
                     question("How drained do you feel?")
                     row(TempCheck.drainedAnswers.map { ($0.emoji, $0.label, TempCheckAnswerIntent(member: person, field: "drained", value: $0.key)) })
                 case .done:
-                    Label("Checked in", systemImage: "checkmark.circle").font(.headline).foregroundStyle(.secondary)
+                    EmptyNote(icon: "checkmark.circle", text: "Checked in")
                 case .off:
                     Text("Check-in is off for you. A parent turns it on under Temp check in Kinwall.").font(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, entry.demo ? 12 : 0) // clear of the Demo badge
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if entry.check == nil, entry.person != nil {
             ProblemView(problem: .offline)
         } else {
@@ -165,7 +170,8 @@ struct CheckInView: View {
                     if !a.emoji.isEmpty { Text(a.emoji).font(.title2) }
                     Text(a.label).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                 }
-                .frame(maxWidth: .infinity, minHeight: 44).background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.12)))
+                // The buttons take the height the question leaves, up to a comfortable tap.
+                .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 80).background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.12)))
                 if entry.demo {
                     Link(destination: URL(string: "family.kinwall.app:/open?to=checkin&member=\(DemoFamily.checkInPerson)")!) { label }
                 } else {
@@ -274,7 +280,7 @@ struct BatteryView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } else if entry.battery != nil {
             Text("Turn on the Energy battery in Temp check settings.").font(.caption).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if case .person = entry.owner {
             ProblemView(problem: .offline)
         } else {

@@ -86,16 +86,19 @@ struct FamilyActivity: View {
 struct SmallActivity: View {
     let context: ActivityViewContext<KinwallActivityAttributes>
     var body: some View {
+        // The icon and countdown along the top, the headline (up to two lines) along the bottom.
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(context.attributes.icon)
                 Spacer(minLength: 4)
                 Trailing(context: context).font(.headline).foregroundStyle(ActivityTheme.accent).lineLimit(1)
             }
-            HStack(spacing: 6) {
+            Spacer(minLength: 0)
+            HStack(alignment: .bottom, spacing: 6) {
                 Text(context.headline).font(.subheadline.weight(.semibold)).foregroundStyle(context.due ? ActivityTheme.accent : .primary).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading) // the button at the trailing edge, not just after a short headline
-                if context.attributes.kind == "cooking" { CookingTimerButton(context: context) }
+                if context.attributes.kind == "cooking" { CookingTimerButton(context: context, size: 30) }
             }
         }
         .padding(8)
@@ -304,13 +307,15 @@ struct EventStopButton: View {
 
 struct CookingTimerButton: View {
     let context: ActivityViewContext<KinwallActivityAttributes>
+    /// 44 on the Lock Screen and in the Dynamic Island; smaller in the small (Watch, CarPlay) card.
+    var size: CGFloat = 44
     var body: some View {
         if !context.due, let id = context.s.timerId, let end = context.s.timerEnd {
             let paused = context.s.left != nil
             Button(intent: SetCookingTimerIntent(timerId: id, start: paused, endsAt: end, revision: context.s.nativeRevision ?? "")) {
                 Label(paused ? "Start" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
                     .labelStyle(.iconOnly)
-                    .frame(width: 44, height: 44)
+                    .frame(width: size, height: size)
             }
             .buttonStyle(.bordered).tint(ActivityTheme.accent)
             .font(.subheadline.weight(.semibold))
