@@ -59,9 +59,12 @@ association; installing a build before the hosted response is live can delay lin
 Self-hosted sign-in continues through the system authentication sheet.
 
 **TestFlight runner selection:** `testflight.yml` defaults to **auto**: a Linux controller
-starts the signed `testflight-worker.yml` build on `macos-26` (Apple Silicon). If its upload job
+starts the signed `testflight-worker.yml` build on `xcode-27` (Apple Silicon, Xcode 27 and the
+iOS 27 SDK, which App Store Connect requires from April 2027). If its upload job
 has no runner after three minutes in the queue, the controller cancels that attempt and waits
-for confirmed cancellation before starting `macos-26-intel`. A runner-acquisition failure reported
+for confirmed cancellation before starting `macos-26-intel`. GitHub has no Intel image with Xcode 27,
+so an Intel build still uses Xcode 26: App Store Connect accepts it with a warning until April 2027,
+and refuses it after that. A runner-acquisition failure reported
 by GitHub also permits fallback. Once an ARM runner starts, it is allowed to finish. Compilation,
 signing, upload, permission, and API failures are reported without an Intel retry. Manual runs
 can select **arm** or **intel** explicitly.

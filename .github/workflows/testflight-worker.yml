@@ -48,8 +48,10 @@ jobs:
   upload:
     needs: check
     if: ${{ needs.check.outputs.ready == 'true' }}
-    # Xcode 26 or later: the iOS 17 deployment target, the widgets and the Watch app.
-    runs-on: ${{ inputs.runner == 'arm' && 'macos-26' || 'macos-26-intel' }}
+    # ARM: GitHub's Xcode 27 image, since App Store Connect requires the iOS 27 SDK from April 2027.
+    # There's no Intel Xcode 27 image, so the Intel fallback still builds with Xcode 26 (the iOS 26 SDK).
+    # ponytail: Intel uploads stop being accepted in April 2027; drop the fallback then unless GitHub ships one.
+    runs-on: ${{ inputs.runner == 'arm' && 'xcode-27' || 'macos-26-intel' }}
     timeout-minutes: 90
     environment: release
     permissions:
