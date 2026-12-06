@@ -100,12 +100,23 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         context.isEmpty ? nil : Update(server: context["server"] as? String, key: context["key"] as? String, signedOut: context["signedOut"] as? Bool == true, timers: context["timers"] as? Data)
     }
 
-    /// Pause or Start a timer on the iPhone. Throws when the iPhone can't be reached.
+    /// Pause or Start a timer on the iPhone. The row changes at once (the round trip to the iPhone
+    /// can take a second or more) and goes back if the iPhone can't be reached; the iPhone's next
+    /// list replaces it either way. The message carries the timer as the iPhone last sent it, which
+    /// its revision check expects.
     func setTimer(_ t: PhoneTimer, start: Bool) async throws {
-        guard WCSession.default.isReachable else { throw PhoneUnreachable() }
-        let message: [String: Any] = ["timerId": t.id, "start": start, "endsAt": t.endsAt, "revision": t.nativeRevision ?? ""]
-        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
-            WCSession.default.sendMessage(message, replyHandler: { _ in done.resume() }, errorHandler: { done.resume(throwing: $0) })
+        guard let i = phoneTimers.firstIndex(where: { $0.id == t.id }) else { return }
+        let sent = phoneTimers[i]
+        phoneTimers[i] = sent.toggled(start: start)
+        do {
+            guard WCSession.default.isReachable else { throw PhoneUnreachable() }
+            let message: [String: Any] = ["timerId": sent.id, "start": start, "endsAt": sent.endsAt, "revision": sent.nativeRevision ?? ""]
+            try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+                WCSession.default.sendMessage(message, replyHandler: { _ in done.resume() }, errorHandler: { done.resume(throwing: $0) })
+            }
+        } catch {
+            if let j = phoneTimers.firstIndex(where: { $0.id == t.id }) { phoneTimers[j] = sent }
+            throw error
         }
     }
 

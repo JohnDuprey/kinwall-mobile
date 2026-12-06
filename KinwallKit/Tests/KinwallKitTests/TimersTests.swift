@@ -32,6 +32,16 @@ import Testing
         #expect(w.timers.isEmpty)
     }
 
+    @Test func pauseAndStartShowAtOnce() {
+        let running = PhoneTimer(id: 1, label: "Rice", seconds: 600, endsAt: ms(now) + 90_000, done: false, nativeRevision: "r1")
+        let paused = running.toggled(start: false, at: now)
+        #expect(paused.isPaused && paused.left == 90_000 && paused.nativeRevision == "r1")
+        let later = now.addingTimeInterval(300)
+        let resumed = paused.toggled(start: true, at: later)
+        #expect(resumed.isRunning(at: later) && resumed.endDate == later.addingTimeInterval(90))
+        #expect(running.toggled(start: true, at: now) == running) // already running: nothing to do
+    }
+
     @Test func durationsReadLikeTheWebApp() {
         #expect(durationLabel(minutes: 20) == "20 min")
         #expect(durationLabel(minutes: 90) == "1 hr 30 min")

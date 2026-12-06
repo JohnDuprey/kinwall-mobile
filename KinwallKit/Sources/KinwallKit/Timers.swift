@@ -28,6 +28,15 @@ public struct PhoneTimer: Codable, Identifiable, Hashable, Sendable {
     /// Running and not yet rung at `now` (the phone marks it done only once the page notices).
     public func isRunning(at now: Date = .now) -> Bool { !done && left == nil && endDate > now }
     public var choreId: String? { key.flatMap { $0.hasPrefix("chore:") ? String($0.dropFirst(6)) : nil } }
+
+    /// What the Watch shows the moment Pause or Start is tapped, before the iPhone confirms (the
+    /// iPhone's next list replaces it): paused keeps the time left, started counts it down from now.
+    public func toggled(start: Bool, at now: Date = .now) -> PhoneTimer {
+        let nowMs = (now.timeIntervalSince1970 * 1000).rounded()
+        if start, let left { return PhoneTimer(id: id, label: label, seconds: seconds, endsAt: nowMs + left, done: false, left: nil, title: title, detail: detail, key: key, nativeRevision: nativeRevision) }
+        if !start, left == nil { return PhoneTimer(id: id, label: label, seconds: seconds, endsAt: endsAt, done: false, left: max(0, endsAt - nowMs), title: title, detail: detail, key: key, nativeRevision: nativeRevision) }
+        return self
+    }
 }
 
 /// A chore's timer started on the Watch. It rings on the Watch (a notification with Mark done).

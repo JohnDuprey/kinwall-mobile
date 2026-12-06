@@ -54,15 +54,21 @@ struct TimersView: View {
             .swipeActions { Button("Cancel", role: .destructive) { cancel(t) } }
     }
 
+    /// The tap is felt and shown at once; PhoneLink puts it back if the iPhone can't be reached.
     private func set(_ t: PhoneTimer, start: Bool) async {
-        do { try await link.setTimer(t, start: start); error = nil; WKHaptic.play(.click) }
+        WKHaptic.play(.click)
+        error = nil
+        do { try await link.setTimer(t, start: start) }
         catch { self.error = (error as? LocalizedError)?.errorDescription ?? "Open Kinwall on your iPhone, then try again."; WKHaptic.play(.failure) }
     }
 
+    /// The row goes at once; if Kinwall refuses the tick, the error says so (the timer's already rung).
     private func markDone(_ t: WatchTimer) async {
-        do { try await ChoreTimers.markDone(t, client: client); error = nil; WKHaptic.play(.success) }
-        catch { self.error = (error as? LocalizedError)?.errorDescription ?? "Kinwall didn't save it."; WKHaptic.play(.failure) }
+        WKHaptic.play(.success)
+        error = nil
         cancel(t)
+        do { try await ChoreTimers.markDone(t, client: client) }
+        catch { self.error = (error as? LocalizedError)?.errorDescription ?? "Kinwall didn't save it."; WKHaptic.play(.failure) }
     }
 
     private func cancel(_ t: WatchTimer) {
