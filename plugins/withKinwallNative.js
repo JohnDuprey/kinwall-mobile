@@ -24,7 +24,9 @@ const withSpacesInPath = (config) => {
     const podfile = path.join(config.modRequest.platformProjectRoot, 'Podfile')
     const fix = `
     installer.pods_project.targets.each do |t|
-      t.shell_script_build_phases.each { |p| p.shell_script = p.shell_script.gsub('$PODS_TARGET_SRCROOT/../scripts/get-app-config-ios.sh', '\\"$PODS_TARGET_SRCROOT/../scripts/get-app-config-ios.sh\\"') }
+      # Only where it isn't quoted yet: expo-constants 57.0.25 quotes it itself, and quoting twice
+      # cancels out ("\"\"/path with spaces\"\"" splits at the space again).
+      t.shell_script_build_phases.each { |p| p.shell_script = p.shell_script.gsub(/(?<!\\\\")\\$PODS_TARGET_SRCROOT\\/\\.\\.\\/scripts\\/get-app-config-ios\\.sh/, '\\"\\0\\"') }
     end
 `
     fs.writeFileSync(podfile, fs.readFileSync(podfile, 'utf8').replace('post_install do |installer|\n', `post_install do |installer|${fix}`))
