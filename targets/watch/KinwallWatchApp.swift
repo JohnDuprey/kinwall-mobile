@@ -56,12 +56,19 @@ struct KinwallWatchApp: App {
             .onOpenURL { url in
                 if let next = WatchDestination(url: url) { destination = next }
             }
+            // A Live Activity tapped in the Smart Stack (Info.plist WKSupportsLiveActivityLaunchAttributeTypes)
+            // comes as its link, above; only a timer's has none, so the system's own activity means Timers.
+            .onContinueUserActivity(Self.liveActivityLaunch) { _ in destination = .timers }
         }
         // Transition warnings (Transitions.swift) are rescheduled here too, while the app is closed.
         .backgroundTask(.appRefresh(Transitions.refreshTask)) {
             if let connection = try? SharedKeychain.widgetStore.load() { await Transitions.refresh(KinwallClient(connection)) }
             await Transitions.scheduleBackgroundRefresh()
         }
+    }
+
+    private static var liveActivityLaunch: String {
+        if #available(watchOS 11, *) { NSUserActivityTypeLiveActivity } else { "family.kinwall.app.none" }
     }
 
     init() {

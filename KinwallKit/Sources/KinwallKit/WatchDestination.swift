@@ -1,6 +1,6 @@
 import Foundation
 
-/// Widget taps open the relevant Watch page; unknown links leave the current page alone.
+/// Widget and Live Activity taps open the relevant Watch page; unknown links leave the current page alone.
 public enum WatchDestination: Hashable, Sendable {
     case today, chores, timers, checkIn, medicines, lists, points, messages, family
 
@@ -9,7 +9,8 @@ public enum WatchDestination: Hashable, Sendable {
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let route = parts.queryItems?.first(where: { $0.name == "to" })?.value else { return nil }
         switch route {
-        case "home": self = .today
+        case "home", "event": self = .today // an event's Live Activity
+        case _ where route.hasPrefix("lists/"): self = .lists // a shopping trip's Live Activity (lists/<id>/shop)
         case "chores": self = .chores
         case "checkin": self = .checkIn
         case "medications": self = .medicines

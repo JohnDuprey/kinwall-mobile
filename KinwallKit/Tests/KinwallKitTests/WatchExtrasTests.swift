@@ -11,6 +11,9 @@ import Testing
         #expect(WatchDestination(url: WatchDestination.todayURL) == .today)
         #expect(WatchDestination(url: WatchDestination.choresURL) == .chores)
         #expect(WatchDestination(url: WatchDestination.listsURL) == .lists)
+        // Live Activity links: a shopping trip and an event.
+        #expect(WatchDestination(url: URL(string: "family.kinwall.app:/open?to=lists/l1/shop")!) == .lists)
+        #expect(WatchDestination(url: URL(string: "family.kinwall.app:/open?to=event&event=e1")!) == .today)
     }
 
     @Test func serverAddressesFollowTheAppsRules() {

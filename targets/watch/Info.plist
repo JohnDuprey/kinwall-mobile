@@ -26,6 +26,10 @@
 	<false/>
 	<key>WKApplication</key>
 	<true/>
+	<key>WKSupportsLiveActivityLaunchAttributeTypes</key>
+	<array>
+		<string>KinwallActivityAttributes</string>
+	</array>
 	<key>WKRunsIndependentlyOfCompanionApp</key>
 	<true/>
 	<key>WKCompanionAppBundleIdentifier</key>
