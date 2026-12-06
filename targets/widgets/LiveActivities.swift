@@ -97,23 +97,23 @@ struct FamilyActivity: View {
 struct SmallActivity: View {
     let context: ActivityViewContext<KinwallActivityAttributes>
     var body: some View {
-        // The icon and countdown along the top, the headline (up to two lines) along the bottom.
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(context.attributes.icon)
-                Spacer(minLength: 4)
-                Trailing(context: context).font(.headline).foregroundStyle(ActivityTheme.accent).lineLimit(1)
+        // What it is on top, the countdown (or count) big under it, and a cooking timer's button
+        // centered on the right: the number is what a glance at the wrist is for.
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(context.attributes.icon).font(.footnote)
+                    Text(context.headline).font(.footnote.weight(.semibold)).foregroundStyle(context.due ? ActivityTheme.accent : .primary).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true) // wraps to a second line instead of cutting off
+                }
+                Trailing(context: context).font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(ActivityTheme.accent)
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
-            Spacer(minLength: 0)
-            HStack(alignment: .bottom, spacing: 6) {
-                Text(context.headline).font(.subheadline.weight(.semibold)).foregroundStyle(context.due ? ActivityTheme.accent : .primary).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading) // the button at the trailing edge, not just after a short headline
-                if context.attributes.kind == "cooking" { CookingTimerButton(context: context, size: 30) }
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if context.attributes.kind == "cooking" { CookingTimerButton(context: context, size: 40) }
         }
         .padding(8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -323,13 +323,20 @@ struct CookingTimerButton: View {
     var body: some View {
         if !context.due, let id = context.s.timerId, let end = context.s.timerEnd {
             let paused = context.s.left != nil
-            Button(intent: SetCookingTimerIntent(timerId: id, start: paused, endsAt: end, revision: context.s.nativeRevision ?? "")) {
-                Label(paused ? "Start" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
-                    .labelStyle(.iconOnly)
-                    .frame(width: size, height: size)
+            let intent = SetCookingTimerIntent(timerId: id, start: paused, endsAt: end, revision: context.s.nativeRevision ?? "")
+            let label = Label(paused ? "Start" : "Pause", systemImage: paused ? "play.fill" : "pause.fill").labelStyle(.iconOnly)
+            if size < 44 {
+                // The small card: a drawn circle, since a bordered button keeps a wide minimum on the Watch.
+                Button(intent: intent) {
+                    label.font(.body.weight(.semibold)).foregroundStyle(ActivityTheme.accent)
+                        .frame(width: size, height: size).background(Circle().fill(ActivityTheme.accent.opacity(0.25)))
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button(intent: intent) { label.frame(width: size, height: size) }
+                    .buttonStyle(.bordered).tint(ActivityTheme.accent)
+                    .font(.subheadline.weight(.semibold))
             }
-            .buttonStyle(.bordered).tint(ActivityTheme.accent)
-            .font(.subheadline.weight(.semibold))
         }
     }
 }
