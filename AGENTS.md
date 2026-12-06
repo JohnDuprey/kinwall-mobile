@@ -15,7 +15,9 @@ CI=1 npx expo prebuild --clean     # must apply; delete the generated ios/ and a
 ```
 Swift in `targets/` and `native/` is type-checked against the iOS simulator SDK
 (`xcrun swiftc -typecheck -sdk $(xcrun --sdk iphonesimulator --show-sdk-path) …`). Pure logic in
-`src/` (routing, parsing) gets a `node:test` test in `test/` when you change it.
+`src/` (routing, parsing) gets a `node:test` test in `test/` when you change it. After changing a widget,
+complication or Live Activity layout, run `scripts/widget-shots/run.sh` and look over its contact
+sheets: every size (iPhone, iPhone Max, iPad, Lock Screen, Watch) and state (empty, signed out, off).
 
 ## Rules
 
