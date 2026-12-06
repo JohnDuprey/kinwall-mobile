@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One timer on the Timers page, laid out like its Live Activity: the countdown big, what it is
+/// One timer on the Timers page, laid out like its Live Activity: what it is, the countdown big
 /// under it, and one round button beside them. Running: `end`; paused: `left`; rung: neither.
 struct TimerRow: View {
     struct Action { let label: String; let systemImage: String; let tint: Color; let run: () -> Void }
@@ -13,6 +13,7 @@ struct TimerRow: View {
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.headline).lineLimit(2)
                 Group {
                     if let left {
                         Text(Duration.seconds(left).formatted(.time(pattern: .minuteSecond))).foregroundStyle(.secondary)
@@ -23,7 +24,6 @@ struct TimerRow: View {
                     }
                 }
                 .font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                Text(name).font(.headline).lineLimit(2)
                 if let detail, !detail.isEmpty { Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
