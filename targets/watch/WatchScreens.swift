@@ -40,7 +40,7 @@ struct TodayView: View {
             }
             .navigationTitle("Today")
         }
-        .task { await load() }
+        .whenShown(.today) { await load() }
         .refreshable { await load() }
     }
 
@@ -84,7 +84,7 @@ struct ChoresView: View {
             List {
                 if off {
                     Text("Chores are turned off in Kinwall.").foregroundStyle(.secondary)
-                } else if phase == .loading {
+                } else if phase == .loading && members.isEmpty { // a reload keeps the list on screen
                     ProgressView()
                 } else if phase == .failed {
                     Text("Can't reach Kinwall right now").foregroundStyle(.secondary)
@@ -112,9 +112,8 @@ struct ChoresView: View {
             }
             .navigationTitle(members.first { $0.id == personId }.map { "\($0.avatar ?? "") \($0.name)" } ?? "Chores")
         }
-        .task { await load() }
+        .whenShown(.chores) { timers = WatchTimers.load(); await load() } // timers: Mark done or Cancel on the Timers page
         .refreshable { await load() }
-        .onAppear { timers = WatchTimers.load() } // Mark done or Cancel on the Timers page
     }
 
     /// A timed chore's timer: the time left while it runs (here or on the iPhone), else Start.
@@ -240,7 +239,7 @@ struct CheckInView: View {
             }
             .navigationTitle("Check-in")
         }
-        .task { await load() }
+        .whenShown(.checkIn) { await load() }
     }
 
     @ViewBuilder private func step(_ check: TempCheck, _ person: String, date: String? = nil) -> some View {
@@ -370,7 +369,7 @@ struct MedsView: View {
             }
             .navigationTitle("💊 Take now")
         }
-        .task { await load() }
+        .whenShown(.medicines) { await load() }
     }
 
     private func mark(_ d: DueDose, _ action: KinwallClient.DoseAction) async {
@@ -420,7 +419,7 @@ struct ListsView: View {
             }
             .navigationTitle("Lists")
         }
-        .task { await load() }
+        .whenShown(.lists) { await load() }
     }
 
     private func load() async {

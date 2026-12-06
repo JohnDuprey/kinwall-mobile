@@ -156,6 +156,11 @@ final class WatchBridge: NSObject, WCSessionDelegate {
 
     /// Pause or Start from the Watch, the same revision-checked change as the Live Activity's button.
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        // The Watch's Timers page, just scrolled to: the timers as they are now.
+        if message["timers"] as? Bool == true {
+            replyHandler(["timers": (try? JSONEncoder().encode(CookingTimerState.load().timers)) ?? Data("[]".utf8)])
+            return
+        }
         guard let id = message["timerId"] as? Double, let start = message["start"] as? Bool,
               let endsAt = message["endsAt"] as? Double, let revision = message["revision"] as? String else { replyHandler(["ok": false]); return }
         nonisolated(unsafe) let reply = replyHandler

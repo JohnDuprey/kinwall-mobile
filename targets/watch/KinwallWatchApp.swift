@@ -31,6 +31,7 @@ struct KinwallWatchApp: App {
                     }
                     .tabViewStyle(.verticalPage)
                     .environment(link)
+                    .environment(\.watchPage, destination)
                     // Handoff: Kinwall in the iPhone's app switcher opens the same page there.
                     .userActivity(Handoff.activityType, element: Handoff.link(destination, person: person.isEmpty ? nil : person)) { page, activity in
                         activity.title = "Open in Kinwall"
@@ -90,6 +91,16 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         connection = try? store.load()
         WCSession.default.delegate = self
         WCSession.default.activate()
+    }
+
+    /// The iPhone's timers now, when it's in reach (the Timers page asks each time it's shown);
+    /// otherwise the last list it sent stands.
+    func requestTimers() async {
+        guard WCSession.default.isReachable else { return }
+        let reply: [String: Any]? = await withCheckedContinuation { done in
+            WCSession.default.sendMessage(["timers": true], replyHandler: { done.resume(returning: $0) }, errorHandler: { _ in done.resume(returning: nil) })
+        }
+        if let data = reply?["timers"] as? Data { phoneTimers = (try? JSONDecoder().decode([PhoneTimer].self, from: data)) ?? phoneTimers }
     }
 
     struct PhoneUnreachable: LocalizedError { var errorDescription: String? { "Open Kinwall on your iPhone, then try again." } }

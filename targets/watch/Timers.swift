@@ -15,9 +15,17 @@ struct TimersView: View {
 
     var body: some View {
         // Ones that rang over 10 minutes ago drop off (the iPhone may not have said since).
+        // Redrawn when a countdown ends ("Time's up") and when a rung timer drops off 10 minutes later.
+        let ends = link.phoneTimers.filter { !$0.isPaused }.map(\.endDate) + mine.timers.map(\.endsAt)
+        TimelineView(.explicit(ends.flatMap { [$0, $0.addingTimeInterval(600)] }.filter { $0 > .now }.sorted())) { _ in page }
+            .whenShown(.timers) { mine = WatchTimers.load(); await link.requestTimers() }
+    }
+
+    private var page: some View {
+        // Ones that rang over 10 minutes ago drop off (the iPhone may not have said since).
         let phone = link.phoneTimers.filter { $0.isPaused || $0.endDate > .now.addingTimeInterval(-600) }
         let watch = mine.timers.filter { $0.endsAt > .now.addingTimeInterval(-600) }
-        NavigationStack {
+        return NavigationStack {
             List {
                 if phone.isEmpty && watch.isEmpty {
                     Text("No timers running. Start one on a chore, or in Kinwall on your iPhone.").foregroundStyle(.secondary)
@@ -36,7 +44,6 @@ struct TimersView: View {
             }
             .navigationTitle("Timers")
         }
-        .onAppear { mine = WatchTimers.load() }
     }
 
     private func phoneRow(_ t: PhoneTimer) -> some View {

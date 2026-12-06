@@ -64,7 +64,7 @@ struct PointsView: View {
             }
             .navigationTitle(member.map { "\($0.avatar ?? "") \($0.name)" } ?? "Points")
         }
-        .task { await load() }
+        .whenShown(.points) { await load() }
         .refreshable { await load() }
     }
 
@@ -121,7 +121,7 @@ struct MessagesView: View {
             }
             .navigationTitle("Messages")
         }
-        .task { await load() }
+        .whenShown(.messages) { await load() }
         .refreshable { await load() }
     }
 
@@ -162,7 +162,7 @@ struct FamilyView: View {
             }
             .navigationTitle("Family")
         }
-        .task { await load() }
+        .whenShown(.family) { await load() }
         .refreshable { await load() }
     }
 
