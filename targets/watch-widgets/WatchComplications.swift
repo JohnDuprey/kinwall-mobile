@@ -1,9 +1,12 @@
 import SwiftUI
 import WidgetKit
 import KinwallKit
+import AppIntents
+import MapKit
+import RelevanceKit
 
 // Watch complications (docs/WIDGETS-AND-WATCH.md): Next event with the leave-by countdown,
-// Chores left as a gauge, and Take now (how many medicines are due). They read the Board with the Watch's key, which the Watch app keeps in
+// Chores left as a gauge, Take now (how many medicines are due), Energy, Groceries and Points this week. They read the Board with the Watch's key, which the Watch app keeps in
 // the shared Keychain group (SharedKeychain.widgetStore). Next event and Take now set a relevance, so the
 // Smart Stack brings them up before a leave-by time and while a dose is due.
 
@@ -14,6 +17,9 @@ struct KinwallComplications: WidgetBundle {
         ChoresLeftComplication()
         MedsDueComplication()
         BatteryComplication()
+        GroceriesComplication()
+        PointsComplication()
+        if #available(watchOS 26, *) { GroceriesAtTheStore() }
     }
 }
 
@@ -70,7 +76,7 @@ struct BoardProvider: TimelineProvider {
 struct NextEventComplication: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "NextEvent", provider: BoardProvider()) { entry in
-            NextEventView(entry: entry).containerBackground(.fill.tertiary, for: .widget)
+            NextEventView(entry: entry).widgetURL(WatchDestination.todayURL).containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Next event")
         .description("What's next, and when to leave.")
@@ -124,6 +130,7 @@ struct ChoresLeftComplication: Widget {
                 Text(entry.choresOff ? "Off" : c.total == 0 ? "–" : "\(c.remaining)")
             }
             .gaugeStyle(.accessoryCircularCapacity)
+            .widgetURL(WatchDestination.choresURL)
             .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Chores left")
@@ -242,6 +249,150 @@ struct BatteryComplication: Widget {
         }
         .configurationDisplayName("Energy")
         .description("Your energy battery as a gauge. Only on your own Watch.")
+        .supportedFamilies([.accessoryCircular])
+    }
+}
+
+// MARK: - Groceries
+
+/// The Groceries list's open count.
+struct GroceriesEntry: TimelineEntry, Sendable {
+    let date: Date
+    let open: Int?
+    var off = false
+}
+
+struct GroceriesProvider: TimelineProvider {
+    func placeholder(in context: Context) -> GroceriesEntry { GroceriesEntry(date: .now, open: 6) }
+    func getSnapshot(in context: Context, completion: @escaping (GroceriesEntry) -> Void) {
+        if context.isPreview { completion(placeholder(in: context)); return }
+        nonisolated(unsafe) let completion = completion
+        Task { completion(await Self.load()) }
+    }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<GroceriesEntry>) -> Void) {
+        nonisolated(unsafe) let completion = completion
+        Task { completion(Timeline(entries: [await Self.load()], policy: .after(.now.addingTimeInterval(30 * 60)))) }
+    }
+    static func load() async -> GroceriesEntry {
+        guard let connection = try? SharedKeychain.widgetStore.load() else { return GroceriesEntry(date: .now, open: nil) }
+        let client = KinwallClient(connection)
+        if await !client.features().lists { return GroceriesEntry(date: .now, open: nil, off: true) }
+        let list = (try? await client.lists()).flatMap(FamilyList.groceries(in:))
+        return GroceriesEntry(date: .now, open: list?.openCount)
+    }
+}
+
+struct GroceriesView: View {
+    let entry: GroceriesEntry
+    @Environment(\.widgetFamily) private var family
+    var body: some View {
+        let label = entry.off ? "Off" : entry.open.map(String.init) ?? "–"
+        switch family {
+        case .accessoryInline: Text(entry.off ? "🛒 Lists off" : entry.open.map { "🛒 \($0) to get" } ?? "🛒 Groceries")
+        case .accessoryCorner: Image(systemName: "cart.fill").widgetLabel { Text(entry.off ? "Off" : entry.open.map { "\($0) to get" } ?? "Groceries") }
+        default:
+            ZStack {
+                AccessoryWidgetBackground()
+                VStack(spacing: 0) {
+                    Image(systemName: "cart.fill").font(.caption)
+                    Text(label).font(entry.off ? .caption.weight(.bold) : .title3.weight(.bold)).widgetAccentable()
+                }
+            }
+        }
+    }
+}
+
+struct GroceriesComplication: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "Groceries", provider: GroceriesProvider()) { entry in
+            GroceriesView(entry: entry).widgetURL(WatchDestination.listsURL).containerBackground(.fill.tertiary, for: .widget)
+        }
+        .configurationDisplayName("Groceries")
+        .description("How many things are left on the grocery list.")
+        .supportedFamilies([.accessoryCircular, .accessoryInline, .accessoryCorner])
+    }
+}
+
+/// The same count in the Smart Stack, brought up at a grocery store (watchOS 26 relevant widgets,
+/// no location permission needed: watchOS knows the kind of place).
+@available(watchOS 26, *)
+struct GroceriesAtTheStore: Widget {
+    var body: some WidgetConfiguration {
+        RelevanceConfiguration(kind: "GroceriesAtTheStore", provider: GroceriesRelevance()) { entry in
+            GroceriesView(entry: entry).widgetURL(WatchDestination.listsURL).containerBackground(.fill.tertiary, for: .widget)
+        }
+        .configurationDisplayName("Groceries at the store")
+        .description("Comes up at the grocery store with what's left on the list.")
+    }
+}
+
+@available(watchOS 26, *)
+extension GroceriesEntry: RelevanceEntry {}
+
+@available(watchOS 26, *)
+struct GroceriesIntent: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "Groceries"
+    init() {}
+}
+
+@available(watchOS 26, *)
+struct GroceriesRelevance: RelevanceEntriesProvider {
+    func relevance() async -> WidgetRelevance<GroceriesIntent> {
+        guard let store = RelevantContext.location(category: .foodMarket) else { return WidgetRelevance([]) }
+        return WidgetRelevance([WidgetRelevanceAttribute(configuration: GroceriesIntent(), context: store)])
+    }
+    func entry(configuration: GroceriesIntent, context: RelevanceEntriesProviderContext) async throws -> GroceriesEntry {
+        context.isPreview ? placeholder(context: context) : await GroceriesProvider.load()
+    }
+    func placeholder(context: RelevanceEntriesProviderContext) -> GroceriesEntry { GroceriesEntry(date: .now, open: 6) }
+}
+
+// MARK: - Points this week
+
+/// The Watch's person's points this week (a person's own Watch); on a shared Watch, the family's.
+struct PointsEntry: TimelineEntry {
+    let date: Date
+    let points: Int?
+    var off = false
+}
+
+struct PointsProvider: TimelineProvider {
+    func placeholder(in context: Context) -> PointsEntry { PointsEntry(date: .now, points: 42) }
+    func getSnapshot(in context: Context, completion: @escaping (PointsEntry) -> Void) {
+        if context.isPreview { completion(placeholder(in: context)); return }
+        nonisolated(unsafe) let completion = completion
+        Task { completion(await load()) }
+    }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<PointsEntry>) -> Void) {
+        nonisolated(unsafe) let completion = completion
+        Task { completion(Timeline(entries: [await load()], policy: .after(.now.addingTimeInterval(30 * 60)))) }
+    }
+    private func load() async -> PointsEntry {
+        guard let connection = try? SharedKeychain.widgetStore.load() else { return PointsEntry(date: .now, points: nil) }
+        let client = KinwallClient(connection)
+        if await !client.features().chores { return PointsEntry(date: .now, points: nil, off: true) }
+        async let me = client.me()
+        guard let members = try? await client.members() else { return PointsEntry(date: .now, points: nil) }
+        if let person = try? await me.person, let m = members.first(where: { $0.id == person }) { return PointsEntry(date: .now, points: m.pointsWeek) }
+        return PointsEntry(date: .now, points: members.reduce(0) { $0 + $1.pointsWeek })
+    }
+}
+
+struct PointsComplication: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "PointsWeek", provider: PointsProvider()) { entry in
+            ZStack {
+                AccessoryWidgetBackground()
+                VStack(spacing: 0) {
+                    Image(systemName: "star.fill").font(.caption)
+                    Text(entry.off ? "Off" : entry.points.map(String.init) ?? "–").font(entry.off ? .caption.weight(.bold) : .title3.weight(.bold)).widgetAccentable().minimumScaleFactor(0.6)
+                }
+            }
+            .widgetURL(WatchDestination.pointsURL)
+            .containerBackground(.fill.tertiary, for: .widget)
+        }
+        .configurationDisplayName("Points this week")
+        .description("Your points this week. On a shared Watch, the family's.")
         .supportedFamilies([.accessoryCircular])
     }
 }

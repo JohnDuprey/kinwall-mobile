@@ -12,6 +12,8 @@ struct CookingTimerState: Codable {
         var left: Double?
         var title: String?
         var detail: String?
+        /// Where the page started it ("chore:<id>"), so the Watch can show it on the chore.
+        var key: String?
         var check: Double?
         var nativeRevision: String?
         var alarmTitle: String

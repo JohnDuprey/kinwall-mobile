@@ -37,6 +37,11 @@ import Foundation
   precondition(state.timers[0].endsAt == 210000, "Native times stay whole milliseconds")
   try state.receive(Data(#"{"timers":[]}"#.utf8))
   precondition(state.changes.isEmpty, "Cancelled timers lose overrides")
+  // What the Watch mirrors (WatchBridge.send): the chore a timer is for comes through.
+  var chore = CookingTimerState()
+  try chore.receive(Data(#"{"timers":[{"id":3,"label":"Piano · 20 min","seconds":1200,"endsAt":1200000,"done":false,"key":"chore:c1","alarmTitle":"Time's up: Piano","alarmBody":"Maya"}]}"#.utf8))
+  let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(chore.timers)) as! [[String: Any]]
+  precondition(sent.first?["key"] as? String == "chore:c1", "The Watch sees which chore a timer is for")
   print("cooking timer checks passed")
  }
 }

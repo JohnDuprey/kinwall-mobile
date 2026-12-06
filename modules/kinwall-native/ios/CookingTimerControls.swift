@@ -20,10 +20,12 @@ import Foundation
             if (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["timers"] == nil {
                 UserDefaults.standard.removeObject(forKey: CookingTimerState.key)
                 try await apply(json, colors: colors)
+                WatchBridge.send(timers: [])
                 return
             }
             try state.receive(Data(json.utf8)); try state.save()
             try await apply(String(decoding: state.payload(), as: UTF8.self), colors: colors)
+            WatchBridge.send(timers: state.timers)
         }
     }
     public static func change(id: Double, start: Bool, expectedEnd: Double, expectedRevision: String) async throws {
@@ -32,6 +34,7 @@ import Foundation
             guard state.change(id: id, start: start, expectedEnd: expectedEnd, expectedRevision: expectedRevision, now: Date.now.timeIntervalSince1970 * 1000) else { return }
             try state.save()
             try await apply(String(decoding: state.payload(), as: UTF8.self), colors: colors)
+            WatchBridge.send(timers: state.timers)
             NotificationCenter.default.post(name: changed, object: nil)
         }
     }
@@ -41,6 +44,7 @@ import Foundation
             colors = nil
             await CookingAlarms.clear()
             await LiveActivities.end(kind: "cooking")
+            WatchBridge.send(timers: [])
         }
     }
     private static func apply(_ json: String, colors: KinwallActivityAttributes.Colors?) async throws {

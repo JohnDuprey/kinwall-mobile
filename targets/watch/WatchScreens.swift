@@ -8,6 +8,7 @@ import WidgetKit
 struct TodayView: View {
     let client: KinwallClient
     @State private var board: Board?
+    @State private var members: [Member] = []
     @State private var failed = false
 
     var body: some View {
@@ -15,16 +16,18 @@ struct TodayView: View {
             List {
                 if let board {
                     let (now, next) = board.nowAndNext(at: .now)
-                    if let now { row("NOW", now) }
-                    if let next { row("NEXT", next) }
+                    if let now { NavigationLink { EventDetailView(event: now, members: members) } label: { row("NOW", now) } }
+                    if let next { NavigationLink { EventDetailView(event: next, members: members) } label: { row("NEXT", next) } }
                     if now == nil && next == nil { Text("Nothing more today").foregroundStyle(.secondary) }
                     let later = board.events.filter { $0.date == board.today && $0.id != now?.id && $0.id != next?.id && ($0.allDay || ($0.endDate ?? .distantFuture) > .now) }
                     if !later.isEmpty {
                         Section("Later today") {
                             ForEach(later) { e in
-                                VStack(alignment: .leading) {
-                                    Text(e.title).font(.headline).lineLimit(2)
-                                    Text(e.allDay ? "All day" : (e.startDate ?? .now).formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                                NavigationLink { EventDetailView(event: e, members: members) } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(e.title).font(.headline).lineLimit(2)
+                                        Text(e.allDay ? "All day" : (e.startDate ?? .now).formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }
@@ -56,7 +59,9 @@ struct TodayView: View {
     }
 
     private func load() async {
+        async let m = client.members()
         do { board = try await client.board(days: 1); failed = false } catch { failed = board == nil }
+        members = (try? await m) ?? members
     }
 }
 
@@ -65,6 +70,8 @@ struct TodayView: View {
 /// This Watch's person's chores for today (plus Anyone chores, credited to them). Tap to tick off.
 struct ChoresView: View {
     let client: KinwallClient
+    @Environment(PhoneLink.self) private var link
+    @State private var timers = WatchTimers.load()
     @AppStorage("person") private var personId = "" // chosen on the Watch; "" = not chosen yet
     @State private var members: [Member] = []
     @State private var chores: [ChoreDay] = []
@@ -92,8 +99,12 @@ struct ChoresView: View {
                     }
                 } else {
                     let mine = chores.filter { $0.memberId == personId || $0.isAnyone }.sorted { !$0.isTicked && $1.isTicked }
+                    let top = mine.first { !$0.isTicked && !needsSteps($0) }?.id
                     if mine.isEmpty { Text("No chores today 🎉").foregroundStyle(.secondary) }
-                    ForEach(mine) { chore in choreRow(chore) }
+                    ForEach(mine) { chore in
+                        choreRow(chore).primaryTap(chore.id == top)
+                        timerRow(chore)
+                    }
                     Section {
                         Button("Not you? Change person") { personId = "" }.font(.footnote).foregroundStyle(.secondary)
                     }
@@ -102,21 +113,55 @@ struct ChoresView: View {
             .navigationTitle(members.first { $0.id == personId }.map { "\($0.avatar ?? "") \($0.name)" } ?? "Chores")
         }
         .task { await load() }
+        .refreshable { await load() }
+        .onAppear { timers = WatchTimers.load() } // Mark done or Cancel on the Timers page
     }
 
+    /// A timed chore's timer: the time left while it runs (here or on the iPhone), else Start.
+    @ViewBuilder private func timerRow(_ chore: ChoreDay) -> some View {
+        if let minutes = chore.timerMinutes, minutes > 0 {
+            switch timers.running(chore.id, phone: link.phoneTimers) {
+            case .until(let end):
+                Label { Text(timerInterval: Date.now...max(end, .now), countsDown: true).monospacedDigit() } icon: { Image(systemName: "timer") }
+                    .foregroundStyle(.orange).padding(.leading, 24)
+            case .paused(let left):
+                Label("Paused · \(Duration.seconds(left).formatted(.time(pattern: .minuteSecond))) left", systemImage: "pause.circle")
+                    .foregroundStyle(.secondary).padding(.leading, 24)
+            case nil:
+                if !chore.isTicked {
+                    Button {
+                        if let t = timers.start(choreId: chore.id, title: chore.title, memberId: chore.memberId ?? personId, minutes: minutes, phone: link.phoneTimers) {
+                            timers.save(); ChoreTimers.schedule(t); WKHaptic.play(.start)
+                        }
+                    } label: { Label("Start · \(durationLabel(minutes: minutes))", systemImage: "play.fill") }
+                        .padding(.leading, 24)
+                }
+            }
+        }
+    }
+
+    private func needsSteps(_ chore: ChoreDay) -> Bool { !chore.isTicked && (chore.checklist.map { !$0.isFinished } ?? false) }
+
+    /// A chore with steps left opens them (the server won't tick it until they're done); the rest tick off.
     @ViewBuilder private func choreRow(_ chore: ChoreDay) -> some View {
-        let needsPhone = !chore.isTicked && (chore.checklist.map { !$0.isFinished } ?? false)
-        Button {
-            guard !needsPhone else { return }
-            Task { await toggle(chore) }
-        } label: {
-            HStack {
-                Image(systemName: chore.isTicked ? "checkmark.circle.fill" : "circle").foregroundStyle(chore.isTicked ? .green : .secondary)
-                VStack(alignment: .leading) {
-                    Text("\(chore.emoji ?? "⭐") \(chore.title)").lineLimit(2).strikethrough(chore.isTicked)
-                    if needsPhone, let cl = chore.checklist {
-                        Text("☑ \(cl.done)/\(cl.total) · finish on iPhone").font(.caption2).foregroundStyle(.secondary)
+        if needsSteps(chore), let cl = chore.checklist {
+            NavigationLink {
+                ListItemsView(client: client, listId: cl.listId, name: chore.title, member: chore.memberId ?? personId)
+                    .onDisappear { Task { await load() } }
+            } label: {
+                HStack {
+                    Image(systemName: "circle").foregroundStyle(.secondary)
+                    VStack(alignment: .leading) {
+                        Text("\(chore.emoji ?? "⭐") \(chore.title)").lineLimit(2)
+                        Text("☑ \(cl.done)/\(cl.total) steps").font(.caption2).foregroundStyle(.secondary)
                     }
+                }
+            }
+        } else {
+            Button { Task { await toggle(chore) } } label: {
+                HStack {
+                    Image(systemName: chore.isTicked ? "checkmark.circle.fill" : "circle").foregroundStyle(chore.isTicked ? .green : .secondary)
+                    Text("\(chore.emoji ?? "⭐") \(chore.title)").lineLimit(2).strikethrough(chore.isTicked)
                 }
             }
         }
@@ -138,6 +183,8 @@ struct ChoresView: View {
             off = settings?.on.chores == false
             if off { return }
             day = HouseholdDate.key(timezone: settings?.timezone)
+            // A person's own Watch (a kid's paired Watch, or one following its iPhone's person) needn't ask.
+            if personId.isEmpty, let mine = try? await client.me().person { personId = mine }
             async let m = client.members()
             async let c = client.chores(on: day)
             (members, chores) = try await (m, c)
@@ -147,40 +194,46 @@ struct ChoresView: View {
 
 // MARK: - Check-in
 
-/// One tap for "How did you sleep?" on the owner's Watch (health data: only with a key that
-/// belongs to them; a shared Watch says so). The rest of the check-in is on the iPhone.
+/// The whole daily check-in on the owner's Watch, one question at a time as TempCheck.step asks:
+/// sleep, feelings, today's goal, then in the evening the goal check and "How drained?". Last
+/// night's evening questions come first while they're still open (until noon), with a skip.
+/// Health data: only with a key that belongs to them; a shared Watch says so. Typing is dictation or Scribble.
 struct CheckInView: View {
     let client: KinwallClient
     @State private var person: String?
     @State private var check: TempCheck?
+    @State private var lastNight: TempCheck? // last night's, while its evening questions are open
     @State private var phase = WatchLoadPhase.loading
     @State private var shared = false
     @State private var off = false // the family turned check-ins off
+    @State private var saveError: String?
+    // Feelings and the goal, as they're being answered
+    @State private var picked: [String] = []
+    @State private var otherFeeling = ""
+    @State private var goal = ""
+    @State private var helped = ""
+    @State private var hindered = ""
+    @State private var nextTime = ""
 
     var body: some View {
         NavigationStack {
             List {
                 if off {
                     Text("Check-ins are turned off in Kinwall.").foregroundStyle(.secondary)
-                } else if phase == .loading {
+                } else if phase == .loading && check == nil {
                     ProgressView()
-                } else if phase == .failed {
+                } else if phase == .failed && check == nil {
                     Text("Can't reach Kinwall right now").foregroundStyle(.secondary)
                     Button("Try again") { Task { await load() } }
                 } else if shared {
                     Text("Check-in is only on a person's own Watch.").foregroundStyle(.secondary)
+                } else if let lastNight, let person, [.followup, .drained].contains(lastNight.step) {
+                    step(lastNight, person, date: lastNight.date)
+                    Button("Skip last night") { send(person, TempCheckAnswer(lastNightSkipped: true), date: lastNight.date) }.foregroundStyle(.secondary)
+                    if let saveError { Text(saveError).font(.footnote).foregroundStyle(.red) }
                 } else if let check, let person {
-                    switch check.step {
-                    case .sleep:
-                        Section("How did you sleep?") {
-                            ForEach(TempCheck.sleepAnswers, id: \.key) { a in
-                                Button { Task { await answer(person, a.key) } } label: { Text("\(a.emoji) \(a.label)") }
-                            }
-                        }
-                    case .done: Label("Checked in", systemImage: "checkmark.circle").foregroundStyle(.secondary)
-                    case .off: Text("Check-in is off for you.").foregroundStyle(.secondary)
-                    default: Text("Finish your check-in on your iPhone.").foregroundStyle(.secondary)
-                    }
+                    step(check, person)
+                    if let saveError { Text(saveError).font(.footnote).foregroundStyle(.red) }
                 } else {
                     ProgressView()
                 }
@@ -190,23 +243,92 @@ struct CheckInView: View {
         .task { await load() }
     }
 
-    private func answer(_ person: String, _ sleep: String) async {
-        do { try await client.answer(person, TempCheckAnswer(sleep: sleep)); WKHaptic.play(.success) } catch { WKHaptic.play(.failure) }
-        await load()
-        WidgetCenter.shared.reloadAllTimelines()
+    @ViewBuilder private func step(_ check: TempCheck, _ person: String, date: String? = nil) -> some View {
+        let choices = TempCheck.feelingChoices(custom: check.custom ?? [], limit: 8)
+        switch check.step {
+        case .sleep:
+            Section("How did you sleep?") {
+                ForEach(TempCheck.sleepAnswers, id: \.key) { a in
+                    Button("\(a.emoji) \(a.label)") { send(person, TempCheckAnswer(sleep: a.key)) }
+                }
+            }
+        case .feelings:
+            Section("How are you feeling?") {
+                ForEach(choices + picked.filter { !choices.contains($0) }, id: \.self) { f in
+                    Button {
+                        if let i = picked.firstIndex(of: f) { picked.remove(at: i) } else { picked.append(f) }
+                    } label: {
+                        Label(f.capitalized, systemImage: picked.contains(f) ? "checkmark.circle.fill" : "circle")
+                    }
+                }
+                TextField("Something else", text: $otherFeeling)
+                    .onSubmit {
+                        let f = otherFeeling.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if !f.isEmpty && !picked.contains(f) { picked.append(f) }
+                        otherFeeling = ""
+                    }
+            }
+            Button("Done") { send(person, TempCheckAnswer(feelings: picked)) }.disabled(picked.isEmpty)
+        case .goal:
+            Section("Goal for today?") {
+                TextField("A goal", text: $goal)
+                Button("Save goal") { send(person, TempCheckAnswer(goal: goal)) }
+                    .disabled(goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("No goal today") { send(person, TempCheckAnswer(goalSkipped: true)) }.foregroundStyle(.secondary)
+            }
+        case .followup:
+            Section {
+                ForEach(TempCheck.followupAnswers, id: \.key) { a in
+                    Button(a.label) { send(person, TempCheckAnswer(followup: .init(outcome: a.key, helped: helped, hindered: hindered, next: nextTime)), date: date) }
+                }
+            } header: {
+                VStack(alignment: .leading) {
+                    Text(date == nil ? "Did you finish your goal?" : "Last night: did you finish your goal?")
+                    if let g = check.goal { Text(g).font(.caption2).foregroundStyle(.secondary) }
+                }
+            }
+            Section("Notes, if you like") {
+                TextField("What helped?", text: $helped)
+                TextField("What got in the way?", text: $hindered)
+                TextField("Next time…", text: $nextTime)
+            }
+        case .drained:
+            Section(date == nil ? "How drained do you feel?" : "Last night: how drained did you feel?") {
+                ForEach(TempCheck.drainedAnswers, id: \.key) { a in
+                    Button("\(a.emoji) \(a.label)") { send(person, TempCheckAnswer(drained: a.key), date: date) }
+                }
+            }
+        case .done: Label("Checked in", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+        case .off: Text("Check-in is off for you. A parent turns it on under Temp check in Kinwall.").foregroundStyle(.secondary)
+        }
+    }
+
+    private func send(_ person: String, _ answer: TempCheckAnswer, date: String? = nil) {
+        Task {
+            do {
+                try await client.answer(person, answer, date: date)
+                saveError = nil
+                picked = []; goal = ""; helped = ""; hindered = ""; nextTime = ""
+                WKHaptic.play(.success)
+            } catch {
+                saveError = (error as? LocalizedError)?.errorDescription ?? "Kinwall didn't save it."
+                WKHaptic.play(.failure)
+            }
+            await load()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     private func load() async {
         phase = .loading
         phase = await WatchLoadPhase.completing {
             shared = false
-            person = nil
-            check = nil
             off = await !client.features().checkIns
             if off { return }
             let me = try await client.me()
-            guard let id = me.person else { shared = true; return }
+            guard let id = me.person else { shared = true; person = nil; check = nil; lastNight = nil; return }
             let loaded = try await client.tempCheck(id)
+            lastNight = if let ln = loaded.lastNight, ln.pending { try? await client.tempCheck(id, date: ln.date) } else { nil }
             person = id
             check = loaded
         }
@@ -286,7 +408,7 @@ struct ListsView: View {
                 }
                 ForEach(state.lists) { l in
                     NavigationLink {
-                        ListItemsView(client: client, list: l)
+                        ListItemsView(client: client, listId: l.id, name: l.name)
                     } label: {
                         HStack {
                             Text("\(l.emoji ?? "📝") \(l.name)").lineLimit(1)
@@ -302,25 +424,37 @@ struct ListsView: View {
     }
 
     private func load() async {
+        var pending = PendingListChanges.load()
+        if !pending.isEmpty { await pending.flush(client); pending.save() }
         if await !client.features().lists { state = .off; return }
         do { state = .loaded(try await client.lists()) }
         catch { if state.lists.isEmpty { state = .failed } }
     }
 }
 
+/// A list's items (or a chore's steps, only the ones for `member` and unassigned, as the server
+/// counts them). Ticks and adds go through PendingListChanges, so they work with no signal and
+/// are sent once Kinwall is back in reach; the last items seen are kept for opening offline.
 struct ListItemsView: View {
     let client: KinwallClient
-    let list: FamilyList
+    let listId: String
+    let name: String
+    var member: String? = nil
     @State private var items: [ListItem] = []
+    @State private var pending = PendingListChanges.load()
     @State private var newItem = ""
     @State private var addError: String?
 
     var body: some View {
+        let shown = pending.applied(to: items, list: listId).filter { member == nil || $0.memberId == nil || $0.memberId == member }
+        let top = shown.first { !$0.done }?.id
         List {
-            TextField("Add an item", text: $newItem) // dictation or Scribble
-                .onSubmit { Task { await add() } }
+            if member == nil {
+                TextField("Add an item", text: $newItem) // dictation or Scribble
+                    .onSubmit { Task { await add() } }
+            }
             if let addError { Text(addError).font(.footnote).foregroundStyle(.red) }
-            ForEach(items.sorted { !$0.done && $1.done }) { item in
+            ForEach(shown.sorted { !$0.done && $1.done }) { item in
                 Button {
                     Task { await toggle(item) }
                 } label: {
@@ -330,37 +464,67 @@ struct ListItemsView: View {
                     }
                     .padding(.vertical, 4) // big targets for a quick tap in the store
                 }
+                .primaryTap(item.id == top)
+            }
+            if pending.changes.contains(where: { $0.listId == listId }) {
+                Label("Saved on this Watch. It syncs when Kinwall is back in reach.", systemImage: "icloud.slash").font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .navigationTitle(list.name)
+        .navigationTitle(name)
         .task { await load() }
     }
 
     private func toggle(_ item: ListItem) async {
         WKHaptic.play(.click)
-        try? await client.setDone(!item.done, item: item.id, in: list.id)
-        await load()
+        pending.setDone(!item.done, item: item.id, in: listId)
+        await sync()
     }
 
     private func add() async {
         let title = newItem.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
         newItem = ""
-        do {
-            _ = try await client.addItem(title, to: list.id) // only once the server hands it back
-            addError = nil
-        } catch {
-            newItem = title // kept, to try again
-            addError = (error as? LocalizedError)?.errorDescription ?? "Couldn't add \(title)."
-            WKHaptic.play(.failure)
-        }
-        await load()
+        pending.add(title, to: listId)
+        await sync()
     }
 
-    private func load() async { if let detail = try? await client.list(list.id) { items = detail.items } }
+    /// Saves the change on the Watch first, then tries to send everything waiting.
+    private func sync() async {
+        pending.save()
+        var sending = pending
+        let refused = await sending.flush(client)
+        pending = sending
+        pending.save()
+        addError = refused.first
+        if !refused.isEmpty { WKHaptic.play(.failure) }
+        await load(flush: false)
+    }
+
+    private func load(flush: Bool = true) async {
+        if flush, !pending.isEmpty {
+            var sending = pending
+            await sending.flush(client)
+            pending = sending
+            pending.save()
+        }
+        let cacheKey = "list:\(listId)"
+        if let detail = try? await client.list(listId) {
+            items = detail.items
+            UserDefaults.standard.set(try? JSONEncoder().encode(detail.items), forKey: cacheKey)
+        } else if items.isEmpty, let data = UserDefaults.standard.data(forKey: cacheKey), let cached = try? JSONDecoder().decode([ListItem].self, from: data) {
+            items = cached
+        }
+    }
 }
 
 import WatchKit
-private enum WKHaptic {
+enum WKHaptic {
     static func play(_ type: WKHapticType) { WKInterfaceDevice.current().play(type) }
+}
+
+extension View {
+    /// Double tap (Series 9, Ultra 2 and later, watchOS 11) taps this row: the top chore or list item.
+    @ViewBuilder func primaryTap(_ on: Bool) -> some View {
+        if on, #available(watchOS 11, *) { handGestureShortcut(.primaryAction) } else { self }
+    }
 }

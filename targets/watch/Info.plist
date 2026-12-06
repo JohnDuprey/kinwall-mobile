@@ -26,6 +26,8 @@
 	<false/>
 	<key>WKApplication</key>
 	<true/>
+	<key>WKRunsIndependentlyOfCompanionApp</key>
+	<true/>
 	<key>WKCompanionAppBundleIdentifier</key>
 	<string>family.kinwall.app</string>
 	<key>CFBundleURLTypes</key>

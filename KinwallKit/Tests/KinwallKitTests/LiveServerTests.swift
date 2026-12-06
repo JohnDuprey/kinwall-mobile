@@ -57,6 +57,12 @@ func pairsThenUsesTheDisplayKeyLikeTheApp() async throws {
     #expect(try await app.lists().first { $0.id == list.id }?.openCount == 1)
 
     #expect(try await app.rev() > rev0)
+
+    // The Watch's Points, Messages and Family pages.
+    #expect(try await app.leaderboard().contains { $0.memberId == maya.id })
+    _ = try await app.notifications()
+    let lines = try await app.board(days: 1).familyLines(try await app.members())
+    #expect(lines.contains { $0.member.id == maya.id })
 }
 
 @Test(.enabled(if: liveURL != nil && adminKey != nil))

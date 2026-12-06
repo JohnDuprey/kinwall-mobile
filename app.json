@@ -25,6 +25,7 @@
           "NSAllowsArbitraryLoadsInWebContent": true
         },
         "NSSupportsLiveActivities": true,
+        "NSUserActivityTypes": ["family.kinwall.app.open"],
         "NSAlarmKitUsageDescription": "Kinwall rings your cooking timers when they're done, even on silent.",
         "CFBundleSpokenName": "Kin Wall",
         "INAlternativeAppNames": [

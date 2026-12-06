@@ -128,12 +128,14 @@ Checked: the native module builds against the iOS 27 Simulator SDK. Needs a real
 
 | Screen | What it does | Tag |
 |---|---|---|
-| **Today** | Now & Next with the leave-by countdown, then the rest of today. Tap an event for its details, and its location opens Maps. | First |
-| **My chores** | This watch's person's chores for today. Tap to tick off. Anyone chores count for them. Checklist steps can be ticked one by one. | First |
-| **Lists** | Groceries and others. Big rows to tick off while shopping, with the phone in a pocket. Add by dictation or Scribble. Works offline and syncs when back in reach. | First |
-| **Points** | My points, streak and sticker balance. | Later |
-| **Messages** | The notification feed (the bell), including family messages. | Later |
-| **Family** | Who has what today, one line per person. | Later |
+| **Today** | Now & Next with the leave-by countdown, then the rest of today. Tap an event for its details, and its location opens Maps. | Built |
+| **My chores** | This watch's person's chores for today. Tap to tick off. A chore with a timer has **Start · 20 min** under it, or its time left while it runs on the Watch or the iPhone (one timer per chore across both). A Watch timer rings on the Watch ("Time's up: Practice piano") with **Mark done** on the notification. Anyone chores count for them. A chore with a checklist opens its steps (theirs and unassigned ones, as the server counts them) to tick one by one; once they're done, the chore ticks off. Pull to refresh. | Built |
+| **Timers** | Mirrors the timers running in Kinwall on the iPhone (cooking, quick and chore timers) with **Pause** and **Start**, sent back over WatchConnectivity to the same revision-checked change as the Live Activity's button (`CookingTimerControls.change`); the iPhone needs to be in reach. Below them, the chore timers started on the Watch, with **Mark done** and **Cancel**. | Built |
+| **Check-in** | The whole daily check-in on a person's own Watch, one question at a time: sleep, feelings (pick several, or dictate another), today's goal (or No goal today), then in the evening the goal check (with optional notes) and How drained?. Until noon, last night's open evening questions come first, with **Skip last night**. A shared Watch says check-in is only on a person's own Watch. | Built |
+| **Lists** | Groceries and others. Big rows to tick off while shopping, with the phone in a pocket. Add by dictation or Scribble. Works offline and syncs when back in reach. | Built |
+| **Points** | This week's points, streak and what they have to spend (hidden with rewards off). | Built |
+| **Messages** | The notification feed (the bell), including family messages, as the Watch's key may see it. | Built |
+| **Family** | Who has what today, one line per person: their next event and chores left. | Built |
 
 ### Complications and the Smart Stack
 
@@ -142,8 +144,8 @@ Checked: the native module builds against the iOS 27 Simulator SDK. Needs a real
 | **Next event** with the leave-by countdown, surfacing in the Smart Stack as it nears | First |
 | **Chores left** as a gauge | First |
 | **Take now:** how many medicines are due (circular, inline, corner), never their names. The rectangular one adds the first due dose's time. Tapping any of them opens Take now on the Watch, where **Taken** and **Snooze** are (two buttons didn't fit the widget). | Built |
-| **Groceries** open count (with watchOS 26's grocery-store relevance, `RelevantContext.location(category: .foodMarket)`, so it comes up in a store with no location permission) | Later |
-| **Points** this week | Later |
+| **Groceries** open count (circular, inline, corner); tapping opens Lists. On watchOS 26 a separate **Groceries at the store** Smart Stack widget (`RelevanceConfiguration` with `RelevantContext.location(category: .foodMarket)` from MapKit's RelevanceKit overlay) comes up at a grocery store with no location permission | Built |
+| **Points this week** (circular): the Watch's person's on their own Watch (`GET /api/me`), else the family's total | Built |
 
 An unavailable server shows an unknown count instead of “Nothing due.” The widget keeps medicine
 names hidden.
@@ -154,9 +156,10 @@ names hidden.
 
 | Idea | Tag |
 |---|---|
-| **Double tap** (Series 9 and later) ticks off the top chore or list item on screen | Later |
+| **Double tap** (Series 9, Ultra 2 and later, watchOS 11) ticks off the top chore or list item on screen (`handGestureShortcut(.primaryAction)`) | Built |
 | **Haptic transition warnings:** a tap on the wrist before the next event, like the wall's transition warnings, from local notifications | Built |
-| **A child's watch without an iPhone** (Apple's Family Setup): the watch pairs itself with a code an admin approves, the same flow as a wall display. Chores, points and Now & Next, all on the wrist. | Later |
+| **Handoff to the iPhone:** the page open on the Watch shows up as Kinwall in the iPhone's app switcher; tapping it opens the same page there (Today, Timers, Take now, Messages and Family open Home; My chores and Points open Chores; Lists opens Lists; Check-in opens that person's check-in). KinwallKit `Handoff`: activity type `family.kinwall.app.open` (in the app's `NSUserActivityTypes`) carrying an app link that `AppHooks.open` hands to the web app like a widget's. watchOS can't bring the iPhone app forward by itself. | Built |
+| **A child's watch without an iPhone** (Apple's Family Setup): **No iPhone? Set up with a code** on the Watch's first screen takes a family name or server address (the app's rules, KinwallKit `ServerAddress`), shows a code, and a parent approves it under Settings → Access → Add a device with a code, as a kid's device for that child. The Watch then follows that child (My chores and Points don't ask whose it is). The app runs without its iPhone app (`WKRunsIndependentlyOfCompanionApp`). To remove it, revoke the device in Settings → Access. | Built |
 
 ## Siri, Shortcuts and Spotlight (App Intents)
 
@@ -253,6 +256,13 @@ Start shopping, Night screen, Open Groceries and the Controls open the app, whic
 
   They run in the app's process with the widgets' key; the ones that open the app hand their link to the web app through the native module (`PendingLink`), so one that launches the app isn't lost. In the demo they answer from the demo family and save nothing (and the adds say so). Checked in the iOS 26.5 Simulator (iPhone 17 Pro): What's on today, Mark a chore done (with its chore and person pickers) and Night screen. The earlier "Couldn't find AppShortcutsProvider" came from the Simulator build being signed ad hoc, with no team; `scripts/sign-simulator.sh` re-signs it (README).
 - **Take now and Clock & next (built 2026-09-29):** Take now reads `GET /api/medications/due` with the widgets' key every 15 minutes; the Home Screen size has **Taken**, which marks the first dose (`MarkDoseIntent`). The medicines feature turned off (404) shows "Nothing due". Checked in the Simulator with the demo: both on the Home Screen, and Take now and Chores left on the Lock Screen.
+- **Watch: the rest of the plan (built 2026-12-05):**
+  - Today opens an event's details (time, leave-by, who, and the place, which opens Maps). Next event and Chores left complications open Today and My chores.
+  - My chores: checklist steps on the Watch, pull to refresh, and a person's own Watch picks its person from `GET /api/me` instead of asking.
+  - Lists work offline: ticks and adds are saved on the Watch first (KinwallKit `PendingListChanges`) and sent in order when Kinwall is back in reach; a change the server refuses is dropped and its reason shown in red. The last items seen are kept, so a list opens with no signal.
+  - Check-in is the whole check-in, not just sleep: feelings, the goal, the evening goal check with notes and How drained?, and last night's open questions until noon (`?date=`, which the iPhone widget doesn't use). KinwallKit `TempCheckAnswer` gained `goal`, `goalSkipped`, follow-up notes and `lastNightSkipped`; `TempCheck.lastNight`.
+  - Timers: the iPhone app sends its timer list (`CookingTimerState`, now with each timer's `key`) to the Watch in the WatchConnectivity application context next to the key (`WatchBridge.send`, on every page update, native Pause/Start and clear); the Watch's Pause/Start is a `sendMessage` the phone applies with `CookingTimerControls.change`. Chore timers started on the Watch live on the Watch (KinwallKit `WatchTimers`): the iPhone's web app doesn't show them, since its timers are its own.
+  - New pages Points, Messages and Family; new complications Groceries and Points this week, plus the watchOS 26 Groceries at the store widget; double tap; pairing with a code for a Watch with no iPhone. No server changes: the Watch's everyday-access key may already read all of it.
 - **Watch: Take now, transition warnings, meds complication (built 2026-09-29):**
   - **Take now** is a fourth page in the Watch app: the doses due now with **Taken** and **Snooze** (10 minutes), straight to the server with the Watch's key (`POST /api/medications/{id}/doses`). A person's own Watch shows their medicines' names, as the server allows; otherwise "Medicine".
   - **Transition warnings** (`targets/watch/Transitions.swift`): the Watch's person (picked on My chores) gets their transition reminders as local notifications, computed on the Watch from their next 24 hours of events (`KinwallKit TransitionWarnings`, the server's rule: before the leave-by time when they have leave-by on, else before the start). Rescheduled when the app opens and on background refresh about every 30 minutes. Limits: no push, so an event added elsewhere is only covered after the next refresh; watchOS keeps 64 pending notifications (48 used); in the background watchOS plays its own notification tap, and the distinct pattern (three rising taps) plays only while the app is frontmost; meal prep times aren't in the events API, so a meal counts from its start.

@@ -55,11 +55,15 @@ enum Transitions {
     }
 }
 
-/// Plays the transition pattern when a warning arrives while the app is frontmost, and shows it as usual.
+/// Plays the transition pattern when a warning arrives while the app is frontmost, and shows it as
+/// usual; Mark done on a chore timer's notification ticks the chore (Timers.swift).
 final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationHandler()
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         if notification.request.identifier.hasPrefix(Transitions.prefix) { await Transitions.playWarning() }
         return [.banner, .sound]
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.notification.request.identifier.hasPrefix(ChoreTimers.prefix) { await ChoreTimers.handle(response) }
     }
 }

@@ -79,6 +79,8 @@ public struct ChoreDay: Codable, Identifiable, Hashable, Sendable {
     /// Ticked from a display key (the widgets, the Watch, Siri) and waiting for a parent's OK: not
     /// `completed` and no points yet. Nil from servers older than approvals.
     public var pending: Bool? = nil
+    /// Start on the chore runs a timer this long (minutes); nil for no timer or an older server.
+    public var timerMinutes: Double? = nil
     public var isAnyone: Bool { memberId == nil }
     /// Done or waiting for an OK: either way it's ticked, and ticking it again does nothing new.
     public var isTicked: Bool { completed || pending == true }

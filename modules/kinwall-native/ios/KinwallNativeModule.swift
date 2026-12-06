@@ -117,10 +117,11 @@ public class KinwallNativeModule: Module {
         Function("takeLink") { PendingLink.take() }
         Function("reloadWidgets") { WidgetCenter.shared.reloadAllTimelines() }
         Function("watchAppInstalled") { self.watch.installed }
-        /// Delivered whenever the Watch is next reachable: {server, key}, or {signedOut: true}.
+        /// Delivered whenever the Watch is next reachable: {server, key}, or {signedOut: true}. The
+        /// timers the Watch mirrors (WatchBridge.send) ride along in the same context.
         Function("updateWatch") { (context: [String: Any]) in
             guard self.watch.installed else { return }
-            try WCSession.default.updateApplicationContext(context)
+            try WCSession.default.updateApplicationContext(context.merging(WCSession.default.applicationContext.filter { $0.key == "timers" }) { new, _ in new })
         }
     }
 }
@@ -139,6 +140,28 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     func sessionWatchStateDidChange(_ session: WCSession) { onChange?() } // e.g. the Watch app was just installed
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { session.activate() } // switched to another Watch
+
+    /// The timers the Watch mirrors (its Timers page and My chores), as JSON next to the key in the
+    /// application context, so the Watch gets the latest whenever it's next in reach.
+    static func send(timers: [CookingTimerState.Timer]) {
+        let s = WCSession.default
+        guard WCSession.isSupported(), s.activationState == .activated, s.isPaired, s.isWatchAppInstalled,
+              let data = try? JSONEncoder().encode(timers) else { return }
+        var context = s.applicationContext
+        context["timers"] = data
+        try? s.updateApplicationContext(context)
+    }
+
+    /// Pause or Start from the Watch, the same revision-checked change as the Live Activity's button.
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        guard let id = message["timerId"] as? Double, let start = message["start"] as? Bool,
+              let endsAt = message["endsAt"] as? Double, let revision = message["revision"] as? String else { replyHandler(["ok": false]); return }
+        nonisolated(unsafe) let reply = replyHandler
+        Task { @MainActor in
+            do { try await CookingTimerControls.change(id: id, start: start, expectedEnd: endsAt, expectedRevision: revision); reply(["ok": true]) }
+            catch { reply(["ok": false]) }
+        }
+    }
 }
 
 enum Keychain {

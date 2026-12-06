@@ -4,13 +4,15 @@ import KinwallKit
 import WidgetKit
 import UserNotifications
 
-/// The Watch app (M4, docs/WIDGETS-AND-WATCH.md): Today, My chores, Check-in, Take now and Lists, plus haptic
-/// transition warnings (Transitions.swift). Its key comes from the
-/// iPhone app over WatchConnectivity and is kept in the Watch's own Keychain.
+/// The Watch app (M4, docs/WIDGETS-AND-WATCH.md): Today, My chores, Timers, Check-in, Take now, Lists,
+/// Points, Messages and Family, plus haptic transition warnings (Transitions.swift). Its key comes from the
+/// iPhone app over WatchConnectivity, or, on a Watch with no iPhone, from pairing with a code
+/// (PairWatchView), and is kept in the Watch's own Keychain.
 @main
 struct KinwallWatchApp: App {
     @State private var link = PhoneLink()
     @State private var destination = WatchDestination.today
+    @AppStorage("person") private var person = "" // chosen on My chores, or the Watch's own person
 
     var body: some Scene {
         WindowGroup {
@@ -19,19 +21,36 @@ struct KinwallWatchApp: App {
                     TabView(selection: $destination) {
                         TodayView(client: KinwallClient(connection)).tag(WatchDestination.today)
                         ChoresView(client: KinwallClient(connection)).tag(WatchDestination.chores)
+                        TimersView(client: KinwallClient(connection)).tag(WatchDestination.timers)
                         CheckInView(client: KinwallClient(connection)).tag(WatchDestination.checkIn)
                         MedsView(client: KinwallClient(connection)).tag(WatchDestination.medicines)
                         ListsView(client: KinwallClient(connection)).tag(WatchDestination.lists)
+                        PointsView(client: KinwallClient(connection)).tag(WatchDestination.points)
+                        MessagesView(client: KinwallClient(connection)).tag(WatchDestination.messages)
+                        FamilyView(client: KinwallClient(connection)).tag(WatchDestination.family)
                     }
                     .tabViewStyle(.verticalPage)
+                    .environment(link)
+                    // Handoff: Kinwall in the iPhone's app switcher opens the same page there.
+                    .userActivity(Handoff.activityType, element: Handoff.link(destination, person: person.isEmpty ? nil : person)) { page, activity in
+                        activity.title = "Open in Kinwall"
+                        activity.isEligibleForHandoff = true
+                        activity.userInfo = [Handoff.linkKey: page]
+                    }
                     .id(connection.key) // a new household (or key) starts fresh
                     .task { await Transitions.refresh(KinwallClient(connection)); Transitions.scheduleBackgroundRefresh() }
                 } else {
-                    VStack(spacing: 8) {
-                        Image(systemName: "iphone").font(.title2).foregroundStyle(.secondary)
-                        Text("Open Kinwall on your iPhone to connect this Watch.").font(.footnote).multilineTextAlignment(.center)
+                    NavigationStack {
+                        ScrollView {
+                            VStack(spacing: 8) {
+                                Image(systemName: "iphone").font(.title2).foregroundStyle(.secondary)
+                                Text("Open Kinwall on your iPhone to connect this Watch.").font(.footnote).multilineTextAlignment(.center)
+                                NavigationLink("No iPhone? Set up with a code") { PairWatchView { link.use($0) } }
+                                    .font(.footnote)
+                            }
+                            .padding()
+                        }
                     }
-                    .padding()
                 }
             }
             .onOpenURL { url in
@@ -45,13 +64,18 @@ struct KinwallWatchApp: App {
         }
     }
 
-    init() { UNUserNotificationCenter.current().delegate = NotificationHandler.shared }
+    init() {
+        UNUserNotificationCenter.current().delegate = NotificationHandler.shared
+        ChoreTimers.registerCategory()
+    }
 }
 
-/// Receives the Watch's key from the iPhone app (src/sharedKey.ts, through modules/kinwall-native).
+/// Receives the Watch's key from the iPhone app (src/sharedKey.ts, through modules/kinwall-native),
+/// and the timers running in Kinwall on the iPhone (WatchBridge.send there), which it can pause and start.
 @MainActor @Observable
 final class PhoneLink: NSObject, WCSessionDelegate {
     private(set) var connection: Connection?
+    private(set) var phoneTimers: [PhoneTimer] = []
     private let store = SharedKeychain.widgetStore // shared with the complications
 
     override init() {
@@ -61,15 +85,33 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         WCSession.default.activate()
     }
 
+    struct PhoneUnreachable: LocalizedError { var errorDescription: String? { "Open Kinwall on your iPhone, then try again." } }
+
     /// What the iPhone sent, as plain values that can cross to the main actor.
-    private struct Update: Sendable { let server: String?; let key: String?; let signedOut: Bool }
+    private struct Update: Sendable { let server: String?; let key: String?; let signedOut: Bool; let timers: Data? }
     private nonisolated static func update(_ context: [String: Any]) -> Update? {
-        context.isEmpty ? nil : Update(server: context["server"] as? String, key: context["key"] as? String, signedOut: context["signedOut"] as? Bool == true)
+        context.isEmpty ? nil : Update(server: context["server"] as? String, key: context["key"] as? String, signedOut: context["signedOut"] as? Bool == true, timers: context["timers"] as? Data)
+    }
+
+    /// Pause or Start a timer on the iPhone. Throws when the iPhone can't be reached.
+    func setTimer(_ t: PhoneTimer, start: Bool) async throws {
+        guard WCSession.default.isReachable else { throw PhoneUnreachable() }
+        let message: [String: Any] = ["timerId": t.id, "start": start, "endsAt": t.endsAt, "revision": t.nativeRevision ?? ""]
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            WCSession.default.sendMessage(message, replyHandler: { _ in done.resume() }, errorHandler: { done.resume(throwing: $0) })
+        }
+    }
+
+    /// A key from pairing with a code (a Watch with no iPhone).
+    func use(_ next: Connection) {
+        try? store.save(next); connection = next
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     private func apply(_ u: Update) {
+        if let data = u.timers { phoneTimers = (try? JSONDecoder().decode([PhoneTimer].self, from: data)) ?? [] }
         if u.signedOut {
-            try? store.clear(); connection = nil
+            try? store.clear(); connection = nil; phoneTimers = []
             WidgetCenter.shared.reloadAllTimelines()
         } else if let server = u.server.flatMap(URL.init(string:)), let key = u.key {
             let next = Connection(baseURL: server, key: key)

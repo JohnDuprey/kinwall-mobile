@@ -21,6 +21,12 @@ import Testing
         #expect(try tc(base + #""answered":{"sleep":true,"feelings":true,"goal":true,"followup":true,"drained":true}}"#).step == .done)
     }
 
+    @Test func lastNightIsStillOpenInTheMorning() throws {
+        let base = #"{"memberId":"m3","date":"2026-09-30",\#(settings),"private":false,"sleep":null,"feelings":null,"goal":null,"goalSkipped":false,"followup":null,"followupOpen":false,"drained":null,"drainedOpen":false,"custom":[],"answered":{"sleep":false,"feelings":false,"goal":false,"followup":false,"drained":false}"#
+        #expect(try tc(base + #","lastNight":{"date":"2026-09-29","pending":true}}"#).lastNight == .init(date: "2026-09-29", pending: true))
+        #expect(try tc(base + "}").lastNight == nil) // older servers
+    }
+
     @Test func offOrPrivate() throws {
         let off = #"{"memberId":"m3","date":"d","settings":{"on":false,"sleep":true,"feelings":true,"goal":true,"showGoal":true,"evening":false,"eveningTime":"21:00","journal":true,"battery":false},"private":false,"sleep":null,"feelings":null,"goal":null,"goalSkipped":false,"followup":null,"followupOpen":false,"drained":null,"drainedOpen":false,"custom":[],"answered":{"sleep":false,"feelings":false,"goal":false,"followup":false,"drained":false}}"#
         #expect(try tc(off).step == .off)
@@ -40,5 +46,16 @@ import Testing
         #expect(Battery.word(80) == "Full" && Battery.word(24) == "Running low")
         let off = try JSONDecoder().decode(Battery.self, from: Data(#"{"memberId":"m1","on":false,"today":"2026-09-29","days":[],"warnings":[]}"#.utf8))
         #expect(off.summary == nil)
+    }
+
+    @Test func answersSendOnlyWhatWasAnswered() throws {
+        func json(_ a: TempCheckAnswer) throws -> [String: AnyHashable] {
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(a)) as! [String: AnyHashable]
+        }
+        #expect(try json(TempCheckAnswer(goal: "  Read a chapter ")) == ["goal": "Read a chapter"])
+        #expect(try json(TempCheckAnswer(goalSkipped: true)) == ["goalSkipped": true])
+        let followup = try json(TempCheckAnswer(followup: .init(outcome: "partly", helped: " A timer ", hindered: "  ")))
+        #expect(followup == ["followup": ["outcome": "partly", "helped": "A timer"] as [String: AnyHashable]])
+        #expect(try json(TempCheckAnswer(lastNightSkipped: true)) == ["lastNightSkipped": true])
     }
 }

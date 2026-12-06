@@ -43,6 +43,9 @@ test('routeFor: tabs and a chore to tick', () => {
   assert.equal(routeFor('family.kinwall.app:/open?to=calendar'), 'home', 'widgets from before Home and Calendar split meant Home')
   assert.equal(routeFor('family.kinwall.app:/open?to=calendar&event=e1'), 'home')
   assert.equal(routeFor('family.kinwall.app:/open?to=chores&done=c1'), 'chores?done=c1')
+  // The Watch's Handoff links (KinwallKit Handoff.link).
+  assert.equal(routeFor('family.kinwall.app:/open?to=chores'), 'chores')
+  assert.equal(routeFor('family.kinwall.app:/open?to=lists'), 'lists')
   assert.equal(routeFor('family.kinwall.app:/open?to=recipes/import&url=https%3A%2F%2Fexample.org%2Ftacos'), null, 'Android shares go to /api/share now')
   assert.equal(routeFor('family.kinwall.app:/open?to=settings'), null)
   assert.equal(routeFor('https://example.org'), null)

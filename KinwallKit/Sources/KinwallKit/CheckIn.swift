@@ -39,6 +39,10 @@ public struct TempCheck: Codable, Hashable, Sendable {
     public let followupOpen: Bool
     public let drainedOpen: Bool
     public let custom: [String]?
+    /// Today's response only: last night's evening check, still open until noon (answer it with
+    /// `date`); pending while one of its questions is unanswered. Nil from older servers.
+    public struct LastNight: Codable, Hashable, Sendable { public let date: String; public let pending: Bool }
+    public var lastNight: LastNight? = nil
 
     public enum Step: String, Sendable { case off, sleep, feelings, goal, followup, drained, done }
 
@@ -73,15 +77,26 @@ public struct TempCheck: Codable, Hashable, Sendable {
 public struct TempCheckAnswer: Encodable, Sendable {
     public var sleep: String?
     public var feelings: [String]?
+    /// Today's goal (up to 140 characters); goalSkipped: true for "No goal today".
+    public var goal: String?
+    public var goalSkipped: Bool?
     public var followup: Followup?
     public var drained: String?
+    /// With last night's date: skip last night's check-in for good. Sent on its own.
+    public var lastNightSkipped: Bool?
     public struct Followup: Encodable, Sendable {
         public let outcome: String
-        public let helped: String? = nil, hindered: String? = nil, next: String? = nil
-        public init(outcome: String) { self.outcome = outcome }
+        /// Optional notes (up to 500 characters each); the server drops them when their journal is off.
+        public let helped: String?, hindered: String?, next: String?
+        public init(outcome: String, helped: String? = nil, hindered: String? = nil, next: String? = nil) {
+            self.outcome = outcome
+            func clean(_ s: String?) -> String? { s.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : String($0.prefix(500)) } }
+            self.helped = clean(helped); self.hindered = clean(hindered); self.next = clean(next)
+        }
     }
-    public init(sleep: String? = nil, feelings: [String]? = nil, followup: Followup? = nil, drained: String? = nil) {
-        self.sleep = sleep; self.feelings = feelings; self.followup = followup; self.drained = drained
+    public init(sleep: String? = nil, feelings: [String]? = nil, goal: String? = nil, goalSkipped: Bool? = nil, followup: Followup? = nil, drained: String? = nil, lastNightSkipped: Bool? = nil) {
+        self.sleep = sleep; self.feelings = feelings; self.followup = followup; self.drained = drained; self.lastNightSkipped = lastNightSkipped
+        self.goal = goal.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(140)) }; self.goalSkipped = goalSkipped
     }
 }
 
@@ -125,9 +140,12 @@ public struct Battery: Codable, Hashable, Sendable {
 
 extension KinwallClient {
     public func me() async throws -> Me { try await send("GET", "api/me") }
-    public func tempCheck(_ memberId: String) async throws -> TempCheck { try await send("GET", "api/members/\(memberId)/temp-check") }
-    public func answer(_ memberId: String, _ answer: TempCheckAnswer) async throws {
-        try await sendIgnoringBody("PUT", "api/members/\(memberId)/temp-check", body: answer)
+    /// Today's check-in, or another day's (last night's, while it's open).
+    public func tempCheck(_ memberId: String, date: String? = nil) async throws -> TempCheck {
+        try await send("GET", "api/members/\(memberId)/temp-check", query: date.map { [URLQueryItem(name: "date", value: $0)] } ?? [])
+    }
+    public func answer(_ memberId: String, _ answer: TempCheckAnswer, date: String? = nil) async throws {
+        try await sendIgnoringBody("PUT", "api/members/\(memberId)/temp-check", query: date.map { [URLQueryItem(name: "date", value: $0)] } ?? [], body: answer)
     }
     public func battery(_ memberId: String) async throws -> Battery { try await send("GET", "api/members/\(memberId)/battery") }
 }
