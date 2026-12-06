@@ -22,9 +22,30 @@ let sizes: [WidgetFamily: CGSize] = [.accessoryRectangular: CGSize(width: 172, h
     try? png.write(to: dir.appending(path: "\(name)-\(tag)-watch.png"))
 }
 
+/// The Watch app's Timers page rows (TimerRow) on a 46 mm screen, as List rows look.
+@MainActor func timersPage() {
+    let soon = Date.now.addingTimeInterval(192)
+    let rows: [TimerRow] = [
+        TimerRow(name: "10 min", detail: "Timer", end: soon, action: .init(label: "Pause", systemImage: "pause.fill", tint: .orange) {}),
+        TimerRow(name: "Rice", detail: "Tuesday Tacos · Step 3 · Simmer", left: 84, action: .init(label: "Start", systemImage: "play.fill", tint: .orange) {}),
+        TimerRow(name: "Pasta", detail: "Tuesday Tacos", end: .now.addingTimeInterval(-20)),
+        TimerRow(name: "Practice piano", end: .now.addingTimeInterval(900), action: .init(label: "Mark done", systemImage: "checkmark", tint: .green) {}),
+    ]
+    let page = VStack(alignment: .leading, spacing: 8) {
+        Text("Timers").font(.title2.bold()).foregroundStyle(.secondary)
+        ForEach(rows.indices, id: \.self) { i in
+            rows[i].padding(.horizontal, 10).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 16).fill(Color(white: 0.14)))
+        }
+    }
+    .frame(width: 196).padding(8).background(.black).environment(\.colorScheme, .dark)
+    let r = ImageRenderer(content: page); r.scale = 2
+    if let png = r.uiImage?.pngData() { try? png.write(to: URL.documentsDirectory.appending(path: "shots/TimersPage-page-watch.png")) }
+}
+
 @main struct WatchShotsApp: App {
     var body: some Scene { WindowGroup { Text("Rendering…").task { await render(); exit(0) } } }
     @MainActor func render() async {
+        timersPage()
         let board = DemoFamily.board()
         let empty = Board(today: board.today, events: [], items: [], chores: [])
         for f: WidgetFamily in [.accessoryRectangular, .accessoryInline] {

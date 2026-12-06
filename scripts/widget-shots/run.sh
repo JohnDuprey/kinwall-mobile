@@ -45,7 +45,7 @@ python3 "$here/la.py" "$repo/targets/widgets/LiveActivities.swift" "$out/Shots-s
 sed -e 's/^import KinwallKit$//' -e '/^internal import KinwallNative/d' "$repo/native/ios/LiveActivityIntents.swift" > "$out/Shots-src/LiveActivityIntents.swift"
 compile Shots iphonesimulator arm64-apple-ios18.0-simulator
 plist Shots '<key>UILaunchScreen</key><dict/><key>MinimumOSVersion</key><string>18.0</string><key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>'
-prepare WatchShots WatchShots.swift targets/watch-widgets/WatchComplications.swift
+prepare WatchShots WatchShots.swift targets/watch-widgets/WatchComplications.swift targets/watch/TimerRow.swift
 compile WatchShots watchsimulator arm64-apple-watchos10.0-simulator
 plist WatchShots '<key>WKApplication</key><true/><key>WKWatchOnly</key><true/><key>MinimumOSVersion</key><string>10.0</string>'
 shoot "$(device 'iPhone 1[6-9] Pro \(')" Shots

@@ -40,35 +40,18 @@ struct TimersView: View {
     }
 
     private func phoneRow(_ t: PhoneTimer) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(t.name).font(.headline).lineLimit(2)
-            if let sub = [t.title, t.detail].compactMap({ $0 }).joined(separator: " · ").nilIfEmpty { Text(sub).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
-            if let left = t.left, !t.done {
-                Text(Duration.seconds(left / 1000).formatted(.time(pattern: .minuteSecond))).font(.title3).monospacedDigit().foregroundStyle(.secondary)
-                Button { Task { await set(t, start: true) } } label: { Label("Start", systemImage: "play.fill") }
-            } else if t.isRunning() {
-                Text(timerInterval: Date.now...t.endDate, countsDown: true).font(.title3).monospacedDigit().foregroundStyle(.orange)
-                Button { Task { await set(t, start: false) } } label: { Label("Pause", systemImage: "pause.fill") }
-            } else {
-                Text("Time's up").font(.title3).foregroundStyle(.orange)
-            }
-        }
+        let detail = [t.title, t.detail].compactMap { $0 }.joined(separator: " · ")
+        let action: TimerRow.Action? = t.done ? nil
+            : t.isPaused ? .init(label: "Start", systemImage: "play.fill", tint: .orange) { Task { await set(t, start: true) } }
+            : t.isRunning() ? .init(label: "Pause", systemImage: "pause.fill", tint: .orange) { Task { await set(t, start: false) } }
+            : nil
+        return TimerRow(name: t.name, detail: detail, end: t.isPaused ? nil : t.endDate, left: t.isPaused ? t.left.map { $0 / 1000 } : nil, action: action)
     }
 
+    /// Mark done beside it; Cancel on a swipe.
     private func watchRow(_ t: WatchTimer) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(t.title).font(.headline).lineLimit(2)
-            if t.endsAt > .now {
-                Text(timerInterval: Date.now...t.endsAt, countsDown: true).font(.title3).monospacedDigit().foregroundStyle(.orange)
-            } else {
-                Text("Time's up").font(.title3).foregroundStyle(.orange)
-            }
-            HStack {
-                Button("Mark done") { Task { await markDone(t) } }.tint(.green)
-                Button("Cancel") { cancel(t) }
-            }
-            .buttonStyle(.bordered).font(.footnote)
-        }
+        TimerRow(name: t.title, end: t.endsAt, action: .init(label: "Mark done", systemImage: "checkmark", tint: .green) { Task { await markDone(t) } })
+            .swipeActions { Button("Cancel", role: .destructive) { cancel(t) } }
     }
 
     private func set(_ t: PhoneTimer, start: Bool) async {
@@ -87,8 +70,6 @@ struct TimersView: View {
         ChoreTimers.unschedule(t.choreId)
     }
 }
-
-private extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }
 
 // MARK: - Ringing
 
