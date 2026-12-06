@@ -55,6 +55,15 @@ func familyName(_ f: WidgetFamily) -> String {
         let r = ImageRenderer(content: v); r.scale = 2
         if let png = r.uiImage?.pngData() { try? png.write(to: dir.appending(path: "LA\(name)-x-\(tag).png")) }
     }
+    // The expanded Dynamic Island: a top row like the system's (icon, countdown), then IslandBottom.
+    let island = VStack(spacing: 6) {
+        HStack { Text(c.attributes.icon).font(.title3).padding(.leading, 4); Spacer(); Trailing(context: c).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: 110, alignment: .trailing).foregroundStyle(ActivityTheme.accentOnDark).padding(.trailing, 4) }
+        IslandBottom(context: c)
+    }
+    .padding(.horizontal, 18).padding(.vertical, 16).frame(width: 371).background(.black).clipShape(RoundedRectangle(cornerRadius: 44, style: .continuous))
+    .padding(12).background(Color(white: 0.5)).environment(\.colorScheme, .dark)
+    let ri = ImageRenderer(content: island); ri.scale = 2
+    if let png = ri.uiImage?.pngData() { try? png.write(to: dir.appending(path: "LA\(name)-x-island.png")) }
     let small = SmallActivity(context: c).frame(width: 170, height: 76).overlay { Rectangle().strokeBorder(.red.opacity(0.4), lineWidth: 0.5) }
         .background(Color(white: 0.12)).padding(12).background(.black).environment(\.colorScheme, .dark)
     let r = ImageRenderer(content: small); r.scale = 2

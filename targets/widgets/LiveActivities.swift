@@ -37,27 +37,10 @@ struct KinwallLiveActivity: Widget {
                     Text(context.attributes.icon).font(.title3).padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Trailing(context: context).font(.title3.weight(.semibold)).lineLimit(1).frame(maxWidth: 96, alignment: .trailing)
+                    Trailing(context: context).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: 110, alignment: .trailing)
                         .foregroundStyle(ActivityTheme.accentOnDark).padding(.trailing, 4)
                 }
-                DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Text(context.headline).font(.headline).lineLimit(2).minimumScaleFactor(0.8).frame(maxWidth: .infinity, alignment: .leading)
-                            if context.attributes.kind == "cooking" { CookingTimerButton(context: context) }
-                        }
-                        // The recipe, store or event under it (a medicine's headline already says whose).
-                        if context.attributes.kind != "medication" {
-                            Text(context.attributes.name).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
-                        }
-                        if context.attributes.kind == "shopping" { ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary) }
-                        else if let line = context.stepLine { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
-                        if context.attributes.kind == "event" { EventStopButton(context: context) }
-                        if context.attributes.kind == "shopping" { ShoppingButtons(context: context) }
-                        if context.attributes.kind == "medication" { Text(context.medicationLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1); DoseButtons(context: context) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
-                }
+                DynamicIslandExpandedRegion(.bottom) { IslandBottom(context: context) }
             } compactLeading: {
                 Text(context.attributes.icon)
             } compactTrailing: {
@@ -68,6 +51,34 @@ struct KinwallLiveActivity: Widget {
             .widgetURL(context.s.event?.link ?? context.attributes.link)
             .keylineTint(ActivityTheme.accentOnDark)
         }
+    }
+}
+
+/// The expanded Dynamic Island under the icon and countdown: the headline with what it's about under
+/// it in one block, the cooking timer's button beside the block, then any other buttons.
+struct IslandBottom: View {
+    let context: ActivityViewContext<KinwallActivityAttributes>
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(context.headline).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                    // The recipe, store or event, unless the headline already says it (a medicine's says whose).
+                    if context.attributes.kind != "medication", !context.headline.localizedCaseInsensitiveContains(context.attributes.name) {
+                        Text(context.attributes.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    if context.attributes.kind == "shopping" { ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary) }
+                    else if let line = context.stepLine { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                    if context.attributes.kind == "medication" { Text(context.medicationLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if context.attributes.kind == "cooking" { CookingTimerButton(context: context) }
+            }
+            if context.attributes.kind == "event" { EventStopButton(context: context) }
+            if context.attributes.kind == "shopping" { ShoppingButtons(context: context) }
+            if context.attributes.kind == "medication" { DoseButtons(context: context) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
     }
 }
 

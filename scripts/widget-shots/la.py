@@ -4,7 +4,7 @@ import sys, re
 src, dst = sys.argv[1], sys.argv[2]
 s = open(src).read()
 start = s.index('struct KinwallLiveActivity: Widget {')
-end = s.index('struct FamilyActivity: View {')
+end = s.index('\n}\n', start) + 3 # the end of that struct
 s = s[:start] + s[end:]
 s = s.replace('ActivityViewContext<KinwallActivityAttributes>', 'ShotContext').replace('import KinwallKit\n', '')
 s += '''
