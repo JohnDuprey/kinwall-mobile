@@ -139,21 +139,21 @@ struct RoundActions: View {
             case "cooking": CookingTimerButton(context: context, size: 48)
             case "medication":
                 if let dose = context.attributes.dose {
-                    Button(intent: MarkDoseActivityIntent(medicationId: dose.medicationId, date: dose.date, time: dose.time, action: "taken")) { round("checkmark", ActivityTheme.accent) }
+                    Button(intent: MarkDoseActivityIntent(medicationId: dose.medicationId, date: dose.date, time: dose.time, action: "taken")) { round("checkmark", accent: true) }
                         .buttonStyle(.plain).accessibilityLabel("Taken")
-                    Button(intent: MarkDoseActivityIntent(medicationId: dose.medicationId, date: dose.date, time: dose.time, action: "snooze")) { round("zzz", .secondary) }
+                    Button(intent: MarkDoseActivityIntent(medicationId: dose.medicationId, date: dose.date, time: dose.time, action: "snooze")) { round("zzz", accent: false) }
                         .buttonStyle(.plain).accessibilityLabel("Snooze 10 minutes")
                 }
             case "shopping":
                 // On a combined trip the item can be on the other list: its entry carries that list's id.
                 if let itemId = context.s.itemId, let listId = context.s.queue?.first(where: { $0.id == itemId })?.listId ?? context.attributes.listId {
-                    Button(intent: GotItIntent(listId: listId, itemId: itemId)) { round("checkmark", ActivityTheme.accent) }
+                    Button(intent: GotItIntent(listId: listId, itemId: itemId)) { round("checkmark", accent: true) }
                         .buttonStyle(.plain).accessibilityLabel("Got it")
                 }
-                if let link = context.attributes.link { Link(destination: link) { round("cart", .secondary) }.accessibilityLabel("Open") }
+                if let link = context.attributes.link { Link(destination: link) { round("cart", accent: false) }.accessibilityLabel("Open") }
             case "event":
                 if let e = context.s.event {
-                    Button(intent: StopEventActivityIntent(eventId: e.eventId, occurrenceStart: e.occurrenceStart ?? "")) { round("xmark", .secondary) }
+                    Button(intent: StopEventActivityIntent(eventId: e.eventId, occurrenceStart: e.occurrenceStart ?? "")) { round("xmark", accent: false) }
                         .buttonStyle(.plain).accessibilityLabel("Stop showing")
                 }
             default: EmptyView()
@@ -161,9 +161,11 @@ struct RoundActions: View {
         }
     }
 
-    private func round(_ systemImage: String, _ tint: Color) -> some View {
-        Image(systemName: systemImage).font(.title3.weight(.semibold)).foregroundStyle(tint)
-            .frame(width: 48, height: 48).background(Circle().fill(tint.opacity(0.22)))
+    /// `accent`: the main action (accent circle); otherwise a neutral one, which a grey tint at low
+    /// opacity would leave all but invisible on a dark Lock Screen.
+    private func round(_ systemImage: String, accent: Bool) -> some View {
+        Image(systemName: systemImage).font(.title3.weight(.semibold)).foregroundStyle(accent ? ActivityTheme.accent : Color.primary)
+            .frame(width: 48, height: 48).background(Circle().fill(accent ? ActivityTheme.accent.opacity(0.22) : Color.primary.opacity(0.15)))
     }
 }
 
