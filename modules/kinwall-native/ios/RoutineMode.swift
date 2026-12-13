@@ -162,7 +162,8 @@ import UIKit
             RoutineEnforcement.defaults.set(enabled && (locked || until <= Date()), forKey: "locked")
         } else {
             guard AuthorizationCenter.shared.authorizationStatus == .approved else { return status() }
-            try RoutineEnforcement.apply(enabled: enabled, locked: locked, until: until, calendar: calendar, decisionDate: raw["date"] as? String)
+            let bonusUntil = (raw["bonusUntil"] as? String).flatMap { ISO8601DateFormatter.fractional.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
+            try RoutineEnforcement.apply(enabled: enabled, locked: locked, until: until, calendar: calendar, decisionDate: raw["date"] as? String, bonusUntil: bonusUntil)
         }
         return status()
     }

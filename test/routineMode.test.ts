@@ -44,3 +44,11 @@ test('routine calendar carries per-day policy without carrying yesterday’s cho
   assert.equal(routineDecision({ ...full, requiredOneTimeChoreNames: 'invalid' }, now), null)
   for (const bad of [{ timezone: 'not-a-timezone' }, { start: '21:00' }, { daySchedules: [] }, { daySchedules: [...days.slice(0, 6), { start: '22:00', cutoff: '20:00' }] }, { date: '2026-02-31' }, { requiredChoreIds: 'none' }]) assert.equal(routineDecision({ ...full, ...bad }, now), null)
 })
+test('bonus Free time: the end of an unlocked bonus chain reaches native as bonusUntil, never while locked', () => {
+  const bonus = { ...state, validUntil: '2026-10-23T00:30:00Z', bonus: { until: '2026-10-23T00:30:00Z' } }
+  assert.equal(routineDecision(bonus, now)?.bonusUntil, '2026-10-23T00:30:00Z')
+  assert.equal(routineDecision(state, now)?.bonusUntil, undefined, 'older servers send no bonus')
+  assert.equal(routineDecision({ ...bonus, locked: true }, now)?.bonusUntil, undefined)
+  assert.equal(routineDecision({ ...bonus, bonus: { until: 'soon' } }, now)?.bonusUntil, undefined)
+  assert.equal(routineDecision({ ...bonus, bonus: { until: '2026-10-25T00:00:00Z' } }, now)?.bonusUntil, undefined, 'never past a day')
+})

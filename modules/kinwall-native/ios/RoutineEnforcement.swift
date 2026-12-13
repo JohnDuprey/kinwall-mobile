@@ -75,7 +75,7 @@ enum RoutineEnforcement {
         try center.startMonitoring(monitor, during: DeviceActivitySchedule(intervalStart: start, intervalEnd: end, repeats: false))
         defaults.set(until, forKey: "scheduledExpiry")
     }
-    static func apply(enabled: Bool, locked: Bool, until: Date, calendar: RoutineCalendar? = nil, decisionDate: String? = nil) throws {
+    static func apply(enabled: Bool, locked: Bool, until: Date, calendar: RoutineCalendar? = nil, decisionDate: String? = nil, bonusUntil: Date? = nil) throws {
         defaults.set(enabled, forKey: "enabled")
         defaults.set(until, forKey: "validUntil")
         let center = DeviceActivityCenter()
@@ -88,11 +88,14 @@ enum RoutineEnforcement {
             guard calendar.isValid, let decisionDate else { shield(); throw NSError(domain: "KinwallRoutine", code: 1, userInfo: [NSLocalizedDescriptionKey: "The routine schedule could not be read."]) }
             // Installing all callbacks comes before granting access. A partial installation
             // remains explicitly fail-closed and will be retried on the next server check.
-            try save(RoutineCalendarSnapshot(calendar: calendar, decisionDate: decisionDate, decisionLocked: locked, validUntil: until, monitorsReady: false))
+            try save(RoutineCalendarSnapshot(calendar: calendar, decisionDate: decisionDate, decisionLocked: locked, validUntil: until, monitorsReady: false, bonusUntil: bonusUntil))
+            // The expiry interval starts at the end of Free time, bonus included, so even a short
+            // bonus expires on time and a callback at the cutoff doesn't end it early.
+            let ends = max(until, bonusUntil ?? until)
             do {
                 try install(calendar, center: center)
-                if !locked && until > Date() { try installExpiry(until, center: center) }
-                try save(RoutineCalendarSnapshot(calendar: calendar, decisionDate: decisionDate, decisionLocked: locked, validUntil: until, monitorsReady: true))
+                if !locked && ends > Date() { try installExpiry(ends, center: center) }
+                try save(RoutineCalendarSnapshot(calendar: calendar, decisionDate: decisionDate, decisionLocked: locked, validUntil: until, monitorsReady: true, bonusUntil: bonusUntil))
                 expire()
             } catch { shield(); throw error }
             return

@@ -41,4 +41,12 @@ let restored = try JSONDecoder().decode(RoutineCalendarSnapshot.self, from: JSON
 check(restored.locked(at: at("2026-10-23T11:00:00Z")), "persisted pending installation fails closed even before the start")
 let ready = RoutineCalendarSnapshot(calendar: basic, decisionDate: "2026-10-23", decisionLocked: false, validUntil: at("2026-10-24T00:00:00Z"), monitorsReady: true)
 check(!ready.locked(at: at("2026-10-23T12:00:00Z")) && ready.locked(at: at("2026-10-24T12:00:00Z")), "ready snapshot preserves today's grant without carrying it into tomorrow")
-print("Routine schedule: 25 checks passed")
+// Bonus Free time: a grant that runs past the cutoff keeps the night callback from re-shielding.
+let bonus = RoutineCalendarSnapshot(calendar: basic, decisionDate: "2026-10-23", decisionLocked: false, validUntil: at("2026-10-24T00:30:00Z"), monitorsReady: true, bonusUntil: at("2026-10-24T00:30:00Z"))
+check(!bonus.locked(at: at("2026-10-24T00:10:00Z")), "bonus past the cutoff stays open at the night callback")
+check(bonus.locked(at: at("2026-10-24T00:30:00Z")), "bonus ends at bonusUntil")
+let early = RoutineCalendarSnapshot(calendar: basic, decisionDate: "2026-10-23", decisionLocked: false, validUntil: at("2026-10-23T12:30:00Z"), monitorsReady: false, bonusUntil: at("2026-10-23T12:30:00Z"))
+check(early.locked(at: at("2026-10-23T12:00:00Z")), "pending monitors still fail closed during a bonus")
+let old = try JSONDecoder().decode(RoutineCalendarSnapshot.self, from: JSONEncoder().encode(ready))
+check(old.bonusUntil == nil && !old.locked(at: at("2026-10-23T12:00:00Z")), "snapshots saved before bonus time still decode")
+print("Routine schedule: 29 checks passed")
