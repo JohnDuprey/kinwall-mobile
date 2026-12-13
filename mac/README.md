@@ -63,7 +63,14 @@ Set the password secret separately. Keep the export and credentials out of the r
 Use the existing Apple team and Developer ID identities on a Mac with Xcode and Node installed.
 The package script verifies the app seal and checks each architecture of every bundled Mach-O
 and the daemon for the expected team, a secure timestamp, hardened runtime, and absence of
-the debug `get-task-allow` entitlement. A failing check stops packaging. On a rejected submission,
+the debug `get-task-allow` entitlement and the restricted `com.apple.application-identifier`
+entitlement, which would need an embedded provisioning profile. It then records 755 directories,
+644 files and 755 executables owned by `root:wheel`, whatever the umask, sets
+`overwrite-permissions="false"` ([PackageInfo](Packaging/PackageInfo)) so Installer leaves
+existing `/Applications` and `/Library` directories alone, and runs `mac/check-pkg.sh`, which
+expands the package and fails on any other mode or owner. A failing check stops packaging.
+CI runs the same payload check with `umask 077 && ADHOC=1 mac/package.sh /tmp/kinwall-mac-adhoc.pkg`,
+which builds an ad-hoc signed, unsigned package that must never be distributed. On a rejected submission,
 the Actions run prints Apple's notarization log when the service makes it available.
 
 ```sh
@@ -166,6 +173,33 @@ Download the notarized package from the workflow or the GitHub Release.
 4. Sign into the child's standard account. The menu bar shows chores remaining or the time
    left. **Check now** refreshes the authenticated decision immediately (rate limited to five
    seconds). Parent schedule/chores editing stays in the web app.
+
+### Repair a Mac that installed the 1.5.0 package
+
+The 1.5.0 package recorded owner-only modes, so macOS reports Kinwall Helper as damaged and may
+have applied `drwx------` to the folders it installs into. In Terminal as an administrator, make
+the installed files readable again and check the parent folders:
+
+```sh
+sudo chmod -R a+rX '/Applications/Kinwall Helper.app'
+sudo chmod 755 /Library/PrivilegedHelperTools/family.kinwall.mac.daemon
+sudo chmod 644 /Library/LaunchDaemons/family.kinwall.mac.daemon.plist /Library/LaunchAgents/family.kinwall.mac.agent.plist
+ls -ld /Applications /Library /Library/LaunchAgents /Library/LaunchDaemons /Library/PrivilegedHelperTools
+```
+
+macOS defaults are `drwxrwxr-x root admin` for `/Applications`, `drwxr-xr-x root wheel` for
+`/Library`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`, and `drwxr-xr-t root wheel`
+for `/Library/PrivilegedHelperTools`. Restore any that differ:
+
+```sh
+sudo chown root:admin /Applications && sudo chmod 775 /Applications
+sudo chown root:wheel /Library /Library/LaunchAgents /Library/LaunchDaemons /Library/PrivilegedHelperTools
+sudo chmod 755 /Library /Library/LaunchAgents /Library/LaunchDaemons
+sudo chmod 1755 /Library/PrivilegedHelperTools
+```
+
+Then install the fixed package over it, which also replaces the 1.5.0 daemon signed with the
+restricted entitlement. Pairing and allowed apps are kept.
 
 Install the companion server PR before testing: strict older `/device` schemas reject `platform`.
 Decision reads and local enforcement continue if a report fails, but Settings then lacks reports.

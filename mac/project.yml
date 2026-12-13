@@ -49,6 +49,9 @@ targets:
         PRODUCT_NAME: KinwallDaemon
         SKIP_INSTALL: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        # Xcode otherwise signs tools with com.apple.application-identifier, a restricted
+        # entitlement that needs a provisioning profile. The daemon uses no keychain access group.
+        ENTITLEMENTS_REQUIRED: NO
         OTHER_CODE_SIGN_FLAGS: --identifier family.kinwall.mac.daemon
       configs:
         Release:

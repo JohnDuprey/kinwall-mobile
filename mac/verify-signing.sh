@@ -27,6 +27,11 @@ for binary in "$@"; do
         echo "$binary ($arch): unexpected get-task-allow entitlement." >&2
         exit 1
       fi
+      # Restricted entitlements need an embedded provisioning profile, which the package has none of.
+      if grep -Fq '"com.apple.application-identifier"' <<< "$plist"; then
+        echo "$binary ($arch): restricted application-identifier entitlement without a provisioning profile." >&2
+        exit 1
+      fi
     fi
     printf '%s (%s): %s\n' "$binary" "$arch" "$timestamp"
   done

@@ -1,9 +1,16 @@
 #!/bin/bash
 # Build and sign a pkg for the notarization step. Optionally pass its output path.
+# ADHOC=1 builds an ad-hoc signed, unsigned pkg to check the payload only; never distribute it.
 set -euo pipefail
-: "${TEAM:?Use the same Apple Developer team as scripts/testflight.sh}"
-: "${APP_SIGN_IDENTITY:?Set the Developer ID Application identity}"
-: "${PKG_SIGN_IDENTITY:?Set the Developer ID Installer identity}"
+# The release workflow runs with umask 077; Installer applies the modes recorded here.
+umask 022
+if [[ "${ADHOC:-}" == 1 ]]; then
+  TEAM='' APP_SIGN_IDENTITY=- PKG_SIGN_IDENTITY=''
+else
+  : "${TEAM:?Use the same Apple Developer team as scripts/testflight.sh}"
+  : "${APP_SIGN_IDENTITY:?Set the Developer ID Application identity}"
+  : "${PKG_SIGN_IDENTITY:?Set the Developer ID Installer identity}"
+fi
 if (( $# > 1 )); then
   echo "Usage: $0 [output.pkg]" >&2
   exit 2
@@ -30,20 +37,32 @@ while IFS= read -r -d '' path; do
   kind=$(file -b "$path")
   if [[ "$kind" == *Mach-O* ]]; then verify+=("$path"); fi
 done < "$OUT/app-files"
-mac/verify-signing.sh "${verify[@]}"
+if [[ -n "$TEAM" ]]; then mac/verify-signing.sh "${verify[@]}"; fi
 ROOT="$OUT/root"
 mkdir -p "$ROOT/Applications" "$ROOT/Library/PrivilegedHelperTools" "$ROOT/Library/LaunchDaemons" "$ROOT/Library/LaunchAgents"
 ditto "$APP" "$ROOT/Applications/Kinwall Helper.app"
 cp "$DAEMON" "$ROOT/Library/PrivilegedHelperTools/family.kinwall.mac.daemon"
 cp mac/Packaging/family.kinwall.mac.daemon.plist "$ROOT/Library/LaunchDaemons/"
 cp mac/Packaging/family.kinwall.mac.agent.plist "$ROOT/Library/LaunchAgents/"
-keychain_args=()
-if [[ -n "${SIGNING_KEYCHAIN:-}" ]]; then keychain_args=(--keychain "$SIGNING_KEYCHAIN"); fi
+# Plain modes whatever the umask. PrivilegedHelperTools is 1755 in case Installer creates it.
+chmod -R u=rwX,go=rX "$ROOT"
+chmod 755 "$ROOT/Applications/Kinwall Helper.app/Contents/MacOS/"* "$ROOT/Library/PrivilegedHelperTools/family.kinwall.mac.daemon"
+chmod 644 "$ROOT/Library/LaunchDaemons/"*.plist "$ROOT/Library/LaunchAgents/"*.plist
+chmod 1755 "$ROOT/Library/PrivilegedHelperTools"
+sign_args=()
+if [[ -n "$PKG_SIGN_IDENTITY" ]]; then sign_args=(--timestamp --sign "$PKG_SIGN_IDENTITY"); fi
+if [[ -n "${SIGNING_KEYCHAIN:-}" ]]; then sign_args+=(--keychain "$SIGNING_KEYCHAIN"); fi
 pkgbuild --root "$ROOT" --scripts mac/Packaging/scripts --identifier family.kinwall.mac.pkg \
-  --version "$VERSION" --install-location / --ownership recommended --timestamp --sign "$PKG_SIGN_IDENTITY" ${keychain_args[@]+"${keychain_args[@]}"} "$OUT/Kinwall-Helper.pkg"
-pkgutil --check-signature "$OUT/Kinwall-Helper.pkg"
+  --version "$VERSION" --install-location / --ownership recommended --info mac/Packaging/PackageInfo \
+  ${sign_args[@]+"${sign_args[@]}"} "$OUT/Kinwall-Helper.pkg"
+if [[ -n "$PKG_SIGN_IDENTITY" ]]; then pkgutil --check-signature "$OUT/Kinwall-Helper.pkg"; fi
+mac/check-pkg.sh "$OUT/Kinwall-Helper.pkg"
 if [[ -z "$destination" ]]; then
   destination="$(mktemp -d "${TMPDIR:-/tmp}/kinwall-mac-signed.XXXXXX")/Kinwall-Helper.pkg"
 fi
 mv -f "$OUT/Kinwall-Helper.pkg" "$destination"
-echo "Signed package awaiting notarization: $destination"
+if [[ -n "$PKG_SIGN_IDENTITY" ]]; then
+  echo "Signed package awaiting notarization: $destination"
+else
+  echo "Ad-hoc package for payload checks only: $destination"
+fi
