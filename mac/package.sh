@@ -1,11 +1,18 @@
 #!/bin/bash
-# Build and sign a local pkg only. Notarization/publication are separate, human-run steps.
+# Build and sign a pkg for the notarization step. Optionally pass its output path.
 set -euo pipefail
 : "${TEAM:?Use the same Apple Developer team as scripts/testflight.sh}"
-: "${APP_SIGN_IDENTITY:?Set the existing team's Developer ID Application identity}"
-: "${PKG_SIGN_IDENTITY:?Set the existing team's Developer ID Installer identity}"
+: "${APP_SIGN_IDENTITY:?Set the Developer ID Application identity}"
+: "${PKG_SIGN_IDENTITY:?Set the Developer ID Installer identity}"
+if (( $# > 1 )); then
+  echo "Usage: $0 [output.pkg]" >&2
+  exit 2
+fi
+destination=${1:-}
+if [[ -n "$destination" && "$destination" != /* ]]; then destination="$PWD/$destination"; fi
 cd "$(dirname "$0")/.."
-OUT=$(mktemp -d /tmp/kinwall-mac-package.XXXXXX)
+OUT=$(mktemp -d "${TMPDIR:-/tmp}/kinwall-mac-package.XXXXXX")
+trap 'rm -r "$OUT"' EXIT
 VERSION=$(node -p "require('./package.json').version")
 BUILD=$(node -p "const [a,b,c]=require('./package.json').version.split('.').map(Number); a*10000+b*100+c")
 xcodebuild -project mac/KinwallMac.xcodeproj -scheme KinwallMac -configuration Release \
@@ -25,7 +32,13 @@ ditto "$APP" "$ROOT/Applications/Kinwall Helper.app"
 cp "$DAEMON" "$ROOT/Library/PrivilegedHelperTools/family.kinwall.mac.daemon"
 cp mac/Packaging/family.kinwall.mac.daemon.plist "$ROOT/Library/LaunchDaemons/"
 cp mac/Packaging/family.kinwall.mac.agent.plist "$ROOT/Library/LaunchAgents/"
+keychain_args=()
+if [[ -n "${SIGNING_KEYCHAIN:-}" ]]; then keychain_args=(--keychain "$SIGNING_KEYCHAIN"); fi
 pkgbuild --root "$ROOT" --scripts mac/Packaging/scripts --identifier family.kinwall.mac.pkg \
-  --version "$VERSION" --install-location / --ownership recommended --sign "$PKG_SIGN_IDENTITY" "$OUT/Kinwall-Helper.pkg"
+  --version "$VERSION" --install-location / --ownership recommended --timestamp --sign "$PKG_SIGN_IDENTITY" ${keychain_args[@]+"${keychain_args[@]}"} "$OUT/Kinwall-Helper.pkg"
 pkgutil --check-signature "$OUT/Kinwall-Helper.pkg"
-echo "Signed package: $OUT/Kinwall-Helper.pkg (not notarized; do not distribute yet)"
+if [[ -z "$destination" ]]; then
+  destination="$(mktemp -d "${TMPDIR:-/tmp}/kinwall-mac-signed.XXXXXX")/Kinwall-Helper.pkg"
+fi
+mv -f "$OUT/Kinwall-Helper.pkg" "$destination"
+echo "Signed package awaiting notarization: $destination"

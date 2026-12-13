@@ -1,0 +1,178 @@
+name: Mac Helper package
+on:
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the package to (vX.Y.Z). Empty to build the chosen branch as an artifact.
+        type: string
+        required: false
+      runner:
+        description: Use the ARM Xcode 27 runner or select Intel if ARM is unavailable.
+        type: choice
+        options: [arm, intel]
+        default: arm
+
+permissions: {}
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: release
+    outputs:
+      ready: ${{ steps.secrets.outputs.ready }}
+    steps:
+      - id: secrets
+        env:
+          MAC_P12: ${{ secrets.MAC_DEVELOPER_ID_P12_BASE64 }}
+          MAC_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          if [[ -z "$MAC_P12" || -z "$MAC_P12_PASSWORD" || -z "$TEAM" || -z "$ASC_KEY" || -z "$ASC_KEY_ID" || -z "$ASC_ISSUER_ID" ]]; then
+            echo "::notice::Mac Helper package skipped because release signing or notarization secrets are missing (see mac/README.md)."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: ${{ needs.check.outputs.ready == 'true' }}
+    # Same signed runner labels as testflight-worker.yml. The package is universal on either.
+    runs-on: ${{ (inputs.runner || vars.MAC_PKG_RUNNER) == 'intel' && 'macos-26-intel' || 'xcode-27' }}
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Validate release tag
+        run: |
+          if [[ -n "$TAG" && ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a release tag in the form vX.Y.Z."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24 }
+      - name: Check package version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ -n "$TAG" && "$TAG" != "v$version" ]]; then
+            echo "::error::The release tag does not match package.json."
+            exit 1
+          fi
+      - name: Build and sign the universal package
+        env:
+          MAC_P12: ${{ secrets.MAC_DEVELOPER_ID_P12_BASE64 }}
+          MAC_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          umask 077
+          [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]]
+          dir="$RUNNER_TEMP/kinwall-mac-signing"
+          mkdir "$dir"
+          keychain="$dir/developer-id.keychain-db"
+          keychain_password=$(openssl rand -hex 32)
+          echo "::add-mask::$keychain_password"
+          security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"$//' > "$dir/keychains"
+          printf '%s' "$MAC_P12" | base64 -D > "$dir/developer-id.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$dir/developer-id.p12" -k "$keychain" -f pkcs12 -P "$MAC_P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/pkgbuild
+          rm -f "$dir/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+          previous=()
+          while IFS= read -r path; do previous+=("$path"); done < "$dir/keychains"
+          security list-keychains -d user -s "$keychain" ${previous[@]+"${previous[@]}"}
+
+          # App signing uses the exact fingerprint. pkgbuild accepts the certificate common name.
+          app=$(security find-identity -v -p codesigning "$keychain" |
+            awk -v team="$TEAM" '/"Developer ID Application: / && $NF == "(" team ")\"" {print $2}')
+          installer=$(security find-identity -v "$keychain" |
+            awk -F '"' -v team="$TEAM" '$2 ~ /^Developer ID Installer: / && $2 ~ ("[(]" team "[)]$") {print $2}')
+          if [[ ! "$app" =~ ^[[:xdigit:]]{40}$ || -z "$installer" || "$installer" == *$'\n'* ]]; then
+            echo "::error::The P12 must contain one valid Developer ID Application identity and one Developer ID Installer identity for APPLE_TEAM_ID."
+            exit 1
+          fi
+          unset MAC_P12 MAC_P12_PASSWORD
+          APP_SIGN_IDENTITY="$app" PKG_SIGN_IDENTITY="$installer" SIGNING_KEYCHAIN="$keychain" \
+            mac/package.sh "$RUNNER_TEMP/Kinwall-Helper.pkg"
+      - name: Remove signing material
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/kinwall-mac-signing"
+          trap 'rm -f "$dir/developer-id.p12" "$dir/keychains"' EXIT
+          result=0
+          if [[ -f "$dir/keychains" ]]; then
+            previous=()
+            while IFS= read -r path; do previous+=("$path"); done < "$dir/keychains"
+            security list-keychains -d user -s ${previous[@]+"${previous[@]}"} || result=1
+          fi
+          if [[ -f "$dir/developer-id.keychain-db" ]]; then
+            security delete-keychain "$dir/developer-id.keychain-db" || result=1
+          fi
+          exit "$result"
+      - name: Notarize and verify the package
+        env:
+          ASC_KEY: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/kinwall-mac-notary.p8"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$ASC_KEY" > "$key"
+          unset ASC_KEY
+          pkg="$RUNNER_TEMP/Kinwall-Helper.pkg"
+          submission=$(xcrun notarytool submit "$pkg" --key "$key" --key-id "$ASC_KEY_ID" \
+            --issuer "$ASC_ISSUER_ID" --wait --timeout 30m --output-format json)
+          if ! jq -e '.status == "Accepted"' <<< "$submission" >/dev/null; then
+            echo "::error::Apple did not accept the package for notarization."
+            jq '{id, status, message}' <<< "$submission"
+            exit 1
+          fi
+          xcrun stapler staple "$pkg"
+          xcrun stapler validate "$pkg"
+          spctl --assess --type install --verbose "$pkg"
+      - name: Remove notarization key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kinwall-mac-notary.p8"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.tag && 'mac-pkg-release' || 'Kinwall-Helper.pkg' }}
+          path: ${{ runner.temp }}/Kinwall-Helper.pkg
+          if-no-files-found: error
+
+  upload:
+    needs: build
+    if: ${{ inputs.tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: mac-pkg-release }
+      - name: Attach the package to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset="Kinwall-Helper-${TAG#v}.pkg"
+          mv Kinwall-Helper.pkg "$asset"
+          gh release upload "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --clobber

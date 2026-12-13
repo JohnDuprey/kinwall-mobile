@@ -19,33 +19,79 @@ with `xcodegen generate --spec mac/project.yml`. An unsigned build is for compil
 explicit visual preview only; it cannot connect to the privileged service. Nothing in these
 commands installs a launchd job or touches a paired iPhone, iPad or Android device.
 
+## Package releases
+
+Release Please calls [Mac Helper package](../.github/workflows/mac-pkg.yml) for each release.
+It builds a universal package, signs it with Developer ID, submits it to Apple, and staples and
+verifies the ticket. The resulting `Kinwall-Helper-<version>.pkg` is attached to the GitHub Release.
+
+To make a test package, open **Actions → Mac Helper package → Run workflow**, choose the branch
+and leave the tag empty. Download the **Kinwall-Helper.pkg** artifact and extract the package from
+the downloaded archive. To rebuild an existing release asset, enter its exact `vX.Y.Z` tag.
+The workflow uses the same signed runner labels as TestFlight. It defaults to ARM with Xcode 27.
+Select **intel** when dispatching if the ARM runner is unavailable. Set the repository variable
+`MAC_PKG_RUNNER=intel` to use the Intel runner for release calls.
+
+### Release environment setup
+
+Keep the following secrets in GitHub's `release` environment. The workflow skips with a notice
+if any are missing. Restrict this environment to branches and tags trusted to sign releases.
+Branch dispatches need access to that environment to produce a package.
+
+| Secret | Value |
+| --- | --- |
+| `MAC_DEVELOPER_ID_P12_BASE64` | One base64-encoded PKCS#12 file with both Developer ID identities and their private keys |
+| `MAC_DEVELOPER_ID_P12_PASSWORD` | The password chosen when exporting the PKCS#12 file |
+| `APPLE_TEAM_ID` | The existing Apple Developer team ID used by TestFlight |
+| `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` | The existing TestFlight App Store Connect team API key contents, key ID and issuer ID |
+
+The Apple Developer **Account Holder** creates the two certificates for this team. On the Mac
+that will hold the private keys, generate certificate signing requests in Keychain Access using
+**Certificate Assistant → Request a Certificate From a Certificate Authority**, saving each
+request to disk. In [Apple Developer Certificates](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/),
+create **Developer ID Application** and **Developer ID Installer**, uploading the matching
+request for each. Download and open both certificates on the Mac where the requests were created.
+
+In Keychain Access, open **My Certificates** and confirm that each certificate expands to show
+its private key. Select both certificate entries together and use **File → Export Items** to
+export a single **Personal Information Exchange (.p12)** file with a password. Encode the file
+into the secret with `base64 -i /path/to/kinwall-developer-id.p12 | gh secret set MAC_DEVELOPER_ID_P12_BASE64 --env release`.
+Set the password secret separately. Keep the export and credentials out of the repository.
+
+### Manual package fallback
+
+Use the existing Apple team and Developer ID identities on a Mac with Xcode and Node installed.
+The package script stops if the app or daemon fails to build or sign.
+
+```sh
+TEAM=… APP_SIGN_IDENTITY='Developer ID Application: …' \
+  PKG_SIGN_IDENTITY='Developer ID Installer: …' mac/package.sh /tmp/Kinwall-Helper.pkg
+xcrun notarytool submit /tmp/Kinwall-Helper.pkg --keychain-profile PROFILE --wait
+xcrun stapler staple /tmp/Kinwall-Helper.pkg
+xcrun stapler validate /tmp/Kinwall-Helper.pkg
+spctl --assess --type install --verbose /tmp/Kinwall-Helper.pkg
+```
+
+Use a configured notarytool keychain profile and confirm Apple accepted the submission before
+stapling. [Apple notarization guide](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
+
 ## Administrator install and pairing
 
-Use a separate test Mac with an administrator account and a **standard** child account. Never
-run the installer on a development Mac merely to check a build.
+Use a separate test Mac with an administrator account and a **standard** child account.
+Download the notarized package from the workflow or the GitHub Release.
 
-1. Build a Developer ID package using the **same** `TEAM` as the existing mobile signing setup:
-   `TEAM=… APP_SIGN_IDENTITY='Developer ID Application: …' PKG_SIGN_IDENTITY='Developer ID Installer: …' mac/package.sh`.
-   Supply existing identities from the administrator's keychain; no signing files are committed.
-   The script builds both architectures and stops on any build/signing failure. It only creates
-   a local signed package; it does not notarize, upload or install it.
-2. Before distribution, an authorized release operator submits the resulting pkg with
-   `xcrun notarytool submit /path/Kinwall-Helper.pkg --keychain-profile PROFILE --wait`, then
-   `xcrun stapler staple /path/Kinwall-Helper.pkg`, `xcrun stapler validate /path/Kinwall-Helper.pkg`
-   and `spctl --assess --type install --verbose /path/Kinwall-Helper.pkg`. These are manual
-   follow-up release steps, not something CI or this branch runs.
-3. On the test Mac, open the notarized package and authenticate as its administrator. Install
+1. On the test Mac, open the notarized package and authenticate as its administrator. Install
    on the startup disk. Sign out and back in if a GUI launchd domain was not available during
    installation. Open **Kinwall Helper** from Applications in the administrator session.
-4. Enter the family's HTTPS Kinwall origin. For each standard account, click **Pair account**.
+2. Enter the family's HTTPS Kinwall origin. For each standard account, click **Pair account**.
    In the existing Kinwall **Settings → Family** pairing flow, approve the displayed code as
    **a kid's device**, owned by the intended child. Use the suggested “Mac name – account” name.
    A wall/grown-up pairing is rejected and its newly issued key is revoked.
-5. Click **Choose allowed apps…** for that account. Choosing apps replaces the local list;
+3. Click **Choose allowed apps…** for that account. Choosing apps replaces the local list;
    **Use essential apps only** clears it. Finder, loginwindow, System Settings, Kinwall, and the
    helper always remain available. Neither app inventory nor allowed bundle IDs leave the Mac.
    Allow the family's browser if Kinwall is accessed through the web rather than its own app.
-6. Sign into the child's standard account. The menu bar shows chores remaining or the time
+4. Sign into the child's standard account. The menu bar shows chores remaining or the time
    left. **Check now** refreshes the authenticated decision immediately (rate limited to five
    seconds). Parent schedule/chores editing stays in the web app.
 
@@ -141,7 +187,7 @@ fast switching, multiple Spaces/full-screen behavior, and restart timing require
 
 Follow-ups: Endpoint Security, website filtering, selected-app lists, MDM profiles, APNs refresh,
 and Sparkle auto-update. v1 always uses **all apps except the Mac's local allowlist**, independent
-of the iOS selected-app setting. Manual notarized packages are the update path.
+of the iOS selected-app setting. Download newer notarized packages from GitHub Releases to update.
 
 ## Visual preview
 
