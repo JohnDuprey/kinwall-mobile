@@ -144,7 +144,10 @@ App Attest routes, and raw FCM tokens never go to them.
    credential is `android-v1.<id>.<64 hex>` and lasts at most 30 days.
 4. The app sends `gateway: { credential }` with the next `PUT /api/push/android`. Readiness still
    needs `push: true` with a future `gatewayExpiresAt`; until then medicine and daily reminders stay
-   local. Renewal starts within 5 minutes of expiry with a fresh challenge and proof.
+   local. Renewal starts in the credential's last week, with a fresh challenge and proof, on the next
+   registration or background refresh, so push keeps working on a device nobody opens for a month.
+   (On iPhone the same applies to the alert and Live Activity start credentials; the twelve-hour
+   Live Activity update credential renews in its last 5 minutes.)
 5. When push stays off, the app tells the page why as `kinwallNative.pushProblem`, and the web
    settings explain it: `address` (no `gatewayAvailable`: the server has no public address),
    `device` (the Keystore key, Play Integrity or the gateway failed) or `server` (the server refused

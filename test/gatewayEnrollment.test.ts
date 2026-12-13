@@ -22,13 +22,13 @@ function fixture() {
       if (path.endsWith('/attest')) return { verified: true }
       if (path.endsWith('/register')) {
         const token = (body as any).registration.token
-        return { id: 'id', credential: token === input.token ? 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.' + 'b'.repeat(64) : 'cccccccc-cccc-cccc-cccc-cccccccccccc.' + 'd'.repeat(64), expiresAt: now + 3600000 }
+        return { id: 'id', credential: token === input.token ? 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.' + 'b'.repeat(64) : 'cccccccc-cccc-cccc-cccc-cccccccccccc.' + 'd'.repeat(64), expiresAt: now + ((body as any).registration.kind === 'liveactivity-update' ? 12 * 3600000 : 30 * 86400000) }
       }
       return { revoked: true }
     },
   }
   const client = new GatewayEnrollmentClient(deps)
-  return { client, deps, calls, getState: () => state, advance: () => { now += 3600000 }, setOffline: (value: boolean) => { offline = value } }
+  return { client, deps, calls, getState: () => state, advance: (ms: number) => { now += ms }, setOffline: (value: boolean) => { offline = value } }
 }
 
 test('gateway client: attests once, caches credentials and renews expiry using an assertion', async () => {
@@ -37,8 +37,20 @@ test('gateway client: attests once, caches credentials and renews expiry using a
   assert.equal(calls.length, 4)
   await client.get(input)
   assert.equal(calls.length, 4)
-  advance(); await client.get(input)
-  assert.equal(calls.length, 6, 'renewal skips Apple attestation')
+  advance(22 * 86400000); await client.get(input)
+  assert.equal(calls.length, 4, 'eight days left: still cached')
+  advance(2 * 86400000); await client.get(input)
+  assert.equal(calls.length, 6, 'within a week of expiring it renews, and renewal skips Apple attestation')
+});
+
+test('gateway client: a twelve-hour activity update credential renews only in its last minutes', async () => {
+  const { client, calls, advance } = fixture()
+  const update = { ...input, kind: 'liveactivity-update' as const }
+  await client.get(update); const first = calls.length
+  advance(11 * 3600000); await client.get(update)
+  assert.equal(calls.length, first, 'an hour left: still cached')
+  advance(3300000); await client.get(update)
+  assert.ok(calls.length > first, 'five minutes left: renews')
 });
 
 test('gateway client: server isolation and offline sign-out revocations survive restart', async () => {

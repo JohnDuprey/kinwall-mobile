@@ -1,4 +1,4 @@
-import { GatewayHTTPError } from './gatewayEnrollment.ts'
+import { GatewayHTTPError, renewWithin } from './gatewayEnrollment.ts'
 
 export type AndroidGatewayInput = { server: string; token: string; kind: 'android-alert' }
 // app: the address this app connects through, when it isn't `server` (the server's canonical one).
@@ -67,7 +67,7 @@ export class AndroidGatewayEnrollmentClient {
       const app = input.app && new URL(input.app).origin !== registration.server ? new URL(input.app).origin : undefined
       // Check build support even with cached state: a restored credential cannot enable a debug build.
       if (!this.deps.supported()) throw new Error('Android app verification unavailable')
-      const cached = state.registrations.find(r => same(r, registration) && r.expiresAt > this.now() + 300000)
+      const cached = state.registrations.find(r => same(r, registration) && r.expiresAt > this.now() + renewWithin(r.kind))
       if (cached) return cached
       await this.flush(state)
       const key = await this.deps.publicKey()

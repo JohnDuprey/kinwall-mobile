@@ -1,5 +1,9 @@
 export type GatewayKind = 'alert' | 'liveactivity-start' | 'liveactivity-update'
 export type GatewayInput = { server: string; token: string; kind: GatewayKind }
+/** How long before expiry a credential is renewed: a week for the 30-day ones, so the app's
+ * background refresh (src/reminders.ts) renews them even if nobody opens it; activity update
+ * credentials last twelve hours, so only near their end. */
+export const renewWithin = (kind: string) => kind === 'liveactivity-update' ? 5 * 60000 : 7 * 86400000
 export type GatewayCredential = GatewayInput & { credential: string; expiresAt: number }
 export type GatewayState = { keyId: string | null; verified: boolean; registrations: GatewayCredential[]; pending: GatewayCredential[] }
 type Dependencies = {
@@ -74,7 +78,7 @@ export class GatewayEnrollmentClient {
       if (!['http:','https:'].includes(url.protocol) || url.username || url.password || !/^[a-f0-9]{16,400}$/i.test(input.token)) throw new Error('Invalid device registration')
       const registration = { token: input.token.toLowerCase(), server: url.origin, kind: input.kind }
       const state = await this.load()
-      const cached = state.registrations.find(r => same(r, registration) && r.expiresAt > this.now() + 5 * 60000)
+      const cached = state.registrations.find(r => same(r, registration) && r.expiresAt > this.now() + renewWithin(r.kind))
       if (cached) return cached
       if (!this.deps.supported()) throw new Error('App verification unavailable')
       // Leave headroom under the gateway's per-installation cap. Completed activity update
