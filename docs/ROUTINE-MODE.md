@@ -190,6 +190,10 @@ Checks cover parent-only commands, cross-child/device isolation, stale acknowled
 foreground/background flow, and sign-in changes. A simulator can compile and preview the UI;
 physical iPad QA is still required for Apple's revocation callback and subsequent reauthorization.
 
+Bonus grants from a grown-up also unlock apps before chores are done, inside the routine window.
+When that bonus ends, unfinished chores pause apps again. The server and native bonus changes
+(kinwall#164 and kinwall-mobile#23) must merge together so both sides honor the same window.
+
 ## Mac helper
 
 The separate [Mac helper](../mac/README.md) is an administrator-installed Developer ID app,

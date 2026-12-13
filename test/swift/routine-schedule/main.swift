@@ -49,4 +49,10 @@ let early = RoutineCalendarSnapshot(calendar: basic, decisionDate: "2026-10-23",
 check(early.locked(at: at("2026-10-23T12:00:00Z")), "pending monitors still fail closed during a bonus")
 let old = try JSONDecoder().decode(RoutineCalendarSnapshot.self, from: JSONEncoder().encode(ready))
 check(old.bonusUntil == nil && !old.locked(at: at("2026-10-23T12:00:00Z")), "snapshots saved before bonus time still decode")
-print("Routine schedule: 29 checks passed")
+// Before chores are done, the server grants a short unlocked decision inside start..cutoff.
+let beforeChores = RoutineCalendarSnapshot(calendar: basic, decisionDate: "2026-10-23", decisionLocked: false, validUntil: at("2026-10-23T12:30:00Z"), monitorsReady: true, bonusUntil: at("2026-10-23T12:30:00Z"))
+check(!beforeChores.locked(at: at("2026-10-23T12:00:00Z")), "parent bonus unlocks before chores inside the routine window")
+check(beforeChores.locked(at: at("2026-10-23T12:30:00Z")), "unfinished chores lock again exactly when the parent bonus ends")
+let revoked = RoutineCalendarSnapshot(calendar: basic, decisionDate: "2026-10-23", decisionLocked: true, validUntil: at("2026-10-24T00:30:00Z"), monitorsReady: true, bonusUntil: at("2026-10-24T00:30:00Z"))
+check(revoked.locked(at: at("2026-10-24T00:10:00Z")), "a locked server decision never honors stale bonus time")
+print("Routine schedule: 32 checks passed")
