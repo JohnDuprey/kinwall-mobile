@@ -49,4 +49,5 @@ check(!DecisionSample(decision: scheduleOnly, receivedAt: 0, restored: true).sta
 var shortBonus = d; shortBonus.bonus = .init(until: "2026-12-13T22:00:00Z")
 check(DecisionSample(decision: shortBonus, receivedAt: 0).state(at: 1800).locked, "bonus cannot exceed validUntil")
 check(DecisionSample(decision: d, receivedAt: 100).state(at: 99).locked, "invalid clock anchor fails closed")
+check(sample.state(at: 100 + 12 * 3600).title == "Free time is available", "expired grant does not show a zero countdown during next morning")
 print("\(checks) Mac checks passed")

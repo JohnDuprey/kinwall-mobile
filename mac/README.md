@@ -85,7 +85,9 @@ Optional `bonus.until` and `reason:bonus` work with old servers that omit them; 
 extend beyond the authenticated `validUntil`. Warnings appear at 10, 5 and 1 minute, subject to
 notification permission and the session's notification settings.
 
-The shared household calendar keeps mornings and daily schedules working offline. Old chore
+The shared household calendar keeps mornings and daily schedules working offline. After an
+old grant expires, an allowed future window says “Free time is available” until a fresh server
+check supplies a new countdown. Old chore
 approvals never unlock another day. Cached policies survive a daemon restart, but an old earned
 or bonus grant is never recreated after the monotonic anchor is lost: reconnect to restore it.
 The restarted process uses the later of cached server time and the Mac clock for its calendar;

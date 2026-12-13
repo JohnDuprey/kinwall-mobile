@@ -92,6 +92,9 @@ struct DecisionSample {
                 ? "\(decision.remaining.count) chore\(decision.remaining.count == 1 ? "" : "s") left" : "Free time is over"
             result.detail = decision.reason == "routine" && now < end
                 ? "Free time isn't earned yet" : "Your allowed apps are still available."
+        } else if now >= end || restored {
+            result.title = "Free time is available"
+            result.detail = "Check Kinwall for today's routine."
         } else if decision.reason == "scheduled" && now < end {
             result.title = "Routine starts in \(Self.countdown(left))"
             result.detail = "Your routine starts soon."
