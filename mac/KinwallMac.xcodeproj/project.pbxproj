@@ -1,0 +1,457 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		04399BEA6EAD804513D1204A /* Accounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92A775170C92AE8E11AA577E /* Accounts.swift */; };
+		277DE8EABE68AC0969490B8D /* Core.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42AA19351B44F6DE32866881 /* Core.swift */; };
+		291AC8F3FD25EC9E929CD426 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8991F6B3FD0188D96F02EC0C /* Settings.swift */; };
+		29E72439C860394B54674B94 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2464D060068E2EABDD3A5338 /* Store.swift */; };
+		3C654A6B52AC0E930F864A02 /* RoutineSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40F354AA929659DA3E78A6B2 /* RoutineSchedule.swift */; };
+		55D74A04C26DBDEA37CB8775 /* IPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DC0BDF1E38B06F903FF4416 /* IPC.swift */; };
+		6962457CD2E768406F6D71C3 /* Service.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23DFB9FF51201CA474123E6D /* Service.swift */; };
+		6DA2B7C5333CBBD46B830E74 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D3304ED9264AB38F2D529AC /* main.swift */; };
+		7D84EA021C6CDDB4CB3F35F4 /* AppIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0920FFADC47383465A5D8C /* AppIdentity.swift */; };
+		9D78DAD82E53780210C1A8CE /* Shield.swift in Sources */ = {isa = PBXBuildFile; fileRef = 460A8175D9111E5C64A65216 /* Shield.swift */; };
+		A305628AC5814FFE6A20A056 /* RoutineSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40F354AA929659DA3E78A6B2 /* RoutineSchedule.swift */; };
+		A9B5889C934AD6AE97136248 /* API.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AF20B76834A2A01A7749224 /* API.swift */; };
+		ACA1FA049C66E948A39B7819 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44F1D5100FC503E80D5B28A /* main.swift */; };
+		D2498664CF595AD277A96D03 /* Core.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42AA19351B44F6DE32866881 /* Core.swift */; };
+		F54B5369C03AA5BA47A285BE /* IPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DC0BDF1E38B06F903FF4416 /* IPC.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		23DFB9FF51201CA474123E6D /* Service.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Service.swift; sourceTree = "<group>"; };
+		2464D060068E2EABDD3A5338 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		3D3304ED9264AB38F2D529AC /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		40F354AA929659DA3E78A6B2 /* RoutineSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutineSchedule.swift; sourceTree = "<group>"; };
+		42AA19351B44F6DE32866881 /* Core.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core.swift; sourceTree = "<group>"; };
+		460A8175D9111E5C64A65216 /* Shield.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shield.swift; sourceTree = "<group>"; };
+		53F5A535062B175C5CF58126 /* Membership.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Membership.h; sourceTree = "<group>"; };
+		5438027FE9172401C5863E71 /* Kinwall Helper.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Kinwall Helper.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		6B0920FFADC47383465A5D8C /* AppIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIdentity.swift; sourceTree = "<group>"; };
+		7AF20B76834A2A01A7749224 /* API.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = API.swift; sourceTree = "<group>"; };
+		7DC0BDF1E38B06F903FF4416 /* IPC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPC.swift; sourceTree = "<group>"; };
+		7F3685BC4D43286811232707 /* KinwallDaemon */ = {isa = PBXFileReference; includeInIndex = 0; path = KinwallDaemon; sourceTree = BUILT_PRODUCTS_DIR; };
+		8991F6B3FD0188D96F02EC0C /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
+		92A775170C92AE8E11AA577E /* Accounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Accounts.swift; sourceTree = "<group>"; };
+		D44F1D5100FC503E80D5B28A /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		5603D8D56AB90CA8F4A542A0 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5438027FE9172401C5863E71 /* Kinwall Helper.app */,
+				7F3685BC4D43286811232707 /* KinwallDaemon */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A12FF256798ECEFED16C1A9D /* Agent */ = {
+			isa = PBXGroup;
+			children = (
+				6B0920FFADC47383465A5D8C /* AppIdentity.swift */,
+				3D3304ED9264AB38F2D529AC /* main.swift */,
+				8991F6B3FD0188D96F02EC0C /* Settings.swift */,
+				460A8175D9111E5C64A65216 /* Shield.swift */,
+			);
+			path = Agent;
+			sourceTree = "<group>";
+		};
+		A863CC2608C5BF1254DFFD90 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				42AA19351B44F6DE32866881 /* Core.swift */,
+				7DC0BDF1E38B06F903FF4416 /* IPC.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		A951B6DEF6A193FE1DCD7B42 /* Daemon */ = {
+			isa = PBXGroup;
+			children = (
+				92A775170C92AE8E11AA577E /* Accounts.swift */,
+				7AF20B76834A2A01A7749224 /* API.swift */,
+				D44F1D5100FC503E80D5B28A /* main.swift */,
+				53F5A535062B175C5CF58126 /* Membership.h */,
+				23DFB9FF51201CA474123E6D /* Service.swift */,
+				2464D060068E2EABDD3A5338 /* Store.swift */,
+			);
+			path = Daemon;
+			sourceTree = "<group>";
+		};
+		AE328F634227CE2D3C817EC9 /* ios */ = {
+			isa = PBXGroup;
+			children = (
+				40F354AA929659DA3E78A6B2 /* RoutineSchedule.swift */,
+			);
+			name = ios;
+			path = "../modules/kinwall-native/ios";
+			sourceTree = "<group>";
+		};
+		B60BA05C0546032FAEC7FD0A = {
+			isa = PBXGroup;
+			children = (
+				A12FF256798ECEFED16C1A9D /* Agent */,
+				A951B6DEF6A193FE1DCD7B42 /* Daemon */,
+				AE328F634227CE2D3C817EC9 /* ios */,
+				A863CC2608C5BF1254DFFD90 /* Shared */,
+				5603D8D56AB90CA8F4A542A0 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D73DB02984128FD324B227BC /* Kinwall Helper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0D2638EE8FF74C3D692E61C6 /* Build configuration list for PBXNativeTarget "Kinwall Helper" */;
+			buildPhases = (
+				E5B82D8E7DD7750D5479467B /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Kinwall Helper";
+			packageProductDependencies = (
+			);
+			productName = "Kinwall Helper";
+			productReference = 5438027FE9172401C5863E71 /* Kinwall Helper.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F3BF53499A9ED747A7C3F8B1 /* KinwallDaemon */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2CF3026F3BEF9297A9DC0A36 /* Build configuration list for PBXNativeTarget "KinwallDaemon" */;
+			buildPhases = (
+				05A5DC171DF157D71CA1F55C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KinwallDaemon;
+			packageProductDependencies = (
+			);
+			productName = KinwallDaemon;
+			productReference = 7F3685BC4D43286811232707 /* KinwallDaemon */;
+			productType = "com.apple.product-type.tool";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		6AF1AA64563DC89D1E13EFF6 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					D73DB02984128FD324B227BC = {
+						ProvisioningStyle = Manual;
+					};
+					F3BF53499A9ED747A7C3F8B1 = {
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 249DB9898539F76CFFB25D18 /* Build configuration list for PBXProject "KinwallMac" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = B60BA05C0546032FAEC7FD0A;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5603D8D56AB90CA8F4A542A0 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D73DB02984128FD324B227BC /* Kinwall Helper */,
+				F3BF53499A9ED747A7C3F8B1 /* KinwallDaemon */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		05A5DC171DF157D71CA1F55C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A9B5889C934AD6AE97136248 /* API.swift in Sources */,
+				04399BEA6EAD804513D1204A /* Accounts.swift in Sources */,
+				277DE8EABE68AC0969490B8D /* Core.swift in Sources */,
+				55D74A04C26DBDEA37CB8775 /* IPC.swift in Sources */,
+				3C654A6B52AC0E930F864A02 /* RoutineSchedule.swift in Sources */,
+				6962457CD2E768406F6D71C3 /* Service.swift in Sources */,
+				29E72439C860394B54674B94 /* Store.swift in Sources */,
+				ACA1FA049C66E948A39B7819 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E5B82D8E7DD7750D5479467B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7D84EA021C6CDDB4CB3F35F4 /* AppIdentity.swift in Sources */,
+				D2498664CF595AD277A96D03 /* Core.swift in Sources */,
+				F54B5369C03AA5BA47A285BE /* IPC.swift in Sources */,
+				A305628AC5814FFE6A20A056 /* RoutineSchedule.swift in Sources */,
+				291AC8F3FD25EC9E929CD426 /* Settings.swift in Sources */,
+				9D78DAD82E53780210C1A8CE /* Shield.swift in Sources */,
+				6DA2B7C5333CBBD46B830E74 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		28BC27DE9DE8B4E5379FF0AB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Kinwall Helper";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = family.kinwall.mac.helper;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		29557E0DD86BB1CC698EC124 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_CODE_SIGN_FLAGS = "--identifier family.kinwall.mac.daemon";
+				PRODUCT_BUNDLE_IDENTIFIER = family.kinwall.mac.daemon;
+				PRODUCT_NAME = KinwallDaemon;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = Daemon/Membership.h;
+			};
+			name = Release;
+		};
+		2FE9B5E0BE7E86721CE68116 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Kinwall Helper";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = family.kinwall.mac.helper;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		67C8F188DD723C12FD78E7A1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = "$(KINWALL_BUILD)";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				KINWALL_BUILD = 1;
+				KINWALL_VERSION = 1.0;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = "$(KINWALL_VERSION)";
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A2AB10F94CEEFD98110E73FF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_CODE_SIGN_FLAGS = "--identifier family.kinwall.mac.daemon";
+				PRODUCT_BUNDLE_IDENTIFIER = family.kinwall.mac.daemon;
+				PRODUCT_NAME = KinwallDaemon;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = Daemon/Membership.h;
+			};
+			name = Debug;
+		};
+		AFACEE49F23FBA5DCA257CD0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = "$(KINWALL_BUILD)";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				KINWALL_BUILD = 1;
+				KINWALL_VERSION = 1.0;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = "$(KINWALL_VERSION)";
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0D2638EE8FF74C3D692E61C6 /* Build configuration list for PBXNativeTarget "Kinwall Helper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				28BC27DE9DE8B4E5379FF0AB /* Debug */,
+				2FE9B5E0BE7E86721CE68116 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		249DB9898539F76CFFB25D18 /* Build configuration list for PBXProject "KinwallMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AFACEE49F23FBA5DCA257CD0 /* Debug */,
+				67C8F188DD723C12FD78E7A1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		2CF3026F3BEF9297A9DC0A36 /* Build configuration list for PBXNativeTarget "KinwallDaemon" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A2AB10F94CEEFD98110E73FF /* Debug */,
+				29557E0DD86BB1CC698EC124 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 6AF1AA64563DC89D1E13EFF6 /* Project object */;
+}

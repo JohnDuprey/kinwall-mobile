@@ -7,6 +7,8 @@ node_modules/
 # Xcode and SwiftPM leftovers
 .build/
 *.xcodeproj/
+# The standalone Mac project is source, unlike generated Expo projects.
+!/mac/KinwallMac.xcodeproj/
 DerivedData/
 xcuserdata/
 .swiftpm/

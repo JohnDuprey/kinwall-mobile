@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+# Installer invokes this as root. Refuse alternate volumes: launchctl targets the running OS.
+[ "${3:-/}" = / ] || { echo 'Install Kinwall on the startup disk.' >&2; exit 1; }
+/bin/launchctl bootout system/family.kinwall.mac.daemon 2>/dev/null || true
+for account_uid in $(/usr/bin/dscl . -list /Users UniqueID | /usr/bin/awk '$2 >= 501 && $2 < 65534 {print $2}'); do
+  /bin/launchctl bootout "gui/$account_uid/family.kinwall.mac.agent" 2>/dev/null || true
+done

@@ -180,3 +180,12 @@ Apple authorization and acknowledge the command completely.
 Checks cover parent-only commands, cross-child/device isolation, stale acknowledgments,
 foreground/background flow, and sign-in changes. A simulator can compile and preview the UI;
 physical iPad QA is still required for Apple's revocation callback and subsequent reauthorization.
+
+## Mac helper
+
+The separate [Mac helper](../mac/README.md) is an administrator-installed Developer ID app,
+root LaunchDaemon and per-user LaunchAgent. It uses the existing child device pairing and
+routine decision, a Mac-local allowlist, and overlay plus hide-only enforcement. It never closes
+or kills applications. The Mac README covers building, signing, installation on a separate
+standard-account test Mac, the QA matrix, and accepted enforcement gaps. No daemon installation,
+notarization or publication happens as part of the mobile build.

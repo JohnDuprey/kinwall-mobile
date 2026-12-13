@@ -227,3 +227,10 @@ and malformed DER rejection. CI requires the gateway JUnit report to contain exe
 tests and retains the XML/HTML reports as artifacts. This job has no release environment or
 secrets and does not sign, upload, publish, or send notifications. To run it locally, prebuild
 Android first and use the same Gradle command with a JDK and Android SDK installed.
+
+## Mac Free time helper
+
+[`mac/`](mac/README.md) contains a separate plain Xcode project for an administrator-installed
+macOS helper. It pairs standard Mac accounts to existing child devices and shows a menu-bar
+countdown with a hide-only Free time shield. Build, package and standard-account QA instructions
+are in its README; it is independent of Expo and the mobile App Store release targets.
