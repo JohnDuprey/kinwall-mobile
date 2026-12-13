@@ -17,6 +17,8 @@ jobs:
       - run: swift test --package-path KinwallKit
       - name: Build Mac helper without signing or installation
         run: xcodebuild -project mac/KinwallMac.xcodeproj -scheme KinwallMac -configuration Debug -derivedDataPath /tmp/kinwall-mac-ci CODE_SIGNING_ALLOWED=NO build
+      - name: Check Mac package payload modes under the release umask
+        run: umask 077 && ADHOC=1 mac/package.sh /tmp/kinwall-mac-adhoc.pkg
       - run: CI=1 npx expo prebuild --clean --no-install
 
   android-native:
