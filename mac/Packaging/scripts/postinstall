@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+[ "${3:-/}" = / ] || exit 1
+/usr/sbin/chown -R root:wheel '/Applications/Kinwall Helper.app'
+/bin/chmod -R go-w '/Applications/Kinwall Helper.app'
+/usr/sbin/chown root:wheel /Library/PrivilegedHelperTools/family.kinwall.mac.daemon /Library/LaunchDaemons/family.kinwall.mac.daemon.plist /Library/LaunchAgents/family.kinwall.mac.agent.plist
+/bin/chmod 755 /Library/PrivilegedHelperTools/family.kinwall.mac.daemon
+/bin/chmod 644 /Library/LaunchDaemons/family.kinwall.mac.daemon.plist /Library/LaunchAgents/family.kinwall.mac.agent.plist
+/usr/bin/install -d -o root -g wheel -m 700 '/Library/Application Support/Kinwall'
+/bin/launchctl bootstrap system /Library/LaunchDaemons/family.kinwall.mac.daemon.plist
+for account_uid in $(/usr/bin/dscl . -list /Users UniqueID | /usr/bin/awk '$2 >= 501 && $2 < 65534 {print $2}'); do
+  /bin/launchctl bootstrap "gui/$account_uid" /Library/LaunchAgents/family.kinwall.mac.agent.plist 2>/dev/null || true
+done

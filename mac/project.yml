@@ -1,0 +1,54 @@
+name: KinwallMac
+options:
+  deploymentTarget:
+    macOS: '13.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    ENABLE_HARDENED_RUNTIME: YES
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+    MACOSX_DEPLOYMENT_TARGET: '13.0'
+    MARKETING_VERSION: '$(KINWALL_VERSION)'
+    CURRENT_PROJECT_VERSION: '$(KINWALL_BUILD)'
+    KINWALL_VERSION: '1.0'
+    KINWALL_BUILD: '1'
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_STRICT_CONCURRENCY: minimal
+targets:
+  Kinwall Helper:
+    type: application
+    platform: macOS
+    sources:
+      - Agent
+      - Shared
+      - ../modules/kinwall-native/ios/RoutineSchedule.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: family.kinwall.mac.helper
+        INFOPLIST_KEY_CFBundleDisplayName: Kinwall Helper
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        COMBINE_HIDPI_IMAGES: YES
+  KinwallDaemon:
+    type: tool
+    platform: macOS
+    sources:
+      - Daemon
+      - Shared
+      - ../modules/kinwall-native/ios/RoutineSchedule.swift
+    settings:
+      base:
+        SWIFT_OBJC_BRIDGING_HEADER: Daemon/Membership.h
+        PRODUCT_BUNDLE_IDENTIFIER: family.kinwall.mac.daemon
+        PRODUCT_NAME: KinwallDaemon
+        SKIP_INSTALL: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        OTHER_CODE_SIGN_FLAGS: --identifier family.kinwall.mac.daemon
+schemes:
+  KinwallMac:
+    build:
+      targets:
+        Kinwall Helper: all
+        KinwallDaemon: all

@@ -1,0 +1,104 @@
+import AppKit
+import SwiftUI
+
+final class SettingsModel: ObservableObject {
+    let client: ServiceClient
+    @Published var accounts: [LocalAccount] = []
+    @Published var mappings: [AccountMapping] = []
+    @Published var server = ""
+    @Published var message = ""
+    @Published var code = ""
+    @Published var busy = false
+    @Published var selected: UInt32?
+    var polling: Timer?
+    init(client: ServiceClient) { self.client = client; load() }
+    func perform(_ command: Command, completion: ((Response) -> Void)? = nil) {
+        busy = true
+        client.call(command) { [weak self] response in
+            guard let self else { return }; self.busy = false
+            if let error = response.error { self.message = error; self.polling?.invalidate(); self.polling = nil }
+            else { if let message = response.message { self.message = message }; completion?(response) }
+        }
+    }
+    func load() {
+        perform(.init(operation: "list")) { [weak self] response in
+            self?.accounts = response.accounts ?? []; self?.mappings = response.mappings ?? []
+        }
+    }
+    func pair(_ uid: UInt32) {
+        polling?.invalidate(); selected = uid
+        perform(.init(operation: "begin", uid: uid, server: server)) { [weak self] response in
+            guard let self else { return }; self.code = response.code ?? ""
+            self.polling = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+                guard let self, !self.busy else { return }
+                self.perform(.init(operation: "poll", uid: uid)) { response in
+                    if response.code == nil { self.polling?.invalidate(); self.polling = nil; self.code = ""; self.load() }
+                }
+            }
+        }
+    }
+    func chooseApps(_ mapping: AccountMapping) {
+        let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.applicationBundle]; panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.message = "Choose all apps to keep available while Free time is locked. This replaces this account's local list."
+        panel.begin { [weak self] result in
+            guard result == .OK else { return }
+            let ids = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+            self?.perform(.init(operation: "allowlist", uid: mapping.uid, allowlist: ids)) { _ in self?.load() }
+        }
+    }
+    func unpair(_ mapping: AccountMapping) {
+        let alert = NSAlert(); alert.messageText = "Unpair this account?"
+        alert.informativeText = "Kinwall will stop managing this Mac account and revoke its paired device key."
+        alert.addButton(withTitle: "Unpair"); alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        perform(.init(operation: "unpair", uid: mapping.uid)) { [weak self] _ in self?.load() }
+    }
+}
+struct SettingsView: View {
+    @ObservedObject var model: SettingsModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Free time on this Mac").font(.title2.bold())
+            Text("Pair each child's standard Mac account as their own kid device. Manage chores and schedules in Kinwall.").fixedSize(horizontal: false, vertical: true)
+            TextField("Kinwall server address", text: $model.server).textFieldStyle(.roundedBorder)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    ForEach(model.mappings.filter { mapping in !model.accounts.contains { $0.uid == mapping.uid } }, id: \.uid) { mapping in
+                        Text("Removed Mac account (\(mapping.uid))").font(.headline)
+                        Button("Unpair removed account…", role: .destructive) { model.unpair(mapping) }
+                        Divider()
+                    }
+                    ForEach(model.accounts, id: \.uid) { account in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("\(account.realName) (\(account.name))").font(.headline)
+                            if let mapping = model.mappings.first(where: { $0.uid == account.uid }) {
+                                Text(account.admin ? "Excluded: this account is now an administrator." : "Paired · \(mapping.server)")
+                                if !account.admin {
+                                    Text("Allowed apps: \(mapping.allowlist.isEmpty ? "essential apps only" : mapping.allowlist.joined(separator: ", "))")
+                                        .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                                    Button("Choose allowed apps…") { model.chooseApps(mapping) }
+                                    Button("Use essential apps only") {
+                                        model.perform(.init(operation: "allowlist", uid: mapping.uid, allowlist: [])) { _ in model.load() }
+                                    }
+                                }
+                                Button("Unpair account…", role: .destructive) { model.unpair(mapping) }
+                            } else if account.admin {
+                                Text("Administrator · not managed").foregroundStyle(.secondary)
+                            } else {
+                                Button("Pair account") { model.pair(account.uid) }.disabled(!model.code.isEmpty)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Divider()
+                    }
+                }
+            }
+            if !model.code.isEmpty { Text(model.code).font(.system(size: 32, weight: .semibold, design: .monospaced)).textSelection(.enabled) }
+            if !model.message.isEmpty { Text(model.message).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.updatesFrequently) }
+            if model.busy { ProgressView().controlSize(.small) }
+            Text("Finder, System Settings, Kinwall and this helper always stay available. Allowed apps stay on this Mac; they are never uploaded.")
+                .font(.callout).foregroundStyle(.secondary)
+            Button("Refresh accounts") { model.load() }
+        }.padding(24).frame(minWidth: 540, minHeight: 600).disabled(model.busy)
+    }
+}
