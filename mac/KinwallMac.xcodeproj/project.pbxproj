@@ -239,7 +239,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				OTHER_CODE_SIGN_FLAGS = "--identifier family.kinwall.mac.daemon";
+				OTHER_CODE_SIGN_FLAGS = "--identifier family.kinwall.mac.daemon --timestamp";
 				PRODUCT_BUNDLE_IDENTIFIER = family.kinwall.mac.daemon;
 				PRODUCT_NAME = KinwallDaemon;
 				SDKROOT = macosx;
@@ -261,6 +261,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				OTHER_CODE_SIGN_FLAGS = "--timestamp";
 				PRODUCT_BUNDLE_IDENTIFIER = family.kinwall.mac.helper;
 				SDKROOT = macosx;
 			};

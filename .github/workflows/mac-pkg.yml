@@ -138,11 +138,16 @@ jobs:
           printf '%s\n' "$ASC_KEY" > "$key"
           unset ASC_KEY
           pkg="$RUNNER_TEMP/Kinwall-Helper.pkg"
-          submission=$(xcrun notarytool submit "$pkg" --key "$key" --key-id "$ASC_KEY_ID" \
-            --issuer "$ASC_ISSUER_ID" --wait --timeout 30m --output-format json)
-          if ! jq -e '.status == "Accepted"' <<< "$submission" >/dev/null; then
+          auth=(--key "$key" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+          submit_exit=0
+          submission=$(xcrun notarytool submit "$pkg" "${auth[@]}" \
+            --wait --timeout 30m --output-format json) || submit_exit=$?
+          if (( submit_exit != 0 )) || ! jq -e '.status == "Accepted"' <<< "$submission" >/dev/null; then
             echo "::error::Apple did not accept the package for notarization."
-            jq '{id, status, message}' <<< "$submission"
+            if id=$(jq -er '.id | strings | select(length > 0)' <<< "$submission"); then
+              jq '{id, status, message}' <<< "$submission"
+              xcrun notarytool log "$id" "${auth[@]}" || echo "::warning::Apple's submission log could not be retrieved."
+            fi
             exit 1
           fi
           xcrun stapler staple "$pkg"

@@ -61,7 +61,10 @@ Set the password secret separately. Keep the export and credentials out of the r
 ### Manual package fallback
 
 Use the existing Apple team and Developer ID identities on a Mac with Xcode and Node installed.
-The package script stops if the app or daemon fails to build or sign.
+The package script verifies the app seal and checks each architecture of every bundled Mach-O
+and the daemon for the expected team, a secure timestamp, hardened runtime, and absence of
+the debug `get-task-allow` entitlement. A failing check stops packaging. On a rejected submission,
+the Actions run prints Apple's notarization log when the service makes it available.
 
 ```sh
 TEAM=… APP_SIGN_IDENTITY='Developer ID Application: …' \

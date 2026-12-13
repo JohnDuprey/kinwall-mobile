@@ -21,11 +21,16 @@ xcodebuild -project mac/KinwallMac.xcodeproj -scheme KinwallMac -configuration R
   KINWALL_VERSION="$VERSION" KINWALL_BUILD="$BUILD" build
 APP="$OUT/build/Build/Products/Release/Kinwall Helper.app"
 DAEMON="$OUT/build/Build/Products/Release/KinwallDaemon"
-# Refuse a certificate from a different team rather than reconfigure signing.
-for signed_path in "$APP" "$DAEMON"; do
-  codesign --verify --strict "$signed_path"
-  codesign -dv --verbose=4 "$signed_path" 2>&1 | /usr/bin/grep -Fx "TeamIdentifier=$TEAM" >/dev/null
-done
+# Verify the seal and nested code, then audit every Mach-O, including code stored as a resource.
+codesign --verify --deep --strict "$APP"
+verify=( "$APP/Contents/MacOS/Kinwall Helper" "$DAEMON" )
+find "$APP" -type f -print0 > "$OUT/app-files"
+while IFS= read -r -d '' path; do
+  if [[ "$path" == "${verify[0]}" ]]; then continue; fi
+  kind=$(file -b "$path")
+  if [[ "$kind" == *Mach-O* ]]; then verify+=("$path"); fi
+done < "$OUT/app-files"
+mac/verify-signing.sh "${verify[@]}"
 ROOT="$OUT/root"
 mkdir -p "$ROOT/Applications" "$ROOT/Library/PrivilegedHelperTools" "$ROOT/Library/LaunchDaemons" "$ROOT/Library/LaunchAgents"
 ditto "$APP" "$ROOT/Applications/Kinwall Helper.app"
