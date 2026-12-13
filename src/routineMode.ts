@@ -1,6 +1,6 @@
 type RoutineHours = { start: string; cutoff: string }
 export type RoutineCalendar = RoutineHours & { timezone: string; days: (RoutineHours | null)[]; scheduleOnly: boolean }
-export type RoutineDecision = { enabled: boolean; appMode: 'selected' | 'all'; locked: boolean; validUntil: string; checkedAt: string; allowedWebsitesOnly?: boolean; allowedWebDomains?: string[]; date?: string; calendar?: RoutineCalendar }
+export type RoutineDecision = { enabled: boolean; appMode: 'selected' | 'all'; locked: boolean; validUntil: string; checkedAt: string; allowedWebsitesOnly?: boolean; allowedWebDomains?: string[]; date?: string; calendar?: RoutineCalendar; bonusUntil?: string }
 const time = (value: unknown): value is string => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
 function calendarPolicy(s: Record<string, unknown>): { calendar: RoutineCalendar; date: string } | null {
   if (typeof s.timezone !== 'string' || s.timezone.length > 100 || typeof s.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s.date)
@@ -29,7 +29,11 @@ export function routineDecision(value: unknown, now = Date.now()): RoutineDecisi
   const hasCalendar = ['date', 'timezone', 'start', 'cutoff', 'daySchedules'].some(key => key in s)
   const calendar = hasCalendar ? calendarPolicy(s) : null
   if (hasCalendar && !calendar) return null
-  return { ...(calendar ?? {}), appMode, allowedWebsitesOnly, allowedWebDomains: domains as string[], enabled: s.enabled, locked: s.enabled && (s.locked || until <= now), validUntil: s.validUntil, checkedAt: s.checkedAt }
+  // Bonus Free time: the end of the current unlocked chain, so native callbacks at the cutoff don't re-shield.
+  const bonus = s.bonus && typeof s.bonus === 'object' ? (s.bonus as { until?: unknown }).until : undefined
+  const bonusAt = typeof bonus === 'string' ? Date.parse(bonus) : NaN
+  const bonusUntil = !s.locked && Number.isFinite(bonusAt) && bonusAt > checked && bonusAt - checked <= 26 * 3600000 ? bonus as string : undefined
+  return { ...(calendar ?? {}), ...(bonusUntil ? { bonusUntil } : {}), appMode, allowedWebsitesOnly, allowedWebDomains: domains as string[], enabled: s.enabled, locked: s.enabled && (s.locked || until <= now), validUntil: s.validUntil, checkedAt: s.checkedAt }
 }
 export function routineRequest(value: unknown): { action: 'setup' | 'sync' | 'chooseApps' | 'authorize'; memberId: string } | null {
   if (!value || typeof value !== 'object') return null

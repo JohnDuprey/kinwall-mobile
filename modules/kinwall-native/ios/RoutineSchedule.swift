@@ -95,7 +95,11 @@ struct RoutineCalendarSnapshot: Codable {
     let decisionLocked: Bool
     let validUntil: Date
     let monitorsReady: Bool
+    /// Bonus Free time: the end of the server's unlocked chain, which may run past the cutoff.
+    /// Optional so snapshots saved by older builds still decode.
+    var bonusUntil: Date? = nil
     func locked(at now: Date) -> Bool {
-        !monitorsReady || calendar.locked(at: now, decisionDate: decisionDate, decisionLocked: decisionLocked, validUntil: validUntil)
+        if monitorsReady, !decisionLocked, let bonusUntil, now < bonusUntil { return false }
+        return !monitorsReady || calendar.locked(at: now, decisionDate: decisionDate, decisionLocked: decisionLocked, validUntil: validUntil)
     }
 }

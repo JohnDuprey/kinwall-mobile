@@ -133,6 +133,15 @@ an old chore approval. Other days require a server-confirmed decision for that h
 At the cutoff, the absolute grant expires. Per-day overrides use Sunday-first indices, matching
 the server. Overnight routine windows remain unsupported.
 
+Bonus Free time (a grown-up's grant or a used Free time reward, server 1.6+) can run past the
+cutoff. The decision's `bonus.until` reaches native as `bonusUntil` (only while unlocked, at most a
+day ahead) and is saved in the calendar snapshot; a callback before `bonusUntil` keeps access, so
+the cutoff's night callback doesn't end bonus time early. The grant-expiry activity starts at
+`max(validUntil, bonusUntil)`, so even a short bonus expires on time. Snapshots saved by older
+builds decode without it. An older build re-shields at the cutoff, which ends a past-cutoff bonus
+early but never unlocks more than the server allowed. The countdown and "includes bonus time" copy
+live on the web Free time page.
+
 The callback plan has fifteen stable activities plus the existing absolute grant-expiry activity.
 Short routine/nighttime intervals expand to sixteen minutes to meet Apple's minimum, and every
 callback recomputes the current policy rather than treating the callback itself as an unlock.
@@ -180,6 +189,10 @@ Apple authorization and acknowledge the command completely.
 Checks cover parent-only commands, cross-child/device isolation, stale acknowledgments,
 foreground/background flow, and sign-in changes. A simulator can compile and preview the UI;
 physical iPad QA is still required for Apple's revocation callback and subsequent reauthorization.
+
+Bonus grants from a grown-up also unlock apps before chores are done, inside the routine window.
+When that bonus ends, unfinished chores pause apps again. The server and native bonus changes
+(kinwall#164 and kinwall-mobile#23) must merge together so both sides honor the same window.
 
 ## Mac helper
 
