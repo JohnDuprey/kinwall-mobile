@@ -2,6 +2,22 @@ import AppKit
 import SwiftUI
 
 final class ShieldWindow: NSPanel {
+    var endSimulation: (() -> Void)?
+    override func keyDown(with event: NSEvent) {
+        if let endSimulation, event.keyCode == 53 || (event.charactersIgnoringModifiers == "q" && event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains([.command, .option])) {
+            endSimulation(); return
+        }
+        super.keyDown(with: event)
+    }
+    override func cancelOperation(_ sender: Any?) {
+        if let endSimulation { endSimulation() } else { super.cancelOperation(sender) }
+    }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let endSimulation, event.charactersIgnoringModifiers == "q", event.modifierFlags.contains([.command, .option]) {
+            endSimulation(); return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
@@ -10,33 +26,40 @@ struct ShieldView: View {
     let openKinwall: () -> Void
     let openFinder: () -> Void
     let allowed: [(String, URL)]
+    var endSimulation: (() -> Void)? = nil
     var body: some View {
         ZStack {
             Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 24) {
-                    Image(systemName: "leaf.circle").font(.system(size: 56, weight: .light)).foregroundStyle(.green)
-                    Text(state.detail == "Free time isn't earned yet" ? "Free time isn't earned yet" : "Free time is over")
-                        .font(.system(size: 36, weight: .semibold, design: .rounded)).multilineTextAlignment(.center)
-                    Text("Your allowed apps are still available.").font(.title3).foregroundStyle(.secondary)
-                    if !state.remaining.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            ForEach(Array(state.remaining.enumerated()), id: \.offset) { _, chore in
-                                Label(chore.pending ? "\(chore.title) — waiting for a grown-up" : chore.title,
-                                      systemImage: chore.pending ? "clock" : "circle")
-                            }
-                        }.font(.body).frame(maxWidth: 480, alignment: .leading)
-                    }
-                    HStack(spacing: 16) {
-                        Button("Open Kinwall", action: openKinwall).buttonStyle(.borderedProminent).controlSize(.large)
-                        Button("Open Finder", action: openFinder).buttonStyle(.bordered).controlSize(.large)
-                    }
-                    ForEach(allowed, id: \.1) { name, url in
-                        Button("Open \(name)") { NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
-                            .buttonStyle(.bordered).controlSize(.large)
-                    }
-                    Text("Kinwall").font(.headline).foregroundStyle(.secondary).padding(.top, 20)
-                }.padding(48).frame(maxWidth: .infinity).frame(minHeight: 550)
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 20) {
+                        Image("KinwallMark").resizable().scaledToFit().frame(width: 96, height: 56).accessibilityLabel("Kinwall")
+                        Text(state.title == "Bedtime" ? "Bedtime" : state.detail == "Free time isn't earned yet" ? "Free time isn't earned yet" : "Free time is over")
+                            .font(.system(size: 36, weight: .semibold, design: .rounded)).multilineTextAlignment(.center)
+                        Text("Your allowed apps are still available.").font(.title3).foregroundStyle(.secondary)
+                        if !state.remaining.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                ForEach(Array(state.remaining.enumerated()), id: \.offset) { _, chore in
+                                    Label(chore.pending ? "\(chore.title) — waiting for a grown-up" : chore.title,
+                                          systemImage: chore.pending ? "clock" : "circle").fixedSize(horizontal: false, vertical: true)
+                                }
+                            }.font(.body).frame(maxWidth: 480)
+                        }
+                        HStack(spacing: 16) {
+                            Button("Open Kinwall", action: openKinwall).buttonStyle(.borderedProminent).controlSize(.large)
+                            Button("Open Finder", action: openFinder).buttonStyle(.bordered).controlSize(.large)
+                        }
+                        ForEach(allowed, id: \.1) { name, url in
+                            Button("Open \(name)") { NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
+                                .buttonStyle(.bordered).controlSize(.large)
+                        }
+                        if let endSimulation {
+                            Label("Simulation", systemImage: "testtube.2").font(.headline)
+                            Button("End simulation (Esc or ⌘⌥Q)", action: endSimulation).buttonStyle(.bordered).controlSize(.large)
+                        }
+                        Text("Kinwall").font(.headline).foregroundStyle(.secondary).padding(.top, 20)
+                    }.frame(maxWidth: 580).padding(48).frame(maxWidth: .infinity).frame(minHeight: geometry.size.height)
+                }
             }
         }
     }
@@ -47,7 +70,7 @@ final class ShieldController {
     private var lastState: Data?
     var visible: Bool { !windows.isEmpty }
     func hide() { windows.forEach { $0.orderOut(nil) }; windows.removeAll(); lastState = nil }
-    func show(_ state: SessionState, openKinwall: @escaping () -> Void) {
+    func show(_ state: SessionState, endSimulation: (() -> Void)? = nil, openKinwall: @escaping () -> Void) {
         let screens = NSScreen.screens, frames = screens.map(\.frame), encoded = try? JSONEncoder().encode(state)
         guard frames != lastScreens || encoded != lastState || windows.isEmpty else { return }
         hide(); lastScreens = frames; lastState = encoded
@@ -57,6 +80,7 @@ final class ShieldController {
         }
         for screen in screens {
             let panel = ShieldWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            panel.endSimulation = endSimulation
             panel.level = .screenSaver
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             panel.isReleasedWhenClosed = false; panel.hidesOnDeactivate = false; panel.isOpaque = true
@@ -65,7 +89,7 @@ final class ShieldController {
             }, openFinder: { [weak self] in
                 self?.hide()
                 NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory()))
-            }, allowed: allowed))
+            }, allowed: allowed, endSimulation: endSimulation))
             panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless()
             windows.append(panel)
         }

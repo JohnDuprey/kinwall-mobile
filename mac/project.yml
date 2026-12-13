@@ -25,6 +25,7 @@ targets:
       - ../modules/kinwall-native/ios/RoutineSchedule.swift
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: family.kinwall.mac.helper
         INFOPLIST_KEY_CFBundleDisplayName: Kinwall Helper
         INFOPLIST_KEY_LSUIElement: YES
