@@ -3,6 +3,8 @@ import SwiftUI
 
 final class SettingsModel: ObservableObject {
     let client: ServiceClient
+    @Published var appPicker: AllowedAppsRequest?
+    @Published var pickerUID: UInt32?
     @Published var accounts: [LocalAccount] = []
     @Published var mappings: [AccountMapping] = []
     @Published var server = ""
@@ -38,14 +40,18 @@ final class SettingsModel: ObservableObject {
         }
     }
     func chooseApps(_ mapping: AccountMapping) {
-        let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = [.applicationBundle]; panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.message = "Choose all apps to keep available while Free time is locked. This replaces this account's local list."
-        panel.begin { [weak self] result in
-            guard result == .OK else { return }
-            let ids = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
-            self?.perform(.init(operation: "allowlist", uid: mapping.uid, allowlist: ids)) { _ in self?.load() }
-        }
+        let account = accounts.first { $0.uid == mapping.uid }
+        pickerUID = mapping.uid
+        appPicker = AllowedAppsRequest(title: "Allowed apps for \(account?.realName ?? "this child")",
+            home: account.flatMap { NSHomeDirectoryForUser($0.name) }, selected: mapping.allowlist,
+            copySources: mappings.filter { other in other.uid != mapping.uid && accounts.contains { $0.uid == other.uid && !$0.admin } }.map { other in
+                .init(name: accounts.first { $0.uid == other.uid }?.realName ?? "another child", ids: other.allowlist)
+            })
+    }
+    func saveApps(_ ids: [String]) {
+        guard let uid = pickerUID else { return }
+        appPicker = nil; pickerUID = nil
+        perform(.init(operation: "allowlist", uid: uid, allowlist: ids)) { [weak self] _ in self?.load() }
     }
     func unpair(_ mapping: AccountMapping) {
         let alert = NSAlert(); alert.messageText = "Unpair this account?"
@@ -75,9 +81,8 @@ struct SettingsView: View {
                             if let mapping = model.mappings.first(where: { $0.uid == account.uid }) {
                                 Text(account.admin ? "Excluded: this account is now an administrator." : "Paired · \(mapping.server)")
                                 if !account.admin {
-                                    Text("Allowed apps: \(mapping.allowlist.isEmpty ? "essential apps only" : mapping.allowlist.joined(separator: ", "))")
-                                        .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                                    Button("Choose allowed apps…") { model.chooseApps(mapping) }
+                                    AllowedAppsSummary(ids: mapping.allowlist)
+                                    Button("Edit allowed apps…") { model.chooseApps(mapping) }
                                     Button("Use essential apps only") {
                                         model.perform(.init(operation: "allowlist", uid: mapping.uid, allowlist: [])) { _ in model.load() }
                                     }
@@ -100,5 +105,8 @@ struct SettingsView: View {
                 .font(.callout).foregroundStyle(.secondary)
             Button("Refresh accounts") { model.load() }
         }.padding(24).frame(minWidth: 540, minHeight: 600).disabled(model.busy)
+        .sheet(item: $model.appPicker) { request in
+            AllowedAppsPicker(request: request, save: model.saveApps, cancel: { model.appPicker = nil; model.pickerUID = nil })
+        }
     }
 }

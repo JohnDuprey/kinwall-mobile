@@ -78,6 +78,75 @@ spctl --assess --type install --verbose /tmp/Kinwall-Helper.pkg
 Use a configured notarytool keychain profile and confirm Apple accepted the submission before
 stapling. [Apple notarization guide](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
 
+## Try it locally
+
+From the repository root, with Xcode installed, build and run an unsigned Debug app:
+
+```sh
+xcodebuild -project mac/KinwallMac.xcodeproj -scheme KinwallMac \
+  -configuration Debug -derivedDataPath /tmp/kinwall-mac-simulator \
+  CODE_SIGNING_ALLOWED=NO build
+"/tmp/kinwall-mac-simulator/Build/Products/Debug/Kinwall Helper.app/Contents/MacOS/Kinwall Helper" --simulate
+```
+
+No package installation, daemon, pairing, server or administrator password is needed. The same
+`--simulate` mode works in Release. The Simulator window drives the shipping menu bar and shield
+with fictional Maya/Leo data. Choose **Chores left**, **Waiting for a grown-up**, **Free time earned**,
+**Bonus time added (+15)**, the **10/5/1-minute warnings**, **Free time ended**, or **Bedtime**.
+Bonus adds 15 minutes to the current countdown; choosing it while locked starts an 11-minute
+grant plus the bonus. At **60×**, the 11-minute earned countdown finishes in 11 seconds; **1×** and
+**10×** are also available. A warning scenario starts one simulated second above its threshold.
+Warnings use real macOS notifications when permitted, and also appear in the Simulator window.
+
+While locked, opening a blocked app in your own session hides it and shows the real shield.
+**Show shield** lets you inspect it directly. Apps are never quit or killed. Finder, System
+Settings, Kinwall and the helper always remain available; Terminal and Xcode are selected by
+default. **Edit allowed apps…** opens the same picker as Settings, using your own installed apps.
+The demo **Copy from Leo** action adds Preview. Changes affect only this run.
+
+Choose **End simulation** in the window or menu bar, close the Simulator window, or press **Esc**
+or **⌘⌥Q** on the shield. Ending removes the overlays and unhides every still-running app that
+this simulation hid; apps that were already hidden stay hidden. Nothing is written to the daemon
+or to an installed child account. The signed-app identity checks are the same as installed mode,
+so an unsigned app cannot claim a built-in Kinwall or Apple exception.
+
+[All simulator scenarios](Screenshots/simulation/) · [App picker, light](Screenshots/allowed-apps-light.png) ·
+[App picker, dark](Screenshots/allowed-apps-dark.png).
+
+### Shield stability checks
+
+The shield keeps one native panel per display and updates its content in place. Repeated timer,
+activation and Spaces events leave unchanged panels alone; display resizing updates their frames.
+Activation bursts are coalesced for 150 ms. Incidental activations of Finder or the helper after a
+blocked app hides cannot dismiss the shield. Use the shield's **Open Finder**, **Open Kinwall** or
+allowed-app buttons (or **Simulator…** in the menu) to dismiss it intentionally. Unlocking and
+ending simulation also dismiss it; hidden apps remain hidden until you reopen them or end simulation.
+
+`mac/test.sh` covers the enforcement state machine, including 100 duplicate activations. For the
+native panel-lifetime regression, run this in a logged-in GUI session:
+
+```sh
+mac/test-shield.sh
+```
+
+It briefly shows test panels without hiding other apps or connecting to a service, and verifies
+that 100 identical updates, 20 changed states, and hide/show retain the same native window IDs.
+See [live GUI evidence](Screenshots/flicker/README.md) for before/after traces and frames.
+
+### Choose allowed apps
+
+In the administrator window, choose **Edit allowed apps…** for a paired child account. The sheet
+lists apps from `/Applications`, `/System/Applications`, `/Applications/Utilities`, and that
+child account's `~/Applications` when readable. Search by app name and tick the apps to keep
+available. **Always available** apps are checked and disabled. Installed schoolwork apps appear
+under **Suggested**, with no automatic selections. The selected count excludes always-available
+apps. Existing selections, including unavailable apps, remain until explicitly unchecked.
+
+**Add other app…** adds to the selection. If another child account is paired, **Copy from…** adds
+its choices without clearing yours. **Save** stores the bundle IDs through the existing local
+allowlist operation; **Cancel** discards the draft. The account row shows names and icons for
+its first four selections, followed by **+N more**. App inventory and allowlists stay on the Mac.
+
 ## Administrator install and pairing
 
 Use a separate test Mac with an administrator account and a **standard** child account.
@@ -90,7 +159,7 @@ Download the notarized package from the workflow or the GitHub Release.
    In the existing Kinwall **Settings → Family** pairing flow, approve the displayed code as
    **a kid's device**, owned by the intended child. Use the suggested “Mac name – account” name.
    A wall/grown-up pairing is rejected and its newly issued key is revoked.
-3. Click **Choose allowed apps…** for that account. Choosing apps replaces the local list;
+3. Click **Edit allowed apps…** for that account. Save the checked apps in the searchable sheet;
    **Use essential apps only** clears it. Finder, loginwindow, System Settings, Kinwall, and the
    helper always remain available. Neither app inventory nor allowed bundle IDs leave the Mac.
    Allow the family's browser if Kinwall is accessed through the web rather than its own app.
@@ -203,8 +272,21 @@ KINWALL_PREVIEW_OUT=/tmp/kinwall-mac-preview \
   '/tmp/kinwall-mac/Build/Products/Debug/Kinwall Helper.app/Contents/MacOS/Kinwall Helper' --render-preview
 ```
 
-This draws the shield offscreen and briefly creates a menu-bar item, then exits. `--preview`
+This draws the shield and a 12-case layout matrix offscreen (1280×800 and 2560×1440, light/dark,
+0/1/6 long chores), briefly creates a menu-bar item, then exits. `--preview`
 instead opens the interactive full-display shield with sample data and no enforcement or server
 connection; use **Quit preview** in its menu to leave it. Neither mode verifies Spaces or installed
 standard-account enforcement. The native UI uses system typography, semantic colors, SF Symbols,
 and standard keyboard-accessible controls, preserving the app's restrained interface.
+
+To render all Simulator scenarios and both picker appearances without hiding any apps:
+
+```sh
+KINWALL_PREVIEW_OUT=/tmp/kinwall-mac-simulation \
+  "/tmp/kinwall-mac-simulator/Build/Products/Debug/Kinwall Helper.app/Contents/MacOS/Kinwall Helper" --simulate --render-simulation
+```
+
+The helper uses the unmodified Kinwall logo kit vectors in its asset catalog: appearance-aware
+marks on the shield and a monochrome template in the menu bar. Locked menu text explicitly says
+**Locked**. The macOS app icon renders the kit's rounded tile into an 824/1024 inset body without
+an embedded shadow. See [Brand assets](Brand/README.md) for provenance and regeneration.

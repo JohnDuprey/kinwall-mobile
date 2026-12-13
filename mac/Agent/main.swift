@@ -2,21 +2,32 @@ import AppKit
 import SwiftUI
 import UserNotifications
 
-final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let client = ServiceClient()
+final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
+    lazy var client = ServiceClient()
     let shield = ShieldController()
     var status: NSStatusItem?
     var state = SessionState(managed: false, locked: false)
     var timer: Timer?
     var window: NSWindow?
     var observers: [NSObjectProtocol] = []
+    var enforcement = ShieldEnforcement()
+    var enforcementWork: DispatchWorkItem?
+    var refreshDisplays = false
     var pending = false
     var previousSeconds: Int?
     var notificationPermissionRequested = false
     let preview = CommandLine.arguments.contains("--preview") || CommandLine.arguments.contains("--render-preview")
+    let simulate = CommandLine.arguments.contains("--simulate")
+    let simulator = SimulatorModel()
+    var hiddenApps: [pid_t: NSRunningApplication] = [:]
+    var lastTick = Monotonic.now()
+    var endingSimulation = false
     let agent = CommandLine.arguments.contains("--agent")
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        if simulate {
+            startSimulation(); return
+        }
         if preview {
             state = .init(locked: true, title: "2 chores left", detail: "Free time isn't earned yet",
                           remaining: [.init(title: "Put away your laundry", pending: false), .init(title: "Clear the table", pending: true)])
@@ -25,42 +36,130 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             shield.show(state, openKinwall: { [weak self] in self?.shield.hide() }); return
         }
         if !agent { openSettings(); return }
-        let workspace = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
-            observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.enforce() })
-        }
-        for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
-            observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.poll(check: true) })
-        }
-        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.enforce() })
+        observeSession()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
         poll(check: true)
     }
-    func renderPreview() {
-        let path = ProcessInfo.processInfo.environment["KINWALL_PREVIEW_OUT"] ?? "/tmp/kinwall-mac-preview"
-        try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
-        let view = NSHostingView(rootView: ShieldView(state: state, openKinwall: {}, openFinder: {}, allowed: []))
-        let renderWindow = NSWindow(contentRect: NSRect(x: -2000, y: -2000, width: 1280, height: 800), styleMask: .borderless, backing: .buffered, defer: false)
-        renderWindow.contentView = view
-        view.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
-            func save(_ view: NSView, _ name: String) {
-                view.layoutSubtreeIfNeeded()
-                guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-                view.cacheDisplay(in: view.bounds, to: bitmap)
-                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path).appendingPathComponent(name))
+    func observeSession() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.requestEnforcement() })
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in if self?.simulate == true { self?.tickSimulation() } else { self?.poll(check: true) } })
+        }
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshDisplays = true; self?.requestEnforcement()
+        })
+    }
+    func startSimulation() {
+        state = simulator.script.state
+        updateMenu()
+        if CommandLine.arguments.contains("--render-simulation") { renderSimulation(); return }
+        simulator.changed = { [weak self] in
+            self?.lastTick = Monotonic.now()
+            self?.refreshSimulation()
+        }
+        simulator.showShield = { [weak self] in self?.showShield() }
+        simulator.end = { [weak self] in self?.endSimulation() }
+        UNUserNotificationCenter.current().delegate = self
+        observeSession()
+        openSimulator()
+        lastTick = Monotonic.now()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tickSimulation() }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+    func refreshSimulation() {
+        let next = simulator.script.state
+        guard state != next else { return }
+        state = next; updateMenu(); requestEnforcement()
+    }
+    func tickSimulation() {
+        guard !endingSimulation else { return }
+        let now = Monotonic.now()
+        let warnings = simulator.script.advance(realSeconds: now - lastTick)
+        lastTick = now
+        for threshold in warnings { warn(minutes: threshold / 60) }
+        refreshSimulation()
+    }
+    @objc func openSimulator() {
+        dismissShield()
+        if window == nil {
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 680), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+            window?.isReleasedWhenClosed = false
+            window?.delegate = self
+            window?.title = "Kinwall Simulator"
+            window?.contentView = NSHostingView(rootView: SimulatorView(model: simulator))
+            window?.center()
+        }
+        window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    }
+    func showShield() { applyEnforcement(enforcement.requestShield(state)) }
+    func renderShield() {
+        shield.show(state, endSimulation: simulate ? { [weak self] in self?.endSimulation() } : nil,
+                    openFinder: { [weak self] in self?.openFinder() },
+                    openAllowedApp: { [weak self] url in
+                        self?.dismissShield(); NSWorkspace.shared.openApplication(at: url, configuration: .init())
+                    }, openKinwall: { [weak self] in self?.openKinwall() })
+    }
+    func dismissShield() {
+        enforcementWork?.cancel(); enforcementWork = nil
+        enforcement.dismiss(); shield.hide()
+    }
+    func requestEnforcement() {
+        guard !endingSimulation else { return }
+        enforcementWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.enforce() }
+        enforcementWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+    func applyEnforcement(_ actions: [ShieldEnforcement.Action], app: NSRunningApplication? = nil) {
+        for action in actions {
+            switch action {
+            case .show, .update: renderShield()
+            case .hide: shield.hide()
+            case .hideApp(let pid):
+                guard let app, app.processIdentifier == pid, !app.isHidden else { continue }
+                // Hide only, once per blocked activation; never quit or kill an app.
+                if simulate { hiddenApps[pid] = app }
+                _ = app.hide()
             }
-            save(view, "shield.png")
-            if let button = status?.button { save(button, "menu-bar-locked.png") }
-            state.locked = false; state.title = "1:12 left"; state.seconds = 4320
-            updateMenu()
-            if let button = status?.button { save(button, "menu-bar.png") }
-            withExtendedLifetime(renderWindow) {}
-            exit(0)
         }
     }
+    func restoreSimulation() {
+        endingSimulation = true; timer?.invalidate(); timer = nil
+        enforcementWork?.cancel(); enforcementWork = nil
+        dismissShield()
+        for observer in observers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observers.removeAll()
+        for app in hiddenApps.values where !app.isTerminated { _ = app.unhide() }
+        hiddenApps.removeAll()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["simulation-free-time-10", "simulation-free-time-5", "simulation-free-time-1"])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["simulation-free-time-10", "simulation-free-time-5", "simulation-free-time-1"])
+    }
+    @objc func endSimulation() {
+        restoreSimulation(); state.managed = false; NSApp.terminate(nil)
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if simulate { endSimulation(); return false }
+        return true
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        if simulate { restoreSimulation() }
+    }
+    func renderSimulation() {
+        PreviewRenderer.simulation(model: simulator, updateMenu: { [weak self] in
+            guard let self else { return }; self.state = self.simulator.script.state; self.updateMenu()
+        }, status: status)
+    }
+    func renderPreview() { PreviewRenderer.shields(state: state, status: status, updateMenu: { [weak self] in
+        self?.state.locked = false; self?.state.title = "1:12 left"; self?.state.seconds = 4320; self?.updateMenu()
+    }) }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        state.managed && !preview ? .terminateCancel : .terminateNow
+        state.managed && !preview && !simulate ? .terminateCancel : .terminateNow
     }
     func openSettings() {
         NSApp.setActivationPolicy(.regular)
@@ -70,6 +169,7 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window?.center(); window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
     func poll(check: Bool = false) {
+        guard !simulate else { tickSimulation(); return }
         guard !pending else { return }; pending = true
         client.call(.init(operation: check ? "check" : "state")) { [weak self] response in
             guard let self else { return }; self.pending = false
@@ -91,25 +191,30 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.state.locked = true; self.state.title = "Checking Free time…"
                 self.state.detail = "Connect to Kinwall to check your routine."
             }
-            self.updateMenu(); self.enforce()
+            self.updateMenu(); self.requestEnforcement()
         }
     }
     func enforce() {
-        guard state.managed, state.locked else { shield.hide(); return }
-        guard let app = NSWorkspace.shared.frontmostApplication else { return }
-        if app.processIdentifier == getpid() {
-            if shield.visible { shield.show(state, openKinwall: { [weak self] in self?.openKinwall() }) }
-            return
-        }
-        if AppIdentity.allowed(app, local: state.allowlist) { shield.hide(); return }
-        // Hide only. Never terminate, forceTerminate, close windows, or log the user out.
-        _ = app.hide()
-        shield.show(state, openKinwall: { [weak self] in self?.openKinwall() })
+        guard !endingSimulation else { return }
+        let app = NSWorkspace.shared.frontmostApplication
+        let foreground: ShieldEnforcement.Foreground
+        if let app {
+            if app.processIdentifier == getpid() { foreground = .own }
+            else if AppIdentity.allowed(app, local: state.allowlist) { foreground = .allowed }
+            else { foreground = .blocked(app.processIdentifier) }
+        } else { foreground = .none }
+        applyEnforcement(enforcement.evaluate(state, foreground: foreground), app: app)
+        if refreshDisplays && enforcement.visible { renderShield() }
+        refreshDisplays = false
     }
     func updateMenu() {
         if status == nil { status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength) }
-        status?.button?.title = state.title
-        status?.button?.image = NSImage(systemSymbolName: state.locked ? "lock" : "timer", accessibilityDescription: state.locked ? "Free time locked" : "Free time countdown")
+        status?.button?.title = state.locked ? "Locked · \(state.title)" : state.title
+        if let mark = NSImage(named: "KinwallMenu")?.copy() as? NSImage {
+            mark.size = NSSize(width: 28, height: 17); mark.isTemplate = true
+            status?.button?.image = mark
+        }
+        status?.button?.setAccessibilityLabel("\(state.locked ? "Free time locked" : "Free time countdown"): \(state.title)")
         status?.button?.imagePosition = .imageLeading
         let menu = NSMenu(); menu.delegate = self
         let detail = NSMenuItem(title: state.detail, action: nil, keyEquivalent: ""); detail.isEnabled = false; menu.addItem(detail)
@@ -121,6 +226,12 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Open Kinwall", #selector(openKinwall), to: menu)
         add("Open Finder", #selector(openFinder), to: menu)
         add("Check now", #selector(checkNow), to: menu)
+        if simulate {
+            add("Simulator…", #selector(openSimulator), to: menu)
+            add("End simulation", #selector(endSimulation), to: menu)
+            menu.items.last?.keyEquivalent = "q"
+            menu.items.last?.keyEquivalentModifierMask = [.command, .option]
+        }
         if preview { add("Quit preview", #selector(quitPreview), to: menu) }
         status?.menu = menu
     }
@@ -129,9 +240,9 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func checkNow() { poll(check: true) }
     @objc func quitPreview() { NSApp.terminate(nil) }
-    @objc func openFinder() { shield.hide(); NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory())) }
+    @objc func openFinder() { dismissShield(); NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory())) }
     @objc func openKinwall() {
-        shield.hide()
+        dismissShield()
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "family.kinwall.app") {
             NSWorkspace.shared.openApplication(at: url, configuration: .init())
         } else if let url = URL(string: state.server), url.scheme == "https" {
@@ -139,12 +250,25 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSWorkspace.shared.open(url)
         }
     }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
     func warn(minutes: Int) {
+        if simulate {
+            simulator.banner = minutes == 1 ? "One minute left. Find a good place to pause." : "\(minutes) minutes left. Find a good place to pause."
+        }
         let content = UNMutableNotificationContent()
         content.title = "Free time ends soon"
         content.body = minutes == 1 ? "One minute left. Find a good place to pause." : "\(minutes) minutes left. Find a good place to pause."
         content.sound = .default
-        UNUserNotificationCenter.current().add(.init(identifier: "free-time-\(minutes)", content: content, trigger: nil))
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { [weak self] settings in
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+            DispatchQueue.main.async {
+                guard let self, !self.endingSimulation else { return }
+                center.add(.init(identifier: "\(self.simulate ? "simulation-" : "")free-time-\(minutes)", content: content, trigger: nil))
+            }
+        }
     }
 }
 let app = NSApplication.shared
