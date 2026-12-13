@@ -1,4 +1,4 @@
-import type { GatewayKind } from './gatewayEnrollment'
+import { renewWithin, type GatewayKind } from './gatewayEnrollment.ts'
 
 type Connection = { baseURL: string; key: string }
 /** Why push stayed off, for the web settings: the server has no public address, the app or phone
@@ -19,7 +19,7 @@ type Dependencies<T extends PushStatus, K extends string> = {
 export async function registerPush<T extends PushStatus, K extends GatewayKind | 'android-alert'>(connection: Connection, body: Body, kind: K, deps: Dependencies<T, K>): Promise<T> {
   const first = await deps.register(body)
   if (first.delivery === undefined) return first
-  if (first.push && (first.delivery !== 'gateway' || (first.gatewayExpiresAt ?? 0) > Date.now() + 5 * 60000)) return first
+  if (first.push && (first.delivery !== 'gateway' || (first.gatewayExpiresAt ?? 0) > Date.now() + renewWithin(kind))) return first
   if (deps.canEnroll && !deps.canEnroll(first)) return first.push ? first : { ...first, problem: 'address' }
   // The gateway binds a credential to the server's canonical address, and the server accepts only
   // that one; a family often reaches it another way (a LAN IP, another port). `app` remembers this

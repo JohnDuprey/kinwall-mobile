@@ -16,7 +16,7 @@ import { endStaleActivities, scheduleLeaveBy, refreshEventActivities } from './l
 import type { LeaveByEvent } from './leaveBy'
 import { DoseReminderState, parseDoseChange } from './doseReminders'
 import { readChoreNudgeAnyone } from './choreNudgeAnyone'
-import { remoteMedicineReminders } from './nativePush'
+import { remoteMedicineReminders, syncNativePush } from './nativePush'
 import { atMostEvery } from './throttle'
 
 const doseState = new DoseReminderState()
@@ -101,16 +101,18 @@ type Planned = { fire: number; request: Notifications.NotificationRequestInput }
  * at most once a minute, since iOS can report the app active again every few seconds. */
 export const refreshRemindersOnResume = atMostEvery(60_000, () => { refreshReminders().catch(() => {}) })
 
+// Push registers only with the app's own sign-in: the widgets' key is another device to the server.
+const backgroundConnection = async (widgets = true) => reminderConnection(await loadServer(), {
+  loadTokens,
+  freshTokens: async tokens => (await import('./session')).freshTokens(tokens),
+  paired: pairedConnection,
+  widgets: widgets ? widgetConnection : async () => null,
+})
 export async function refreshReminders(): Promise<void> {
   const doseRevision = doseState.revision
   const { granted } = await Notifications.getPermissionsAsync()
   if (!granted) return
-  const connection = await reminderConnection(await loadServer(), {
-    loadTokens,
-    freshTokens: async tokens => (await import('./session')).freshTokens(tokens),
-    paired: pairedConnection,
-    widgets: widgetConnection,
-  })
+  const connection = await backgroundConnection()
   if (!connection) return
   const now = Date.now()
   // ponytail: fetch failure keeps the reminders already scheduled; they may be stale until the next refresh.
@@ -194,8 +196,11 @@ function localDay(now: number, days: number): string {
 // A few times a day, so reminders for events added elsewhere are scheduled even if the app isn't
 // opened. Android runs it every 15 minutes (WorkManager's shortest, with a network), since the
 // leave-by alarms are only as fresh as the last run; signed out it stops at the missing key.
+// It also renews the push gateway credential in its last week (renewWithin in gatewayEnrollment.ts),
+// so push keeps working on a device nobody opens for a month.
 TaskManager.defineTask(REFRESH_TASK, async () => {
-  const work = await Promise.allSettled([refreshReminders(), refreshBackgroundRoutine()])
+  const renewPush = async () => { const c = await backgroundConnection(false); if (c) await syncNativePush(c) }
+  const work = await Promise.allSettled([refreshReminders(), refreshBackgroundRoutine(), renewPush()])
   endStaleActivities() // a leave-by whose event started while the app was closed
   return work.every(result => result.status === 'fulfilled') ? BackgroundTask.BackgroundTaskResult.Success : BackgroundTask.BackgroundTaskResult.Failed
 })

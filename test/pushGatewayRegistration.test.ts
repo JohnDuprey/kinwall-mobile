@@ -59,6 +59,21 @@ test('push registration: failed renewal preserves a working credential until its
   })
   assert.equal(result.push, true); assert.equal(revoked, 0)
 })
+test('push registration: renews a gateway credential within a week of expiring, an activity update only near its end', async () => {
+  const enrolled: string[] = []
+  const deps = (daysLeft: number) => ({
+    register: async (body: any) => ({ push: true, delivery: 'gateway' as const, gatewayExpiresAt: Date.now() + (body.gateway ? 30 : daysLeft) * 86400000 }),
+    enroll: async (input: { kind: string }) => { enrolled.push(input.kind); return { credential: 'renewed', expiresAt: Date.now() + 30 * 86400000 } },
+    revoke: async () => {},
+  })
+  await registerPush(c, { token }, 'alert', deps(8))
+  assert.deepEqual(enrolled, [], 'eight days left: no renewal yet')
+  await registerPush(c, { token }, 'alert', deps(6))
+  await registerPush(c, { token }, 'liveactivity-start', deps(6))
+  assert.deepEqual(enrolled, ['alert', 'liveactivity-start'])
+  await registerPush(c, { token }, 'liveactivity-update', deps(1 / 24))
+  assert.deepEqual(enrolled, ['alert', 'liveactivity-start'], 'a twelve-hour update credential with an hour left keeps it')
+})
 test('push registration: an older unavailable server keeps local reminders without issuing an unusable credential', async () => {
   const result = await registerPush(c, { token }, 'alert', {
     register: async () => ({ push: false }),
