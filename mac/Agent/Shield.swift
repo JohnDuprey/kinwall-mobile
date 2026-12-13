@@ -26,6 +26,7 @@ struct ShieldView: View {
     let openKinwall: () -> Void
     let openFinder: () -> Void
     let allowed: [(String, URL)]
+    var openAllowedApp: (URL) -> Void = { NSWorkspace.shared.openApplication(at: $0, configuration: .init()) }
     var endSimulation: (() -> Void)? = nil
     var body: some View {
         ZStack {
@@ -50,7 +51,7 @@ struct ShieldView: View {
                             Button("Open Finder", action: openFinder).buttonStyle(.bordered).controlSize(.large)
                         }
                         ForEach(allowed, id: \.1) { name, url in
-                            Button("Open \(name)") { NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
+                            Button("Open \(name)") { openAllowedApp(url) }
                                 .buttonStyle(.bordered).controlSize(.large)
                         }
                         if let endSimulation {
@@ -65,35 +66,56 @@ struct ShieldView: View {
     }
 }
 final class ShieldController {
-    private var windows: [NSPanel] = []
+    private var windows: [ShieldWindow] = []
     private var lastScreens: [CGRect] = []
-    private var lastState: Data?
-    var visible: Bool { !windows.isEmpty }
-    func hide() { windows.forEach { $0.orderOut(nil) }; windows.removeAll(); lastState = nil }
-    func show(_ state: SessionState, endSimulation: (() -> Void)? = nil, openKinwall: @escaping () -> Void) {
-        let screens = NSScreen.screens, frames = screens.map(\.frame), encoded = try? JSONEncoder().encode(state)
-        guard frames != lastScreens || encoded != lastState || windows.isEmpty else { return }
-        hide(); lastScreens = frames; lastState = encoded
+    private var lastState: SessionState?
+    private(set) var visible = false
+    func hide() {
+        guard visible else { return }
+        visible = false
+        windows.forEach { $0.orderOut(nil) }
+    }
+    func show(_ state: SessionState, endSimulation: (() -> Void)? = nil,
+              openFinder: @escaping () -> Void = { NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory())) },
+              openAllowedApp: @escaping (URL) -> Void = { NSWorkspace.shared.openApplication(at: $0, configuration: .init()) },
+              openKinwall: @escaping () -> Void) {
+        let screens = NSScreen.screens, frames = screens.map(\.frame)
+        guard !visible || frames != lastScreens || state != lastState else { return }
+        let contentChanged = state != lastState
+        let wasVisible = visible
         let allowed = state.allowlist.compactMap { id -> (String, URL)? in
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
             return (FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""), url)
         }
-        for screen in screens {
-            let panel = ShieldWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            panel.endSimulation = endSimulation
-            panel.level = .screenSaver
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            panel.isReleasedWhenClosed = false; panel.hidesOnDeactivate = false; panel.isOpaque = true
-            panel.contentView = NSHostingView(rootView: ShieldView(state: state, openKinwall: { [weak self] in
-                self?.hide(); openKinwall()
-            }, openFinder: { [weak self] in
-                self?.hide()
-                NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory()))
-            }, allowed: allowed, endSimulation: endSimulation))
-            panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless()
-            windows.append(panel)
+        func content() -> ShieldView {
+            ShieldView(state: state, openKinwall: { [weak self] in self?.hide(); openKinwall() },
+                       openFinder: { [weak self] in self?.hide(); openFinder() }, allowed: allowed,
+                       openAllowedApp: { [weak self] url in self?.hide(); openAllowedApp(url) }, endSimulation: endSimulation)
         }
-        NSApp.activate(ignoringOtherApps: true)
-        windows.first?.makeKeyAndOrderFront(nil)
+        // Keep panels alive across ticks, state updates, hide/show, and display resizing.
+        // Only a disconnected display removes a panel; no update tears down the others.
+        while windows.count > screens.count { windows.removeLast().close() }
+        for (index, screen) in screens.enumerated() {
+            let isNew = index >= windows.count
+            if isNew {
+                let panel = ShieldWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                panel.endSimulation = endSimulation
+                panel.level = .screenSaver
+                panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+                panel.isReleasedWhenClosed = false; panel.hidesOnDeactivate = false; panel.isOpaque = true
+                panel.contentView = NSHostingView(rootView: content())
+                windows.append(panel)
+            } else if contentChanged, let host = windows[index].contentView as? NSHostingView<ShieldView> {
+                host.rootView = content()
+            }
+            let panel = windows[index]
+            if panel.frame != screen.frame { panel.setFrame(screen.frame, display: true) }
+            if isNew || !wasVisible { panel.orderFrontRegardless() }
+        }
+        lastScreens = frames; lastState = state; visible = !windows.isEmpty
+        if !wasVisible && visible {
+            NSApp.activate(ignoringOtherApps: true)
+            windows.first?.makeKeyAndOrderFront(nil)
+        }
     }
 }

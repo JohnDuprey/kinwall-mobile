@@ -105,4 +105,25 @@ selection.copy(from: ["school.c", "com.apple.finder"])
 check(selection.saved == ["missing.app", "school.a", "school.b", "school.c"], "copying another child adds choices without erasing current selection")
 check(AppCatalog.searchRoots(home: "/Users/maya").contains("/Users/maya/Applications"), "catalog uses the selected child home")
 check(!AppCatalog.searchRoots(home: nil).contains("/Applications/Applications"), "missing child home does not invent a directory")
+
+var enforcement = ShieldEnforcement()
+let lockedState = SimulationScript().state
+var actions: [ShieldEnforcement.Action] = []
+for _ in 0..<100 { actions += enforcement.evaluate(lockedState, foreground: .blocked(123)) }
+check(actions.filter { $0 == .show }.count == 1, "unchanged activations show shield exactly once")
+check(!actions.contains(.hide), "unchanged activations never hide shield")
+check(actions.filter { $0 == .hideApp(123) }.count == 1, "duplicate activations do not repeatedly hide the same app")
+check(enforcement.evaluate(lockedState, foreground: .own).isEmpty, "our activation does not reorder the shield")
+check(enforcement.evaluate(lockedState, foreground: .allowed).isEmpty, "allowed fallback activation cannot tear down the shield")
+check(enforcement.evaluate(lockedState, foreground: .blocked(123)) == [.hideApp(123)], "reopening a blocked app hides it without recreating the shield")
+var changedState = lockedState; changedState.detail = "Waiting for a grown-up"
+check(enforcement.evaluate(changedState, foreground: .own) == [.update], "content changes update in place")
+check(enforcement.evaluate(changedState, foreground: .own).isEmpty, "same content needs no update")
+var unlockedState = changedState; unlockedState.locked = false
+check(enforcement.evaluate(unlockedState, foreground: .own) == [.hide], "unlock hides once")
+check(enforcement.evaluate(unlockedState, foreground: .own).isEmpty, "repeated unlock is idempotent")
+check(enforcement.requestShield(lockedState) == [.show], "manual Show shield works")
+enforcement.dismiss()
+check(enforcement.requestShield(lockedState) == [.show], "explicit allowed-app dismissal permits the next shield presentation")
+check(lockedState == SimulationScript().state, "shield equality is structural, not encoded JSON key order")
 print("\(checks) Mac checks passed")

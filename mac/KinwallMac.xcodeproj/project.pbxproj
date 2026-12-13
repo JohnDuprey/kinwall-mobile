@@ -16,12 +16,14 @@
 		291AC8F3FD25EC9E929CD426 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8991F6B3FD0188D96F02EC0C /* Settings.swift */; };
 		29E72439C860394B54674B94 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2464D060068E2EABDD3A5338 /* Store.swift */; };
 		3C654A6B52AC0E930F864A02 /* RoutineSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40F354AA929659DA3E78A6B2 /* RoutineSchedule.swift */; };
+		44C10AF3CF9F6BEC6557DF35 /* ShieldEnforcement.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8ACFAFC442716BC89429A1A /* ShieldEnforcement.swift */; };
 		4AE189A7B94CD562B717B76F /* Simulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B97644EE021E817BCE725FE2 /* Simulator.swift */; };
 		55D74A04C26DBDEA37CB8775 /* IPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DC0BDF1E38B06F903FF4416 /* IPC.swift */; };
 		5FA27C2DBDD114537CAD0C92 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6A247D2C9037F8D5CEFF598F /* Assets.xcassets */; };
 		6962457CD2E768406F6D71C3 /* Service.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23DFB9FF51201CA474123E6D /* Service.swift */; };
 		6DA2B7C5333CBBD46B830E74 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D3304ED9264AB38F2D529AC /* main.swift */; };
 		7D84EA021C6CDDB4CB3F35F4 /* AppIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0920FFADC47383465A5D8C /* AppIdentity.swift */; };
+		90B117366280803BB40C06B1 /* ShieldEnforcement.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8ACFAFC442716BC89429A1A /* ShieldEnforcement.swift */; };
 		9890241888CAE4D812EC9C50 /* Simulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC05A0DB93F26CBA8029C8F0 /* Simulation.swift */; };
 		9D78DAD82E53780210C1A8CE /* Shield.swift in Sources */ = {isa = PBXBuildFile; fileRef = 460A8175D9111E5C64A65216 /* Shield.swift */; };
 		A305628AC5814FFE6A20A056 /* RoutineSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40F354AA929659DA3E78A6B2 /* RoutineSchedule.swift */; };
@@ -54,6 +56,7 @@
 		B613E11881AE63AD25DC8466 /* AllowedAppsPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllowedAppsPicker.swift; sourceTree = "<group>"; };
 		B97644EE021E817BCE725FE2 /* Simulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Simulator.swift; sourceTree = "<group>"; };
 		D44F1D5100FC503E80D5B28A /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		F8ACFAFC442716BC89429A1A /* ShieldEnforcement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldEnforcement.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -87,6 +90,7 @@
 				03C28771C157A1002D8C16DE /* AppCatalog.swift */,
 				42AA19351B44F6DE32866881 /* Core.swift */,
 				7DC0BDF1E38B06F903FF4416 /* IPC.swift */,
+				F8ACFAFC442716BC89429A1A /* ShieldEnforcement.swift */,
 				AC05A0DB93F26CBA8029C8F0 /* Simulation.swift */,
 			);
 			path = Shared;
@@ -223,6 +227,7 @@
 				55D74A04C26DBDEA37CB8775 /* IPC.swift in Sources */,
 				3C654A6B52AC0E930F864A02 /* RoutineSchedule.swift in Sources */,
 				6962457CD2E768406F6D71C3 /* Service.swift in Sources */,
+				44C10AF3CF9F6BEC6557DF35 /* ShieldEnforcement.swift in Sources */,
 				F1B6765E0D33981EEDE5E8A1 /* Simulation.swift in Sources */,
 				29E72439C860394B54674B94 /* Store.swift in Sources */,
 				ACA1FA049C66E948A39B7819 /* main.swift in Sources */,
@@ -242,6 +247,7 @@
 				A305628AC5814FFE6A20A056 /* RoutineSchedule.swift in Sources */,
 				291AC8F3FD25EC9E929CD426 /* Settings.swift in Sources */,
 				9D78DAD82E53780210C1A8CE /* Shield.swift in Sources */,
+				90B117366280803BB40C06B1 /* ShieldEnforcement.swift in Sources */,
 				9890241888CAE4D812EC9C50 /* Simulation.swift in Sources */,
 				4AE189A7B94CD562B717B76F /* Simulator.swift in Sources */,
 				6DA2B7C5333CBBD46B830E74 /* main.swift in Sources */,

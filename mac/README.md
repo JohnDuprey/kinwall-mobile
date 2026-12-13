@@ -113,6 +113,26 @@ so an unsigned app cannot claim a built-in Kinwall or Apple exception.
 [All simulator scenarios](Screenshots/simulation/) · [App picker, light](Screenshots/allowed-apps-light.png) ·
 [App picker, dark](Screenshots/allowed-apps-dark.png).
 
+### Shield stability checks
+
+The shield keeps one native panel per display and updates its content in place. Repeated timer,
+activation and Spaces events leave unchanged panels alone; display resizing updates their frames.
+Activation bursts are coalesced for 150 ms. Incidental activations of Finder or the helper after a
+blocked app hides cannot dismiss the shield. Use the shield's **Open Finder**, **Open Kinwall** or
+allowed-app buttons (or **Simulator…** in the menu) to dismiss it intentionally. Unlocking and
+ending simulation also dismiss it; hidden apps remain hidden until you reopen them or end simulation.
+
+`mac/test.sh` covers the enforcement state machine, including 100 duplicate activations. For the
+native panel-lifetime regression, run this in a logged-in GUI session:
+
+```sh
+mac/test-shield.sh
+```
+
+It briefly shows test panels without hiding other apps or connecting to a service, and verifies
+that 100 identical updates, 20 changed states, and hide/show retain the same native window IDs.
+See [live GUI evidence](Screenshots/flicker/README.md) for before/after traces and frames.
+
 ### Choose allowed apps
 
 In the administrator window, choose **Edit allowed apps…** for a paired child account. The sheet

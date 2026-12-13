@@ -1,0 +1,39 @@
+import Foundation
+
+/// Activation is a hint to inspect the frontmost app, never a reason to remove an overlay.
+/// In particular, hiding a blocked app can transiently activate Finder or our own panel.
+struct ShieldEnforcement {
+    enum Foreground: Equatable { case own, allowed, blocked(Int32), none }
+    enum Action: Equatable { case show, update, hide, hideApp(Int32) }
+    private(set) var visible = false
+    private var presented: SessionState?
+    private var lastBlocked: Int32?
+
+    mutating func evaluate(_ state: SessionState, foreground: Foreground) -> [Action] {
+        guard state.managed && state.locked else {
+            let actions: [Action] = visible ? [.hide] : []
+            dismiss(); return actions
+        }
+        var actions: [Action] = []
+        if visible && presented != state { presented = state; actions.append(.update) }
+        switch foreground {
+        case .blocked(let pid):
+            if lastBlocked != pid { actions.append(.hideApp(pid)); lastBlocked = pid }
+            if !visible { visible = true; presented = state; actions.append(.show) }
+        case .own, .allowed, .none:
+            // No show, hide or activation for an unchanged state. An actual subsequent
+            // activation of a blocked app is a new attempt, even if it has the same PID.
+            lastBlocked = nil
+        }
+        return actions
+    }
+    mutating func requestShield(_ state: SessionState) -> [Action] {
+        guard state.managed && state.locked else { return [] }
+        if visible {
+            guard presented != state else { return [] }
+            presented = state; return [.update]
+        }
+        visible = true; presented = state; return [.show]
+    }
+    mutating func dismiss() { visible = false; presented = nil; lastBlocked = nil }
+}

@@ -19,7 +19,7 @@ struct AccountMapping: Codable, Equatable {
 }
 struct MacDecision: Codable {
     struct Bonus: Codable { var until: String? }
-    struct Chore: Codable { let title: String; let pending: Bool }
+    struct Chore: Codable, Equatable { let title: String; let pending: Bool }
     var enabled: Bool
     var locked: Bool
     var reason: String
@@ -45,7 +45,7 @@ struct MacDecision: Codable {
         return formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text)
     }
 }
-struct SessionState: Codable {
+struct SessionState: Codable, Equatable {
     var managed: Bool = true
     var locked: Bool = true
     var seconds: Int = 0
