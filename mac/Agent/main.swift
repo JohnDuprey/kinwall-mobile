@@ -162,8 +162,17 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         state.managed && !preview && !simulate ? .terminateCancel : .terminateNow
     }
+    /// Settings is the only window in this mode; closing it quits. The agent never quits this way.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !agent && !preview && !simulate }
     func openSettings() {
         NSApp.setActivationPolicy(.regular)
+        // Only the settings app gets Cmd-Q and Cmd-W. The child's agent has no app menu.
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit Kinwall Helper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        NSApp.mainMenu = NSMenu()
+        for menu in [appMenu, fileMenu] { NSApp.mainMenu?.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = menu }
         let view = SettingsView(model: SettingsModel(client: client))
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 680), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         window?.title = "Kinwall Helper"; window?.contentView = NSHostingView(rootView: view)

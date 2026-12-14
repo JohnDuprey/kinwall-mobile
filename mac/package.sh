@@ -42,11 +42,12 @@ ROOT="$OUT/root"
 mkdir -p "$ROOT/Applications" "$ROOT/Library/PrivilegedHelperTools" "$ROOT/Library/LaunchDaemons" "$ROOT/Library/LaunchAgents"
 ditto "$APP" "$ROOT/Applications/Kinwall Helper.app"
 cp "$DAEMON" "$ROOT/Library/PrivilegedHelperTools/family.kinwall.mac.daemon"
+cp mac/Packaging/family.kinwall.mac.uninstall "$ROOT/Library/PrivilegedHelperTools/"
 cp mac/Packaging/family.kinwall.mac.daemon.plist "$ROOT/Library/LaunchDaemons/"
 cp mac/Packaging/family.kinwall.mac.agent.plist "$ROOT/Library/LaunchAgents/"
 # Plain modes whatever the umask. PrivilegedHelperTools is 1755 in case Installer creates it.
 chmod -R u=rwX,go=rX "$ROOT"
-chmod 755 "$ROOT/Applications/Kinwall Helper.app/Contents/MacOS/"* "$ROOT/Library/PrivilegedHelperTools/family.kinwall.mac.daemon"
+chmod 755 "$ROOT/Applications/Kinwall Helper.app/Contents/MacOS/"* "$ROOT/Library/PrivilegedHelperTools/family.kinwall.mac."{daemon,uninstall}
 chmod 644 "$ROOT/Library/LaunchDaemons/"*.plist "$ROOT/Library/LaunchAgents/"*.plist
 chmod 1755 "$ROOT/Library/PrivilegedHelperTools"
 sign_args=()

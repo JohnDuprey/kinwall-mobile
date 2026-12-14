@@ -113,8 +113,17 @@ import SystemConfiguration
             if command.operation == "check", Monotonic.now() - (lastAttempt[caller] ?? -1000) >= 5 { refresh(mapping) }
             return .init(state: state(mapping, accounts: accounts))
         }
-        guard try directory.isAdmin(caller) else { throw HelperError.message("A grown-up with a Mac administrator account must change setup.") }
+        guard HelperOperation.allowed(command.operation, admin: try directory.isAdmin(caller)) else { throw HelperError.message("A grown-up with a Mac administrator account must change setup.") }
         if command.operation == "list" { return .init(accounts: accounts, mappings: store.mappings) }
+        if command.operation == "uninstall" {
+            guard editing.isEmpty else { throw HelperError.message("An account is being updated. Try again shortly.") }
+            var offline = false
+            for mapping in store.mappings where !(try await unpair(mapping)) { offline = true }
+            try startUninstall()
+            return .init(message: offline
+                ? "Kinwall Helper is being removed. Some device keys could not be revoked; remove them in Kinwall Settings → Family when online."
+                : "Kinwall Helper is being removed.")
+        }
         guard let uid = command.uid else {
             throw HelperError.message("Choose a local account.")
         }
@@ -127,16 +136,7 @@ import SystemConfiguration
         editing.insert(uid); defer { editing.remove(uid) }
         if command.operation == "unpair" {
             guard let mapping = store.mappings.first(where: { $0.uid == uid }) else { return .init(message: "Already unpaired.") }
-            let key = try? store.credential(mapping.accountUUID)
-            let api = KinwallAPI(server: mapping.server, key: key)
-            // Always permit the local administrator to remove management, even if a key
-            // was already revoked remotely or the server is offline.
-            var revoked = false
-            if key != nil { revoked = (try? await api.request("DELETE", "device-keys/self")) != nil }
-            try store.removeDecision(mapping.accountUUID)
-            store.mappings.removeAll { $0.uid == uid }; try store.save()
-            try store.removeCredential(mapping.accountUUID); samples[uid] = nil; pending[uid] = nil
-            return .init(message: revoked ? "Account unpaired." : "Account unpaired on this Mac. Remove its device key in Kinwall Settings when online.")
+            return .init(message: try await unpair(mapping) ? "Account unpaired." : "Account unpaired on this Mac. Remove its device key in Kinwall Settings when online.")
         }
         guard let account = accounts.first(where: { $0.uid == uid }) else { throw HelperError.message("Choose a local account.") }
         guard !account.admin else { throw HelperError.message("Administrator accounts are excluded. Use a standard child account.") }
@@ -184,6 +184,33 @@ import SystemConfiguration
             }
         }
         throw HelperError.message("Unknown helper request.")
+    }
+    /// Removes the mapping, credential and cached decision. Returns whether the server revoked the key.
+    func unpair(_ mapping: AccountMapping) async throws -> Bool {
+        let key = try? store.credential(mapping.accountUUID)
+        let api = KinwallAPI(server: mapping.server, key: key)
+        // Always permit the local administrator to remove management, even if a key
+        // was already revoked remotely or the server is offline.
+        var revoked = false
+        if key != nil { revoked = (try? await api.request("DELETE", "device-keys/self")) != nil }
+        try store.removeDecision(mapping.accountUUID)
+        store.mappings.removeAll { $0.uid == mapping.uid }; try store.save()
+        try store.removeCredential(mapping.accountUUID); samples[mapping.uid] = nil; pending[mapping.uid] = nil
+        return revoked
+    }
+    /// Runs the packaged uninstall script in its own session, so booting out this daemon,
+    /// its last step, cannot kill it. The script waits for this reply first.
+    func startUninstall() throws {
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes); defer { posix_spawnattr_destroy(&attributes) }
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        var pid = pid_t()
+        let status = macUninstaller.withCString { path in
+            var argv: [UnsafeMutablePointer<CChar>?] = [strdup(path), nil]
+            defer { free(argv[0]) }
+            return posix_spawn(&pid, path, nil, &attributes, &argv, environ)
+        }
+        guard status == 0 else { throw HelperError.message("Could not start the uninstaller. Try again, or remove Kinwall Helper by hand.") }
     }
 }
 final class ConnectionHandler: NSObject, HelperService {

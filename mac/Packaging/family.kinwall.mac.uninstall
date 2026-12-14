@@ -1,0 +1,16 @@
+#!/bin/bash
+# Started by the daemon, as root, after an administrator confirms Uninstall in Settings.
+# The daemon has already unpaired every child. Booting out the daemon comes last.
+set -uo pipefail
+[ "$(/usr/bin/id -u)" = 0 ] || { echo 'Run the Kinwall uninstaller as root.' >&2; exit 1; }
+# Let the daemon reply to Settings before anything is removed.
+/bin/sleep 2
+for account_uid in $(/usr/bin/dscl . -list /Users UniqueID | /usr/bin/awk '$2 >= 501 && $2 < 65534 {print $2}'); do
+  /bin/launchctl bootout "gui/$account_uid/family.kinwall.mac.agent" 2>/dev/null || true
+done
+/bin/rm -f /Library/LaunchAgents/family.kinwall.mac.agent.plist
+/bin/rm -rf '/Applications/Kinwall Helper.app' '/Library/Application Support/Kinwall'
+while /usr/bin/security delete-generic-password -s family.kinwall.mac.daemon /Library/Keychains/System.keychain >/dev/null 2>&1; do :; done
+/usr/sbin/pkgutil --forget family.kinwall.mac.pkg >/dev/null 2>&1 || true
+/bin/rm -f /Library/LaunchDaemons/family.kinwall.mac.daemon.plist /Library/PrivilegedHelperTools/family.kinwall.mac.daemon "$0"
+/bin/launchctl bootout system/family.kinwall.mac.daemon 2>/dev/null || true

@@ -3,8 +3,8 @@ set -euo pipefail
 [ "${3:-/}" = / ] || exit 1
 /usr/sbin/chown -R root:wheel '/Applications/Kinwall Helper.app'
 /bin/chmod -R go-w '/Applications/Kinwall Helper.app'
-/usr/sbin/chown root:wheel /Library/PrivilegedHelperTools/family.kinwall.mac.daemon /Library/LaunchDaemons/family.kinwall.mac.daemon.plist /Library/LaunchAgents/family.kinwall.mac.agent.plist
-/bin/chmod 755 /Library/PrivilegedHelperTools/family.kinwall.mac.daemon
+/usr/sbin/chown root:wheel /Library/PrivilegedHelperTools/family.kinwall.mac.daemon /Library/PrivilegedHelperTools/family.kinwall.mac.uninstall /Library/LaunchDaemons/family.kinwall.mac.daemon.plist /Library/LaunchAgents/family.kinwall.mac.agent.plist
+/bin/chmod 755 /Library/PrivilegedHelperTools/family.kinwall.mac.daemon /Library/PrivilegedHelperTools/family.kinwall.mac.uninstall
 /bin/chmod 644 /Library/LaunchDaemons/family.kinwall.mac.daemon.plist /Library/LaunchAgents/family.kinwall.mac.agent.plist
 /usr/bin/install -d -o root -g wheel -m 700 '/Library/Application Support/Kinwall'
 /bin/launchctl bootstrap system /Library/LaunchDaemons/family.kinwall.mac.daemon.plist

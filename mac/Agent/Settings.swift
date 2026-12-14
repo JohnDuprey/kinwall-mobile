@@ -73,6 +73,18 @@ final class SettingsModel: ObservableObject {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         perform(.init(operation: "unpair", uid: mapping.uid)) { [weak self] _ in self?.load() }
     }
+    func uninstall() {
+        let alert = NSAlert(); alert.alertStyle = .critical; alert.messageText = "Uninstall Kinwall Helper?"
+        alert.informativeText = "Every paired child account is unpaired and its device key is revoked in Kinwall. If Kinwall can't be reached, the keys stay listed in Kinwall Settings → Family for you to remove later.\n\nThe helper app, its background service, its saved settings and keys are removed from this Mac, and Free time stops being enforced for every account."
+        alert.addButton(withTitle: "Uninstall"); alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        perform(.init(operation: "uninstall")) { response in
+            let done = NSAlert(); done.messageText = "Kinwall Helper was removed"
+            done.informativeText = response.message ?? ""
+            done.runModal(); NSApp.terminate(nil)
+        }
+    }
 }
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
@@ -122,6 +134,16 @@ struct SettingsView: View {
                 if !model.accounts.contains(where: { account in !account.admin && model.mappings.contains { $0.uid == account.uid } }) {
                     PreviewButton { model.preview(nil, scenario: $0) }
                 }
+                Spacer()
+                // Only closes this window. The service keeps enforcing Free time.
+                Button("Quit Kinwall Helper") { NSApp.terminate(nil) }
+                    .help("Closes settings. Children's Free time stays on.")
+            }
+            Divider()
+            HStack {
+                Text("Quitting closes settings only. Children's Free time stays on.").font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Uninstall Kinwall Helper…", role: .destructive) { model.uninstall() }.foregroundStyle(.red)
             }
         }.padding(24).frame(minWidth: 540, minHeight: 600).disabled(model.busy)
         .sheet(item: $model.appPicker) { request in
