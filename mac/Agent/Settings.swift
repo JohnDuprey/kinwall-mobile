@@ -13,6 +13,7 @@ final class SettingsModel: ObservableObject {
     @Published var busy = false
     @Published var selected: UInt32?
     var polling: Timer?
+    let shield = ShieldController()
     init(client: ServiceClient) { self.client = client; load() }
     func perform(_ command: Command, completion: ((Response) -> Void)? = nil) {
         busy = true
@@ -53,6 +54,18 @@ final class SettingsModel: ObservableObject {
         appPicker = nil; pickerUID = nil
         perform(.init(operation: "allowlist", uid: uid, allowlist: ids)) { [weak self] _ in self?.load() }
     }
+    /// Shows the shield on every display, as the child sees it. Hides, enforces and sends nothing.
+    func preview(_ mapping: AccountMapping?, scenario: SimulationScript.Scenario? = nil) {
+        guard let mapping else { showPreview(nil, scenario: scenario, allowlist: []); return }
+        client.call(.init(operation: "preview", uid: mapping.uid)) { [weak self] response in
+            self?.showPreview(response.state, scenario: scenario, allowlist: mapping.allowlist)
+        }
+    }
+    func showPreview(_ live: SessionState?, scenario: SimulationScript.Scenario?, allowlist: [String]) {
+        let state = ShieldPreview.state(scenario ?? ShieldPreview.scenario(live) ?? .chores, live: live, allowlist: allowlist)
+        shield.show(state, openFinder: {}, openAllowedApp: { _ in },
+                    closePreview: { [weak self] in self?.shield.hide() }, openKinwall: {})
+    }
     func unpair(_ mapping: AccountMapping) {
         let alert = NSAlert(); alert.messageText = "Unpair this account?"
         alert.informativeText = "Kinwall will stop managing this Mac account and revoke its paired device key."
@@ -86,6 +99,7 @@ struct SettingsView: View {
                                     Button("Use essential apps only") {
                                         model.perform(.init(operation: "allowlist", uid: mapping.uid, allowlist: [])) { _ in model.load() }
                                     }
+                                    PreviewButton { model.preview(mapping, scenario: $0) }
                                 }
                                 Button("Unpair account…", role: .destructive) { model.unpair(mapping) }
                             } else if account.admin {
@@ -103,10 +117,24 @@ struct SettingsView: View {
             if model.busy { ProgressView().controlSize(.small) }
             Text("Finder, System Settings, Kinwall and this helper always stay available. Allowed apps stay on this Mac; they are never uploaded.")
                 .font(.callout).foregroundStyle(.secondary)
-            Button("Refresh accounts") { model.load() }
+            HStack {
+                Button("Refresh accounts") { model.load() }
+                if !model.accounts.contains(where: { account in !account.admin && model.mappings.contains { $0.uid == account.uid } }) {
+                    PreviewButton { model.preview(nil, scenario: $0) }
+                }
+            }
         }.padding(24).frame(minWidth: 540, minHeight: 600).disabled(model.busy)
         .sheet(item: $model.appPicker) { request in
             AllowedAppsPicker(request: request, save: model.saveApps, cancel: { model.appPicker = nil; model.pickerUID = nil })
         }
+    }
+}
+/// Click for what the child sees now; the menu shows each message with sample chores.
+struct PreviewButton: View {
+    let preview: (SimulationScript.Scenario?) -> Void
+    var body: some View {
+        Menu("Preview lock screen") {
+            ForEach(ShieldPreview.scenarios) { scenario in Button(scenario.label) { preview(scenario) } }
+        } primaryAction: { preview(nil) }.fixedSize()
     }
 }

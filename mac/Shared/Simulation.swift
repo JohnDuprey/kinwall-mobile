@@ -67,3 +67,21 @@ struct SimulationScript {
         return warnings
     }
 }
+
+/// The administrator's lock screen preview. Reads a child's live state; never changes it.
+enum ShieldPreview {
+    static let scenarios: [SimulationScript.Scenario] = [.chores, .waiting, .ended, .bedtime]
+    /// What the child's shield shows now, or nil when no shield is up or no decision is known yet.
+    static func scenario(_ live: SessionState?) -> SimulationScript.Scenario? {
+        guard let live, live.managed, live.locked, live.title != SessionState().title else { return nil }
+        if live.title == "Bedtime" { return .bedtime }
+        if live.remaining.isEmpty { return .ended }
+        return live.remaining.allSatisfy(\.pending) ? .waiting : .chores
+    }
+    /// The live state when it matches the chosen scenario, otherwise sample chores.
+    static func state(_ scenario: SimulationScript.Scenario, live: SessionState?, allowlist: [String]) -> SessionState {
+        if let live, self.scenario(live) == scenario { return live }
+        var script = SimulationScript(); script.allowlist = allowlist; script.select(scenario)
+        return script.state
+    }
+}

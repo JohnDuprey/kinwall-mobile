@@ -29,6 +29,21 @@ import AppKit
         precondition(!shield.visible && panels() == original, "Hide must retain the panels")
         shield.show(state, openKinwall: {})
         precondition(shield.visible && panels() == original, "Relock must reuse the same panels")
+        let window = { NSApp.windows.compactMap { $0 as? ShieldWindow }.first }
+        precondition(window()?.exit == nil, "A child's shield has no exit key")
+        shield.hide()
+        let preview = ShieldController()
+        var closed = 0
+        func showPreview() { preview.show(state, closePreview: { closed += 1; preview.hide() }, openKinwall: {}) }
+        showPreview()
+        let previewPanel = NSApp.windows.compactMap { $0 as? ShieldWindow }.first { !original.contains($0.windowNumber) }
+        precondition(preview.visible && previewPanel?.exit != nil, "Preview panels can be closed")
+        previewPanel?.cancelOperation(nil)
+        precondition(!preview.visible && closed == 1, "Esc closes the preview")
+        showPreview()
+        let commandW = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+                                        context: nil, characters: "w", charactersIgnoringModifiers: "w", isARepeat: false, keyCode: 13)!
+        precondition(previewPanel?.performKeyEquivalent(with: commandW) == true && !preview.visible && closed == 2, "⌘W closes the preview")
         print("Native shield lifetime checks passed on \(original.count) displays")
     }
 }
