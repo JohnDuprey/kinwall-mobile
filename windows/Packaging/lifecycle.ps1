@@ -4,6 +4,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+# The installer uses inbox Windows PowerShell 5.1. A pwsh/CI parent can export its
+# PowerShell 7 module path, which causes incompatible Security type data to autoload.
+# Use only the inbox modules, also avoiding same-named modules in a user's profile.
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
 Start-Transcript -Path (Join-Path $env:TEMP "KinwallPoC-$Action.log") -Append | Out-Null
 $serviceName = 'KinwallPoC'
 $exe = Join-Path $InstallRoot 'Service\Kinwall.Service.exe'
