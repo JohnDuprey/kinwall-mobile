@@ -211,7 +211,11 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
         if let app {
             if app.processIdentifier == getpid() { foreground = .own }
             else if AppIdentity.allowed(app, local: state.allowlist) {
-                foreground = app.bundleIdentifier == "family.kinwall.app" ? .kinwall : .allowed
+                switch app.bundleIdentifier {
+                case "family.kinwall.app": foreground = .kinwall
+                case "com.apple.finder": foreground = .finder(app.processIdentifier)
+                default: foreground = .allowed
+                }
             }
             else { foreground = .blocked(app.processIdentifier) }
         } else { foreground = .none }
@@ -264,6 +268,17 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
             else {
                 enforcementWork?.cancel(); enforcementWork = nil
                 applyEnforcement(enforcement.keepBehindKinwall(state))
+                if enforcement.behindKinwall {
+                    // The backdrop is below normal windows so Kinwall can stay above it.
+                    // Hide their other owners instead of manipulating foreign windows.
+                    // Allowed apps remain available when opened intentionally afterward.
+                    for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular
+                        && app.processIdentifier != getpid() && app.bundleIdentifier != "family.kinwall.app" && !app.isHidden {
+                        if simulate { hiddenApps[app.processIdentifier] = app }
+                        _ = app.hide()
+                    }
+                    if simulate { window?.orderOut(nil) }
+                }
             }
             NSWorkspace.shared.openApplication(at: url, configuration: .init())
         } else if let url = URL(string: state.server), url.scheme == "https" {

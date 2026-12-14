@@ -129,7 +129,11 @@ blocked app hides cannot dismiss the shield. Use the shield's **Open Finder** or
 buttons (or **Simulator…** in the menu) to dismiss it intentionally. **Open Kinwall** opens the
 installed app above a backdrop while locked. The backdrop sits above the desktop and below app
 windows; clicking it returns to Kinwall, so a stray desktop click doesn't take the child away.
-Opening Finder or another allowed app removes the backdrop; a blocked app restores the shield.
+Open Kinwall hides other regular apps' windows (and the Simulator window) first, so they cannot
+sit above the backdrop. Apps are never quit. Ending simulation restores apps hidden by this run;
+apps that were already hidden stay hidden. A stray Finder activation keeps the backdrop and
+hides Finder's windows again. **Open Finder** removes it intentionally, as does opening another
+allowed app; a blocked app restores the shield.
 This uses only the helper's own windows and needs no Accessibility permission. Unlocking and
 ending simulation also dismiss it; hidden apps remain hidden until you reopen them or end simulation.
 

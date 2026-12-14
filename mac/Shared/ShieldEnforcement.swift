@@ -3,7 +3,7 @@ import Foundation
 /// Activation is a hint to inspect the frontmost app, never a reason to remove an overlay.
 /// In particular, hiding a blocked app can transiently activate Finder or our own panel.
 struct ShieldEnforcement {
-    enum Foreground: Equatable { case own, kinwall, allowed, blocked(Int32), none }
+    enum Foreground: Equatable { case own, kinwall, finder(Int32), allowed, blocked(Int32), none }
     enum Action: Equatable { case show, update, backdrop, hide, hideApp(Int32) }
     private(set) var visible = false
     private(set) var behindKinwall = false
@@ -23,7 +23,12 @@ struct ShieldEnforcement {
             if !visible || behindKinwall { visible = true; behindKinwall = false; presented = state; actions.append(.show) }
         case .allowed where behindKinwall:
             dismiss(); return [.hide]
-        case .own, .kinwall, .allowed, .none:
+        case .finder(let pid) where behindKinwall:
+            // Desktop/activation fallbacks are not an intentional Open Finder action.
+            // Keep the backdrop and cover any Finder window that just reappeared.
+            actions.append(.hideApp(pid))
+            lastBlocked = nil
+        case .own, .kinwall, .finder, .allowed, .none:
             // No show, hide or activation for an unchanged state. An actual subsequent
             // activation of a blocked app is a new attempt, even if it has the same PID.
             lastBlocked = nil
