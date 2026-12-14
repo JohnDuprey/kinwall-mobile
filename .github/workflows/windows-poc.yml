@@ -1,0 +1,57 @@
+name: Windows Free time proof of concept
+on:
+  pull_request:
+    paths: ['windows/**', '.github/workflows/windows-poc.yml']
+  workflow_dispatch:
+  workflow_call:
+
+permissions: {}
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [win-x64, win-arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: windows/global.json
+      - name: Record SDK and installer tool
+        run: |
+          dotnet --info
+          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" /?
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup 6 is required' }
+      - name: Test, publish both native payloads and package unsigned
+        run: windows/build.ps1 -Rid '${{ matrix.rid }}'
+      - name: Test real standard and admin account tokens
+        if: matrix.rid == 'win-x64'
+        run: windows/test-windows.ps1
+      - name: Check native PE architecture and installed service lifecycle
+        run: |
+          if ('${{ matrix.rid }}' -eq 'win-x64') { windows/check-package.ps1 -Rid win-x64 -Install }
+          else { windows/check-package.ps1 -Rid win-arm64 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Kinwall-Free-time-PoC-${{ matrix.rid }}-unsigned
+          path: |
+            windows/out/${{ matrix.rid }}/*unsigned.exe
+            windows/out/${{ matrix.rid }}/*.sha256
+            windows/out/${{ matrix.rid }}/*.json
+            windows/out/${{ matrix.rid }}/*.jsonl
+            windows/out/${{ matrix.rid }}/*.txt
+            windows/out/${{ matrix.rid }}/*.log
+            windows/out/${{ matrix.rid }}/*.png
+            windows/out/${{ matrix.rid }}/tests/*.trx
+          if-no-files-found: error
