@@ -32,6 +32,16 @@ import AppKit
         let window = { NSApp.windows.compactMap { $0 as? ShieldWindow }.first }
         precondition(window()?.exit == nil, "A child's shield has no exit key")
         shield.hide()
+        shield.show(state, behindKinwall: true, openKinwall: {})
+        precondition(panels() == original, "Kinwall's backdrop reuses the shield panels")
+        precondition(shield.visible && NSApp.windows.filter { original.contains($0.windowNumber) }.allSatisfy(\.isVisible),
+                     "Opening Kinwall from a hidden shield orders every backdrop panel in")
+        precondition(NSApp.windows.filter { original.contains($0.windowNumber) }.allSatisfy {
+            $0.level.rawValue == NSWindow.Level.normal.rawValue - 1
+        }, "The backdrop stays below normal app windows and above the desktop")
+        shield.show(state, openKinwall: {})
+        precondition(panels() == original && window()?.level == .screenSaver, "A blocked app restores the full shield")
+        shield.hide()
         let preview = ShieldController()
         var closed = 0
         func showPreview() { preview.show(state, closePreview: { closed += 1; preview.hide() }, openKinwall: {}) }

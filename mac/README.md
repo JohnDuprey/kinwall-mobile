@@ -125,8 +125,16 @@ so an unsigned app cannot claim a built-in Kinwall or Apple exception.
 The shield keeps one native panel per display and updates its content in place. Repeated timer,
 activation and Spaces events leave unchanged panels alone; display resizing updates their frames.
 Activation bursts are coalesced for 150 ms. Incidental activations of Finder or the helper after a
-blocked app hides cannot dismiss the shield. Use the shield's **Open Finder**, **Open Kinwall** or
-allowed-app buttons (or **Simulator…** in the menu) to dismiss it intentionally. Unlocking and
+blocked app hides cannot dismiss the shield. Use the shield's **Open Finder** or allowed-app
+buttons (or **Simulator…** in the menu) to dismiss it intentionally. **Open Kinwall** opens the
+installed app above a backdrop while locked. The backdrop sits above the desktop and below app
+windows; clicking it returns to Kinwall, so a stray desktop click doesn't take the child away.
+Open Kinwall hides other regular apps' windows (and the Simulator window) first, so they cannot
+sit above the backdrop. Apps are never quit. Ending simulation restores apps hidden by this run;
+apps that were already hidden stay hidden. A stray Finder activation keeps the backdrop and
+hides Finder's windows again. **Open Finder** removes it intentionally, as does opening another
+allowed app; a blocked app restores the shield.
+This uses only the helper's own windows and needs no Accessibility permission. Unlocking and
 ending simulation also dismiss it; hidden apps remain hidden until you reopen them or end simulation.
 
 `mac/test.sh` covers the enforcement state machine, including 100 duplicate activations. For the
@@ -307,6 +315,13 @@ panel on each display with `canJoinAllSpaces` and `fullScreenAuxiliary`. Allowed
 shield; its buttons return to Kinwall or Finder. Applications are never quit, killed or closed.
 Allow checks use a validated signing identifier, with Apple anchors for system exceptions and
 the helper's team for Kinwall; unsigned/ad-hoc impersonations cannot claim a built-in exception.
+Kinwall's iPhone/iPad app (`family.kinwall.app`) must have an Apple-anchored signature and a
+signing-info TeamIdentifier matching the helper's own team. This accepts Developer ID, TestFlight
+and App Store builds, including Apple's re-signed certificates. The helper and daemon's XPC
+checks still require the team's certificate leaf OU.
+If the app isn't installed, **Open Kinwall** opens the web URL only when the default browser is
+allowed. Otherwise the shield and menu say **Add your browser to allowed apps to use Kinwall on
+the web.** Browsers keep their normal window behavior; the backdrop is only for the installed app.
 The daemon restarts a missing agent after its heartbeat expires (normally within 10 seconds).
 
 ## Standard-account acceptance test

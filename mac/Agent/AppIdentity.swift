@@ -19,7 +19,11 @@ enum AppIdentity {
             guard SecRequirementCreateWithString("anchor apple" as CFString, [], &requirement) == errSecSuccess else { return false }
             return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
         }
-        if id == "family.kinwall.app" || id == "family.kinwall.mac.helper" {
+        if id == "family.kinwall.app" {
+            return AppPermission.kinwallTeamAllowed(details[kSecCodeInfoTeamIdentifier as String] as? String,
+                                                   helperTeam: try? Signing.ownTeam())
+        }
+        if id == "family.kinwall.mac.helper" {
             guard let req = try? Signing.requirement(identifier: id) else { return false }
             var requirement: SecRequirement?
             guard SecRequirementCreateWithString(req as CFString, [], &requirement) == errSecSuccess else { return false }
