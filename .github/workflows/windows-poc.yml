@@ -32,8 +32,8 @@ jobs:
         run: |
           dotnet --info
           $compiler = Get-Item "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" -ErrorAction Stop
-          if ($compiler.VersionInfo.FileMajorPart -ne 6) { throw 'Inno Setup 6 is required' }
-          $compiler.VersionInfo | Format-List FileName, FileVersion, ProductVersion
+          $compiler | Format-List FullName, Length, LastWriteTimeUtc
+          # ISCC need not contain a VERSIONINFO resource; the real compile records its version.
       - name: Test, publish both native payloads and package unsigned
         run: windows/build.ps1 -Rid '${{ matrix.rid }}'
       - name: Test real standard and admin account tokens
