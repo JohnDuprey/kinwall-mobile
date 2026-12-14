@@ -28,10 +28,12 @@ jobs:
         with:
           global-json-file: windows/global.json
       - name: Record SDK and installer tool
+        working-directory: windows
         run: |
           dotnet --info
-          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" /?
-          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup 6 is required' }
+          $compiler = Get-Item "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" -ErrorAction Stop
+          if ($compiler.VersionInfo.FileMajorPart -ne 6) { throw 'Inno Setup 6 is required' }
+          $compiler.VersionInfo | Format-List FileName, FileVersion, ProductVersion
       - name: Test, publish both native payloads and package unsigned
         run: windows/build.ps1 -Rid '${{ matrix.rid }}'
       - name: Test real standard and admin account tokens

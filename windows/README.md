@@ -24,7 +24,9 @@ On Windows with .NET 10 SDK and [Inno Setup 6](https://jrsoftware.org/isinfo.php
 
 NuGet dependencies are locked. SDK `global.json` permits current .NET 10 feature bands; the workflow
 records exact SDK, runner and Inno versions. Self-contained publishes are untrimmed. Inno's compiler
-comes from the hosted runner image; no WiX or WixSharp is used. This PoC has an independent fixed
+version is read from its file metadata, without invoking the compiler's nonzero-exit help command.
+The SDK diagnostic runs inside `windows/` so it honors `global.json`. The compiler comes from the
+hosted runner image; no WiX or WixSharp is used. This PoC has an independent fixed
 `0.0.0` installer label, not a mobile release version. Do not attach it to production releases.
 
 [Windows PoC CI](../.github/workflows/windows-poc.yml) runs on PRs touching Windows, manually,
