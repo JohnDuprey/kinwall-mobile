@@ -1,7 +1,8 @@
 import Foundation
 
 func at(_ value: String) -> Date { ISO8601DateFormatter().date(from: value)! }
-func check(_ condition: @autoclosure () -> Bool, _ message: String) { if !condition() { fatalError(message) } }
+var checks = 0
+func check(_ condition: @autoclosure () -> Bool, _ message: String) { if !condition() { fatalError(message) }; checks += 1 }
 let basic = RoutineCalendar(timezone: "America/New_York", start: "07:30", cutoff: "20:00", days: Array(repeating: nil, count: 7), scheduleOnly: false)
 func locked(_ now: String, day: String = "2026-10-23", grant: Bool = false, until: String = "2026-10-24T00:00:00Z", calendar: RoutineCalendar = basic) -> Bool {
     calendar.locked(at: at(now), decisionDate: day, decisionLocked: !grant, validUntil: at(until))
@@ -55,4 +56,4 @@ check(!beforeChores.locked(at: at("2026-10-23T12:00:00Z")), "parent bonus unlock
 check(beforeChores.locked(at: at("2026-10-23T12:30:00Z")), "unfinished chores lock again exactly when the parent bonus ends")
 let revoked = RoutineCalendarSnapshot(calendar: basic, decisionDate: "2026-10-23", decisionLocked: true, validUntil: at("2026-10-24T00:30:00Z"), monitorsReady: true, bonusUntil: at("2026-10-24T00:30:00Z"))
 check(revoked.locked(at: at("2026-10-24T00:10:00Z")), "a locked server decision never honors stale bonus time")
-print("Routine schedule: 32 checks passed")
+print("Routine schedule: \(checks) checks passed")
