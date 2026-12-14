@@ -29,6 +29,9 @@ command or assuming that the executable has a VERSIONINFO resource.
 The SDK diagnostic runs inside `windows/` so it honors `global.json`. The compiler comes from the
 hosted runner image; no WiX or WixSharp is used. This PoC has an independent fixed
 `0.0.0` installer label, not a mobile release version. Do not attach it to production releases.
+Service setup invokes `sc.exe` through a fully named function to avoid Windows PowerShell's `sc`
+alias. Lifecycle transcripts live in the installer's `%TEMP%/KinwallPoC-*.log`; CI includes them in
+the artifact. A service setup failure produces a nonzero installer exit code.
 
 [Windows PoC CI](../.github/workflows/windows-poc.yml) runs on PRs touching Windows, manually,
 or as a reusable workflow. It tests policy logic, cross-publishes both architectures, inspects native

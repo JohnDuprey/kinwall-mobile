@@ -4,10 +4,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+Start-Transcript -Path (Join-Path $env:TEMP "KinwallPoC-$Action.log") -Append | Out-Null
 $serviceName = 'KinwallPoC'
 $exe = Join-Path $InstallRoot 'Service\Kinwall.Service.exe'
 $expected = '"' + $exe + '"'
-function Sc([string[]]$Arguments) {
+function Invoke-ServiceControl([string[]]$Arguments) {
     & "$env:SystemRoot\System32\sc.exe" @Arguments
     if ($LASTEXITCODE -ne 0) { throw "sc.exe failed ($LASTEXITCODE): $Arguments" }
 }
@@ -27,7 +28,7 @@ do {
 if ($agents.Count -gt 0) { throw 'Close Preview or wait for the session agents to exit before updating/removing this PoC.' }
 if ($Action -eq 'Stop') { exit 0 }
 if ($Action -eq 'Remove') {
-    if ($existing) { Sc @('delete', $serviceName) }
+    if ($existing) { Invoke-ServiceControl @('delete', $serviceName) }
     exit 0
 }
 
@@ -51,9 +52,13 @@ function ProtectDirectory([string]$Path) {
 }
 ProtectDirectory $InstallRoot
 ProtectDirectory (Join-Path $env:ProgramData 'KinwallPoC')
-if (!$existing) { Sc @('create', $serviceName, 'binPath=', $expected, 'start=', 'auto', 'obj=', 'LocalSystem', 'DisplayName=', 'Kinwall Free time (proof of concept)') }
-Sc @('failure', $serviceName, 'reset=', '60', 'actions=', 'restart/1000/restart/1000/restart/5000')
+if (!$existing) {
+    # New-Service preserves the quoted binary path without legacy native-argument escaping.
+    # Its documented default service account is LocalSystem; CI asserts the installed identity.
+    New-Service -Name $serviceName -BinaryPathName $expected -StartupType Automatic -DisplayName 'Kinwall Free time (proof of concept)' | Out-Null
+}
+Invoke-ServiceControl @('failure', $serviceName, 'reset=', '60', 'actions=', 'restart/1000/restart/1000/restart/5000')
 # SYSTEM/admin can manage; authenticated users can query, never stop/configure/delete.
-Sc @('sdset', $serviceName, 'D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWLORC;;;AU)')
+Invoke-ServiceControl @('sdset', $serviceName, 'D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWLORC;;;AU)')
 Start-Service $serviceName
 (Get-Service $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(15))

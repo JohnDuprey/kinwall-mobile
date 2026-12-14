@@ -44,6 +44,8 @@ Source: "lifecycle.ps1"; Flags: dontcopy
 Name: "{commonprograms}\Kinwall Preview (proof of concept)"; Filename: "{app}\Agent\Kinwall.Agent.exe"; Parameters: "--preview"
 
 [Code]
+var LifecycleFailed: Boolean;
+
 function Lifecycle(Script, Action: String): Boolean;
 var Code: Integer;
 begin
@@ -62,8 +64,15 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    if not Lifecycle(ExpandConstant('{app}\lifecycle.ps1'), 'Install') then
+    if not Lifecycle(ExpandConstant('{app}\lifecycle.ps1'), 'Install') then begin
+      LifecycleFailed := True;
       RaiseException('Service installation failed. See the setup log; uninstall this proof of concept before trying again.');
+    end;
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  if LifecycleFailed then Result := 1 else Result := 0;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

@@ -22,6 +22,7 @@ function RunInstaller([string]$File, [string[]]$Arguments) {
 try {
     RunInstaller $installer @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$out/install.log")
     $service = Get-CimInstance Win32_Service -Filter "Name='KinwallPoC'"
+    if (!$service) { throw 'Installer did not create KinwallPoC service' }
     if ($service.StartName -ne 'LocalSystem' -or $service.State -ne 'Running' -or $service.StartMode -ne 'Auto') { throw 'Incorrect service configuration' }
     if ($service.PathName -ne ('"' + (Join-Path $root 'Service/Kinwall.Service.exe') + '"')) { throw 'Unquoted/wrong service path' }
     & "$env:SystemRoot/System32/sc.exe" sdshow KinwallPoC | Set-Content "$out/service-dacl.txt"
@@ -42,6 +43,7 @@ try {
     RunInstaller $installer @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$out/upgrade.log")
     if ((Get-Service KinwallPoC).Status -ne 'Running') { throw 'Service did not survive reinstall' }
 } finally {
+    Get-ChildItem "$env:TEMP/KinwallPoC-*.log" -ErrorAction SilentlyContinue | Copy-Item -Destination $out
     if (Test-Path "$root/unins000.exe") {
         RunInstaller "$root/unins000.exe" @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$out/uninstall.log")
     }
