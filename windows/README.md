@@ -42,6 +42,9 @@ and renders WPF Preview. Artifacts are `Kinwall-Free-time-PoC-win-x64-unsigned` 
 `Kinwall-Free-time-PoC-win-arm64-unsigned`; each contains an installer, SHA-256, manifest and evidence.
 ARM64 install/runtime and real desktop behavior require John's VM. Mac can compile the solution
 with `dotnet build windows/Kinwall.Windows.sln` and run the pure `Tests` project; it cannot execute WPF.
+ACL inspection requests explicit and inherited rules as SIDs directly, avoiding account-name
+translation failures for unknown identities. `test-acls.ps1` exercises an unresolvable SID and
+ensures Everyone, Authenticated Users and Users still cannot receive registry write access.
 
 ## Run and remove
 

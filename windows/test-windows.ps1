@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+& "$PSScriptRoot/test-acls.ps1"
 $env:KINWALL_TEST_STANDARD = 'KinwallPoCStandard'
 $env:KINWALL_TEST_ADMIN = 'KinwallPoCAdmin'
 $env:KINWALL_TEST_PASSWORD = 'K!nwall' + [Guid]::NewGuid().ToString('N') + '9a'

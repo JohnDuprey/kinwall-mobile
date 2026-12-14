@@ -1,6 +1,7 @@
 param([ValidateSet('win-x64', 'win-arm64')][string]$Rid = 'win-x64', [switch]$Install)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. "$PSScriptRoot/Packaging/acl.ps1"
 $out = Join-Path $PSScriptRoot "out/$Rid"
 foreach ($project in @('Service', 'Agent')) {
     $exe = Join-Path $out "payload/$project/Kinwall.$project.exe"
@@ -29,11 +30,7 @@ try {
     if ((Get-ItemPropertyValue $config ServerUrl) -ne 'https://app.kinwall.family') { throw 'Missing default HTTPS PoC server' }
     $configAcl = Get-Acl $config
     $configAcl | Format-List | Out-File "$out/server-config-acl.txt"
-    $writeRights = [Security.AccessControl.RegistryRights]::SetValue -bor [Security.AccessControl.RegistryRights]::CreateSubKey -bor [Security.AccessControl.RegistryRights]::Delete -bor [Security.AccessControl.RegistryRights]::ChangePermissions -bor [Security.AccessControl.RegistryRights]::TakeOwnership
-    foreach ($rule in $configAcl.Access) {
-        $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
-        if ($sid -in @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545') -and $rule.AccessControlType -eq 'Allow' -and ($rule.RegistryRights -band $writeRights)) { throw 'Unprivileged users can change server configuration' }
-    }
+    Assert-PocServerAcl $configAcl
     & "$env:SystemRoot/System32/sc.exe" sdshow KinwallPoC | Set-Content "$out/service-dacl.txt"
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect service DACL' }
     & "$env:SystemRoot/System32/sc.exe" qfailure KinwallPoC | Set-Content "$out/service-recovery.txt"
@@ -41,7 +38,7 @@ try {
     foreach ($path in @($root, (Join-Path $env:ProgramData 'KinwallPoC'))) {
         $acl = Get-Acl $path
         if (!$acl.AreAccessRulesProtected) { throw "Unprotected ACL: $path" }
-        $userRule = @($acl.Access | Where-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545' })
+        $userRule = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' })
         if ($userRule.Count -ne 1 -or $userRule[0].FileSystemRights -band [Security.AccessControl.FileSystemRights]::Write) { throw "Users can write: $path" }
         $acl | Format-List | Out-File "$out/installed-acls.txt" -Append
     }
