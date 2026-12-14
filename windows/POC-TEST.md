@@ -50,6 +50,37 @@ ARM64 emulating x64 does not prove native x64 gaming/service behavior.
    exclusive full-screen game if the VM supports it. Record game/version/render mode, all displays,
    minimize delay, restore behavior, sound continuing and any uncovered frames. VM success does
    not prove physical x64 GPU/anti-cheat support; that remains a separate gate.
+7. **Open Kinwall stays disabled.** On the managed shield, check the visible explanation and disabled
+   Open Kinwall button. Normal Edge, `msedge --app=https://app.kinwall.family`, an installed Kinwall
+   PWA, and another site's app/PWA must all remain blocked. Never add a blanket Edge exception.
+   In the admin session, inspect the 64-bit `HKLM\SOFTWARE\Kinwall\FreeTimePoC\ServerUrl` setting;
+   confirm default HTTPS, preservation on reinstall and removal on uninstall. In Maya's session,
+   reading must work and writing must be denied. Using admin Registry Editor, temporarily set an
+   `http://kinwall.example` address, restart the agent and verify it reports missing valid HTTPS
+   configuration; restore the intended HTTPS setting afterward. Do not use real credentials in URLs.
+8. **Backdrop QA (synthetic window only).** Use the admin session so the managed agent does not
+   interfere. Close other Previews. Open two disposable apps and Explorer; leave one app already
+   minimized. Run `Agent/Kinwall.Agent.exe --preview --backdrop-test` from Program Files, then
+   select **Test backdrop (minimizes other windows)**. Other visible apps should minimize without
+   closing; sound/downloads should continue. The labeled test window should sit above a desktop-
+   covering backdrop on each monitor. It is not Kinwall or Edge. Clicking the backdrop must return
+   focus to that test window. Click desktop/taskbar or restore Explorer indirectly: the backdrop must
+   remain and Explorer windows must re-minimize. Click **Open File Explorer** on the backdrop or test
+   window: overlays must disappear and Explorer must remain usable. Click **Test backdrop again**,
+   then restore a blocked app: it must minimize and the shield must return Topmost. Use the shield's
+   test button again and select **Unlock test**: all overlays must hide. Repeat across multiple
+   monitors/DPI and virtual desktops. Close Preview with Escape, its exit button, or **End preview
+   and restore windows**: only still-minimized windows minimized by this run should restore; the
+   initially minimized app must stay minimized. Check `minimize-result`, `restore-request`,
+   `kinwall-focus` and `shield-snapshot.BehindKinwall` against a recording, including focus denial.
+9. **Edge identity spike (admin session).** Close the backdrop test and run ordinary Preview to
+   collect foreground diagnostics without minimizing anything. With the same Edge profile, open
+   ordinary tabs (Kinwall and a different site), `--app=<HTTPS URL>`, installed Kinwall PWA and another
+   PWA. Activate each and record `Identity.Aumid`, `windowAumid`, `windowAumidResult`, HWND and PID.
+   Try external links, redirects, another origin in the app window and concurrent normal Edge.
+   Record exact Edge version/profile, installed app identity and current visible URL with video.
+   Distinct AUMIDs alone do not prove current-origin enforcement; there is no automatic enablement.
+   Missing/ambiguous IDs and any unrelated page sharing an identity must remain a blocked finding.
 
 Finish by closing Preview, signing out test accounts if needed, and uninstalling from admin
 Installed apps. Verify `Get-Service KinwallPoC -ErrorAction SilentlyContinue` returns nothing and
@@ -71,6 +102,8 @@ Windows/VM/architecture/displays/scales/GPU/snapshot: _pending_
 | Populated/empty desktops and Task View gap | | | |
 | Borderless and exclusive game | | | |
 | Install/update/uninstall and standard-user denial paths | | | |
+| Disabled Open Kinwall, HTTPS registry and Edge/PWA identities | | | |
+| Synthetic backdrop, stray/explicit Explorer, blocked, unlock and restore | | | |
 
 Decision: _phase 0 pending; accept named gaps, narrow support, or stop_. Never convert an unrun
 case into a pass. Keep logs local unless you choose to share them; they include account SIDs and paths.

@@ -53,11 +53,12 @@ enabled; an unsigned-app blocking policy may prevent this PoC. Installation need
 the child agent runs as the standard user without elevation. This has no driver or injection.
 
 Start **Kinwall Preview (proof of concept)** from Start on any account. Escape or Close preview exits.
-Preview never minimizes other apps. Additional developer modes:
+Ordinary Preview never minimizes other apps. Additional developer modes:
 
 ```powershell
 & "$env:ProgramFiles/KinwallPoC/Agent/Kinwall.Agent.exe" --preview --countdown
 & "$env:ProgramFiles/KinwallPoC/Agent/Kinwall.Agent.exe" --preview --unlocked
+& "$env:ProgramFiles/KinwallPoC/Agent/Kinwall.Agent.exe" --preview --backdrop-test
 & "$env:ProgramFiles/KinwallPoC/Agent/Kinwall.Agent.exe" --test-target
 & "$env:ProgramFiles/KinwallPoC/Service/Kinwall.Service.exe" --account
 ```
@@ -68,6 +69,40 @@ It is not an exclusive full-screen game. Preview is a separate process from mana
 before recovery/update tests. It uses the Mac shield's hierarchy, native system colors, a large
 heading, an allowed-app action and an always-visible Preview exit. Native colors support Windows
 high contrast; screen reader, mixed DPI and keyboard testing remain VM checks.
+
+### Open Kinwall and the backdrop spike
+
+The overlay includes **Open Kinwall**, currently disabled with a visible explanation, and
+**Open File Explorer**. No Edge window is allowed. The process AUMID used by the existing probe
+cannot identify a specific browser window. The probe now also logs `windowAumid` and its HRESULT
+from the public `SHGetPropertyStoreForWindow` / `System.AppUserModel.ID` property. A window AUMID
+is taskbar grouping metadata, not proof of the current site. There is no verified Edge app/PWA
+identity-to-origin mapping here; launching `msedge --app=<url>`, matching a title, or trusting its
+PID would not establish one. No new privilege, browser debugging port or broad Edge allowance is
+introduced. See [RESULTS.md](RESULTS.md) for the investigation and the remaining VM gate.
+
+The installer creates the 64-bit `HKLM\SOFTWARE\Kinwall\FreeTimePoC` string value `ServerUrl`,
+defaulting to `https://app.kinwall.family`. A grown-up may change it using elevated Registry Editor;
+ordinary users inherit read access only. Upgrades preserve the value and uninstall removes it.
+The agent reads this machine setting once at startup and rejects missing, relative, non-HTTPS,
+or credential-bearing addresses. It never opens the address while window identity is unverified.
+Restart the agent after changing it. This is explicitly PoC configuration; real pairing replaces it.
+
+For the backdrop implementation, close ordinary Preview and run `--preview --backdrop-test` on
+a disposable VM. This mode has a clearly labeled **Test backdrop (minimizes other windows)** button.
+It opens our own test window, not Kinwall or Edge, and minimizes other visible top-level app windows
+in this session. Desktop/taskbar/tool windows and already minimized windows are skipped. Each
+successful minimize request records its HWND/PID; ending Preview restores surviving windows with
+that identity that are still minimized. Apps are never closed, killed or suspended. This is PoC
+bookkeeping, not a guarantee against HWND reuse or external window changes during the run.
+
+The backdrop uses the existing monitor HWNDs, removes Topmost and places them below the known
+test window. Clicking it requests focus back to that window. Stray Explorer activation keeps it
+and re-minimizes Explorer app windows; **Open File Explorer** releases it intentionally. A blocked
+app restores the full Topmost shield, and **Unlock test** hides the overlays. Policy tests also
+cover another allowed app releasing the backdrop; Explorer is the only actual allowed app in this
+PoC. Normal Preview and managed mode cannot start this synthetic test or grant an Edge exception.
+Interactive focus, Z order, restore, multiple displays and desktop behavior still require John's VM.
 
 Remove **Kinwall Free time (proof of concept)** in Windows Installed apps as a grown-up. Uninstall
 stops/removes only its service and files, waits for agents to exit cooperatively, and never terminates
@@ -93,8 +128,9 @@ local account SIDs, executable paths and package identities, stay local and may 
   This is a diagnostic identity spike, not production signature/hash trust or a cache.
 - The only hard-coded allowance is the full Windows Explorer path, with no package identity.
   Unknown apps are blocked while locked. Open File Explorer hides shields explicitly; shell focus
-  after a minimize does not hide them. A future Open Kinwall action needs the paired-origin view;
-  a general browser is not implicitly allowed. Background sound/network/compute continue.
+  after a minimize does not hide them. Open Kinwall remains disabled pending a verified app-window
+  and site identity; the backdrop is exercisable only in the explicit Preview test described above.
+  Background sound/network/compute continue.
 - One persistent WPF HWND per physical monitor is positioned in physical pixels with PerMonitorV2
   DPI awareness. State updates mutate text; only disconnecting a monitor closes its shield.
   Restored blocked windows trigger another minimize and topmost reassertion. Logs verify minimize

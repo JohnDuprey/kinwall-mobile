@@ -25,6 +25,15 @@ try {
     if (!$service) { throw 'Installer did not create KinwallPoC service' }
     if ($service.StartName -ne 'LocalSystem' -or $service.State -ne 'Running' -or $service.StartMode -ne 'Auto') { throw 'Incorrect service configuration' }
     if ($service.PathName -ne ('"' + (Join-Path $root 'Service/Kinwall.Service.exe') + '"')) { throw 'Unquoted/wrong service path' }
+    $config = 'HKLM:\SOFTWARE\Kinwall\FreeTimePoC'
+    if ((Get-ItemPropertyValue $config ServerUrl) -ne 'https://app.kinwall.family') { throw 'Missing default HTTPS PoC server' }
+    $configAcl = Get-Acl $config
+    $configAcl | Format-List | Out-File "$out/server-config-acl.txt"
+    $writeRights = [Security.AccessControl.RegistryRights]::SetValue -bor [Security.AccessControl.RegistryRights]::CreateSubKey -bor [Security.AccessControl.RegistryRights]::Delete -bor [Security.AccessControl.RegistryRights]::ChangePermissions -bor [Security.AccessControl.RegistryRights]::TakeOwnership
+    foreach ($rule in $configAcl.Access) {
+        $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+        if ($sid -in @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545') -and $rule.AccessControlType -eq 'Allow' -and ($rule.RegistryRights -band $writeRights)) { throw 'Unprivileged users can change server configuration' }
+    }
     & "$env:SystemRoot/System32/sc.exe" sdshow KinwallPoC | Set-Content "$out/service-dacl.txt"
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect service DACL' }
     & "$env:SystemRoot/System32/sc.exe" qfailure KinwallPoC | Set-Content "$out/service-recovery.txt"
@@ -40,7 +49,9 @@ try {
     $preview = Start-Process (Join-Path $root 'Agent/Kinwall.Agent.exe') -ArgumentList @('--preview', '--render', "`"$out/preview.png`"") -PassThru
     if (!$preview.WaitForExit(20000)) { throw 'Preview render did not finish; no forced termination' }
     if ($preview.ExitCode -ne 0 -or !(Test-Path "$out/preview.png")) { throw 'Preview render failed' }
+    Set-ItemProperty $config ServerUrl 'https://kinwall.example/poc'
     RunInstaller $installer @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$out/upgrade.log")
+    if ((Get-ItemPropertyValue $config ServerUrl) -ne 'https://kinwall.example/poc') { throw 'Upgrade overwrote configured PoC server' }
     if ((Get-Service KinwallPoC).Status -ne 'Running') { throw 'Service did not survive reinstall' }
 } finally {
     Get-ChildItem "$env:TEMP/KinwallPoC-*.log" -ErrorAction SilentlyContinue | Copy-Item -Destination $out
@@ -50,4 +61,5 @@ try {
     if (Test-Path "$env:ProgramData/KinwallPoC/service.jsonl") { Copy-Item "$env:ProgramData/KinwallPoC/service.jsonl" "$out/service.jsonl" }
 }
 if (Get-Service KinwallPoC -ErrorAction SilentlyContinue) { throw 'Service remained after uninstall' }
+if (Test-Path 'HKLM:\SOFTWARE\Kinwall\FreeTimePoC') { throw 'PoC server configuration remained after uninstall' }
 'Native x64 install, reinstall, service configuration/ACL and uninstall checks passed.' | Set-Content "$out/install-result.txt"

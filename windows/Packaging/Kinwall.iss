@@ -43,6 +43,11 @@ Source: "lifecycle.ps1"; Flags: dontcopy
 [Icons]
 Name: "{commonprograms}\Kinwall Preview (proof of concept)"; Filename: "{app}\Agent\Kinwall.Agent.exe"; Parameters: "--preview"
 
+[Registry]
+; HKLM inherits Windows' administrator-write/user-read ACL. Preserve a grown-up's
+; configured value on upgrade; no child-writable launch/config IPC is introduced.
+Root: HKLM; Subkey: "SOFTWARE\Kinwall\FreeTimePoC"; ValueType: string; ValueName: "ServerUrl"; ValueData: "https://app.kinwall.family"; Flags: createvalueifdoesntexist uninsdeletevalue uninsdeletekeyifempty
+
 [Code]
 var LifecycleFailed: Boolean;
 
