@@ -57,6 +57,25 @@ enum PreviewRenderer {
             render(AllowedAppsPicker(request: request, catalog: fixtures, save: { _ in }, cancel: {}), size: NSSize(width: 648, height: 698), dark: true, name: "allowed-apps-dark.png") { exit(0) }
         }
     }
+    /// The administrator's Preview lock screen button and each preview message, with fictional accounts.
+    static func lockPreview() {
+        let model = SettingsModel(client: ServiceClient())
+        model.message = ""; model.server = "https://kinwall.example"
+        model.accounts = [.init(uid: 501, name: "maya", realName: "Maya", uuid: "A", admin: false),
+                          .init(uid: 502, name: "parent", realName: "Parent", uuid: "B", admin: true)]
+        model.mappings = [.init(uid: 501, accountUUID: "A", server: "https://kinwall.example", memberID: "maya", allowlist: ["com.apple.Notes"])]
+        let shots: [(String, SimulationScript.Scenario, Bool)] = ShieldPreview.scenarios.map { ("preview-\($0.rawValue).png", $0, false) } + [("preview-chores-dark.png", .chores, true)]
+        func next(_ index: Int) {
+            guard index < shots.count else { exit(0) }
+            let (name, scenario, dark) = shots[index]
+            let state = ShieldPreview.state(scenario, live: nil, allowlist: ["com.apple.Notes"])
+            render(ShieldView(state: state, openKinwall: {}, openFinder: {}, allowed: [], closePreview: {}),
+                   size: NSSize(width: 1280, height: 800), dark: dark, name: name) { next(index + 1) }
+        }
+        render(SettingsView(model: model), size: NSSize(width: 600, height: 680), name: "preview-settings.png") {
+            render(SettingsView(model: model), size: NSSize(width: 600, height: 680), dark: true, name: "preview-settings-dark.png") { next(0) }
+        }
+    }
     static func shields(state: SessionState, status: NSStatusItem?, updateMenu: @escaping () -> Void) {
         let cases = [0, 1, 6].flatMap { count in [false, true].flatMap { dark in [false, true].map { large in (count, dark, large) } } }
         func matrix(_ index: Int) {

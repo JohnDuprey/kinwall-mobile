@@ -137,7 +137,8 @@ mac/test-shield.sh
 ```
 
 It briefly shows test panels without hiding other apps or connecting to a service, and verifies
-that 100 identical updates, 20 changed states, and hide/show retain the same native window IDs.
+that 100 identical updates, 20 changed states, and hide/show retain the same native window IDs,
+that a child's shield has no exit key, and that **Esc** and **⌘W** close a preview.
 See [live GUI evidence](Screenshots/flicker/README.md) for before/after traces and frames.
 
 ### Choose allowed apps
@@ -173,6 +174,28 @@ Download the notarized package from the workflow or the GitHub Release.
 4. Sign into the child's standard account. The menu bar shows chores remaining or the time
    left. **Check now** refreshes the authenticated decision immediately (rate limited to five
    seconds). Parent schedule/chores editing stays in the web app.
+
+### Preview the lock screen
+
+To see what a child sees when Free time is locked, click **Preview lock screen** under a paired
+child account. If no child is paired yet, the button sits next to **Refresh accounts** and uses
+sample chores. The shield covers every display exactly as it does for the child, with a
+**Preview** badge and a **Close preview** button; **Esc** and **⌘W** also close it, and so do the
+shield's own buttons.
+
+The preview reads the child's current state from the helper service. If the child's shield is up
+now, you see their real chores, **Waiting for a grown-up**, or **Free time is over**. Otherwise,
+or if the service has no answer yet, it shows sample chores. The arrow beside the button shows
+**Chores left**, **Waiting for a grown-up**, **Free time ended** or **Bedtime**; a message that
+doesn't match the child's state right now uses sample chores and the child's allowed apps.
+
+A preview hides no apps, locks nothing, sends nothing to Kinwall and leaves the child's session
+alone. The service's read-only `preview` request is refused for standard accounts.
+
+[Settings](Screenshots/preview/settings.png) · [Settings, dark](Screenshots/preview/settings-dark.png) ·
+[Chores left](Screenshots/preview/chores.png) · [Chores left, dark](Screenshots/preview/chores-dark.png) ·
+[Waiting](Screenshots/preview/waiting.png) · [Free time ended](Screenshots/preview/ended.png) ·
+[Bedtime](Screenshots/preview/bedtime.png)
 
 ### Repair a Mac that installed the 1.5.0 package
 
@@ -312,6 +335,14 @@ instead opens the interactive full-display shield with sample data and no enforc
 connection; use **Quit preview** in its menu to leave it. Neither mode verifies Spaces or installed
 standard-account enforcement. The native UI uses system typography, semantic colors, SF Symbols,
 and standard keyboard-accessible controls, preserving the app's restrained interface.
+
+To render the lock screen preview screenshots in `Screenshots/preview/` (files are prefixed
+with `preview-`):
+
+```sh
+KINWALL_PREVIEW_OUT=/tmp/kinwall-lock-preview \
+  '/tmp/kinwall-mac/Build/Products/Debug/Kinwall Helper.app/Contents/MacOS/Kinwall Helper' --render-lock-preview
+```
 
 To render all Simulator scenarios and both picker appearances without hiding any apps:
 

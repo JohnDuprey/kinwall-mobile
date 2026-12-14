@@ -28,6 +28,7 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
         if simulate {
             startSimulation(); return
         }
+        if CommandLine.arguments.contains("--render-lock-preview") { PreviewRenderer.lockPreview(); return }
         if preview {
             state = .init(locked: true, title: "2 chores left", detail: "Free time isn't earned yet",
                           remaining: [.init(title: "Put away your laundry", pending: false), .init(title: "Clear the table", pending: true)])

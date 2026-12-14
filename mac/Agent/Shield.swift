@@ -2,20 +2,22 @@ import AppKit
 import SwiftUI
 
 final class ShieldWindow: NSPanel {
-    var endSimulation: (() -> Void)?
+    /// Ends a simulation or closes a preview: Esc, ⌘⌥Q or ⌘W. Never set for a child's real shield.
+    var exit: (() -> Void)?
+    func isExitKey(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        return (event.charactersIgnoringModifiers == "q" && flags.contains([.command, .option]))
+            || (event.charactersIgnoringModifiers == "w" && flags == .command)
+    }
     override func keyDown(with event: NSEvent) {
-        if let endSimulation, event.keyCode == 53 || (event.charactersIgnoringModifiers == "q" && event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains([.command, .option])) {
-            endSimulation(); return
-        }
+        if let exit, event.keyCode == 53 || isExitKey(event) { exit(); return }
         super.keyDown(with: event)
     }
     override func cancelOperation(_ sender: Any?) {
-        if let endSimulation { endSimulation() } else { super.cancelOperation(sender) }
+        if let exit { exit() } else { super.cancelOperation(sender) }
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if let endSimulation, event.charactersIgnoringModifiers == "q", event.modifierFlags.contains([.command, .option]) {
-            endSimulation(); return true
-        }
+        if let exit, isExitKey(event) { exit(); return true }
         return super.performKeyEquivalent(with: event)
     }
     override var canBecomeKey: Bool { true }
@@ -28,8 +30,9 @@ struct ShieldView: View {
     let allowed: [(String, URL)]
     var openAllowedApp: (URL) -> Void = { NSWorkspace.shared.openApplication(at: $0, configuration: .init()) }
     var endSimulation: (() -> Void)? = nil
+    var closePreview: (() -> Void)? = nil
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
             GeometryReader { geometry in
                 ScrollView {
@@ -59,8 +62,20 @@ struct ShieldView: View {
                             Button("End simulation (Esc or ⌘⌥Q)", action: endSimulation).buttonStyle(.bordered).controlSize(.large)
                         }
                         Text("Kinwall").font(.headline).foregroundStyle(.secondary).padding(.top, 20)
-                    }.frame(maxWidth: 580).padding(48).frame(maxWidth: .infinity).frame(minHeight: geometry.size.height)
+                    }.frame(maxWidth: 580).padding(48).padding(.top, closePreview == nil ? 0 : 40)
+                    .frame(maxWidth: .infinity).frame(minHeight: geometry.size.height)
                 }
+            }
+            if let closePreview {
+                // Pinned above the scrolling content so it stays visible with any number of chores.
+                HStack(spacing: 16) {
+                    Label("Preview", systemImage: "eye").font(.headline)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color.accentColor.opacity(0.18), in: Capsule())
+                    Text("This is what your child sees. Nothing is locked.").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Close preview (Esc or ⌘W)", action: closePreview).buttonStyle(.borderedProminent).controlSize(.large)
+                }.padding(.horizontal, 24).padding(.vertical, 16).background(.bar)
             }
         }
     }
@@ -78,7 +93,7 @@ final class ShieldController {
     func show(_ state: SessionState, endSimulation: (() -> Void)? = nil,
               openFinder: @escaping () -> Void = { NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory())) },
               openAllowedApp: @escaping (URL) -> Void = { NSWorkspace.shared.openApplication(at: $0, configuration: .init()) },
-              openKinwall: @escaping () -> Void) {
+              closePreview: (() -> Void)? = nil, openKinwall: @escaping () -> Void) {
         let screens = NSScreen.screens, frames = screens.map(\.frame)
         guard !visible || frames != lastScreens || state != lastState else { return }
         let contentChanged = state != lastState
@@ -90,7 +105,8 @@ final class ShieldController {
         func content() -> ShieldView {
             ShieldView(state: state, openKinwall: { [weak self] in self?.hide(); openKinwall() },
                        openFinder: { [weak self] in self?.hide(); openFinder() }, allowed: allowed,
-                       openAllowedApp: { [weak self] url in self?.hide(); openAllowedApp(url) }, endSimulation: endSimulation)
+                       openAllowedApp: { [weak self] url in self?.hide(); openAllowedApp(url) }, endSimulation: endSimulation,
+                       closePreview: closePreview)
         }
         // Keep panels alive across ticks, state updates, hide/show, and display resizing.
         // Only a disconnected display removes a panel; no update tears down the others.
@@ -99,7 +115,6 @@ final class ShieldController {
             let isNew = index >= windows.count
             if isNew {
                 let panel = ShieldWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-                panel.endSimulation = endSimulation
                 panel.level = .screenSaver
                 panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
                 panel.isReleasedWhenClosed = false; panel.hidesOnDeactivate = false; panel.isOpaque = true
@@ -109,6 +124,7 @@ final class ShieldController {
                 host.rootView = content()
             }
             let panel = windows[index]
+            panel.exit = endSimulation ?? closePreview
             if panel.frame != screen.frame { panel.setFrame(screen.frame, display: true) }
             if isNew || !wasVisible { panel.orderFrontRegardless() }
         }

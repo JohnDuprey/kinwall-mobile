@@ -118,6 +118,11 @@ import SystemConfiguration
         guard let uid = command.uid else {
             throw HelperError.message("Choose a local account.")
         }
+        if command.operation == "preview" {
+            // Read only: no refresh, heartbeat, or server report for the child.
+            guard let mapping = store.mappings.first(where: { $0.uid == uid }) else { throw HelperError.message("Pair this account first.") }
+            return .init(state: state(mapping, accounts: accounts))
+        }
         guard !editing.contains(uid) else { throw HelperError.message("This account is being updated. Try again shortly.") }
         editing.insert(uid); defer { editing.remove(uid) }
         if command.operation == "unpair" {
