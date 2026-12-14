@@ -31,6 +31,13 @@ import AppKit
         precondition(shield.visible && panels() == original, "Relock must reuse the same panels")
         let window = { NSApp.windows.compactMap { $0 as? ShieldWindow }.first }
         precondition(window()?.exit == nil, "A child's shield has no exit key")
+        shield.show(state, behindKinwall: true, openKinwall: {})
+        precondition(panels() == original, "Kinwall's backdrop reuses the shield panels")
+        precondition(NSApp.windows.filter { original.contains($0.windowNumber) }.allSatisfy {
+            $0.level.rawValue == NSWindow.Level.normal.rawValue - 1
+        }, "The backdrop stays below normal app windows and above the desktop")
+        shield.show(state, openKinwall: {})
+        precondition(panels() == original && window()?.level == .screenSaver, "A blocked app restores the full shield")
         shield.hide()
         let preview = ShieldController()
         var closed = 0

@@ -110,6 +110,12 @@ struct DecisionSample {
     }
 }
 enum AppPermission {
+    /// Called only after validating Kinwall's Apple anchor and signing identifier.
+    /// TestFlight/App Store signing leaves need not have our team's OU.
+    static func kinwallTeamAllowed(_ team: String?, helperTeam: String?) -> Bool {
+        guard let team, let helperTeam, !helperTeam.isEmpty else { return false }
+        return team == helperTeam
+    }
     static let always: Set<String> = ["family.kinwall.app", "family.kinwall.mac.helper", "com.apple.finder", "com.apple.loginwindow", "com.apple.systempreferences"]
     static func allowed(_ identifier: String?, local: [String]) -> Bool {
         guard let identifier else { return false }

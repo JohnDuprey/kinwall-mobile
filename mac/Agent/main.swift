@@ -101,7 +101,7 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
                     openFinder: { [weak self] in self?.openFinder() },
                     openAllowedApp: { [weak self] url in
                         self?.dismissShield(); NSWorkspace.shared.openApplication(at: url, configuration: .init())
-                    }, openKinwall: { [weak self] in self?.openKinwall() })
+                    }, behindKinwall: enforcement.behindKinwall, openKinwall: { [weak self] in self?.openKinwall() })
     }
     func dismissShield() {
         enforcementWork?.cancel(); enforcementWork = nil
@@ -117,7 +117,7 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
     func applyEnforcement(_ actions: [ShieldEnforcement.Action], app: NSRunningApplication? = nil) {
         for action in actions {
             switch action {
-            case .show, .update: renderShield()
+            case .show, .update, .backdrop: renderShield()
             case .hide: shield.hide()
             case .hideApp(let pid):
                 guard let app, app.processIdentifier == pid, !app.isHidden else { continue }
@@ -210,7 +210,9 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
         let foreground: ShieldEnforcement.Foreground
         if let app {
             if app.processIdentifier == getpid() { foreground = .own }
-            else if AppIdentity.allowed(app, local: state.allowlist) { foreground = .allowed }
+            else if AppIdentity.allowed(app, local: state.allowlist) {
+                foreground = app.bundleIdentifier == "family.kinwall.app" ? .kinwall : .allowed
+            }
             else { foreground = .blocked(app.processIdentifier) }
         } else { foreground = .none }
         applyEnforcement(enforcement.evaluate(state, foreground: foreground), app: app)
@@ -233,7 +235,11 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
             item.isEnabled = false; menu.addItem(item)
         }
         menu.addItem(.separator())
-        add("Open Kinwall", #selector(openKinwall), to: menu)
+        if KinwallAccess.canOpenKinwall(state) {
+            add("Open Kinwall", #selector(openKinwall), to: menu)
+        } else {
+            menu.addItem(NSMenuItem(title: KinwallAccess.browserHint, action: nil, keyEquivalent: ""))
+        }
         add("Open Finder", #selector(openFinder), to: menu)
         add("Check now", #selector(checkNow), to: menu)
         if simulate {
@@ -252,10 +258,16 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
     @objc func quitPreview() { NSApp.terminate(nil) }
     @objc func openFinder() { dismissShield(); NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory())) }
     @objc func openKinwall() {
-        dismissShield()
+        guard KinwallAccess.canOpenKinwall(state) else { return }
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "family.kinwall.app") {
+            if preview { dismissShield() }
+            else {
+                enforcementWork?.cancel(); enforcementWork = nil
+                applyEnforcement(enforcement.keepBehindKinwall(state))
+            }
             NSWorkspace.shared.openApplication(at: url, configuration: .init())
         } else if let url = URL(string: state.server), url.scheme == "https" {
+            dismissShield()
             // A browser must also be locally allowlisted to use Kinwall on the web while locked.
             NSWorkspace.shared.open(url)
         }

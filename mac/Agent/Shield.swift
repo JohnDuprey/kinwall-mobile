@@ -1,6 +1,17 @@
 import AppKit
 import SwiftUI
 
+enum KinwallAccess {
+    static let browserHint = "Add your browser to allowed apps to use Kinwall on the web."
+    static func canOpenKinwall(_ state: SessionState) -> Bool {
+        if NSWorkspace.shared.urlForApplication(withBundleIdentifier: "family.kinwall.app") != nil { return true }
+        guard let url = URL(string: state.server), url.scheme == "https",
+              let browser = NSWorkspace.shared.urlForApplication(toOpen: url),
+              let identifier = Bundle(url: browser)?.bundleIdentifier else { return false }
+        return AppPermission.allowed(identifier, local: state.allowlist)
+    }
+}
+
 final class ShieldWindow: NSPanel {
     /// Ends a simulation or closes a preview: Esc, ⌘⌥Q or ⌘W. Never set for a child's real shield.
     var exit: (() -> Void)?
@@ -31,7 +42,26 @@ struct ShieldView: View {
     var openAllowedApp: (URL) -> Void = { NSWorkspace.shared.openApplication(at: $0, configuration: .init()) }
     var endSimulation: (() -> Void)? = nil
     var closePreview: (() -> Void)? = nil
+    var canOpenKinwall = true
+    var behindKinwall = false
     var body: some View {
+        if behindKinwall {
+            ZStack {
+                Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+                    .contentShape(Rectangle()).onTapGesture(perform: openKinwall)
+                VStack(spacing: 20) {
+                    Button("Return to Kinwall", action: openKinwall).buttonStyle(.borderedProminent).controlSize(.large)
+                    Button("Open Finder", action: openFinder).buttonStyle(.bordered).controlSize(.large)
+                    if let endSimulation {
+                        Button("End simulation (Esc or ⌘⌥Q)", action: endSimulation).buttonStyle(.bordered).controlSize(.large)
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else {
+            normalShield
+        }
+    }
+    private var normalShield: some View {
         ZStack(alignment: .top) {
             Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
             GeometryReader { geometry in
@@ -50,8 +80,13 @@ struct ShieldView: View {
                             }.font(.body).frame(maxWidth: 480)
                         }
                         HStack(spacing: 16) {
-                            Button("Open Kinwall", action: openKinwall).buttonStyle(.borderedProminent).controlSize(.large)
+                            if canOpenKinwall {
+                                Button("Open Kinwall", action: openKinwall).buttonStyle(.borderedProminent).controlSize(.large)
+                            }
                             Button("Open Finder", action: openFinder).buttonStyle(.bordered).controlSize(.large)
+                        }
+                        if !canOpenKinwall {
+                            Text(KinwallAccess.browserHint).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         }
                         ForEach(allowed, id: \.1) { name, url in
                             Button("Open \(name)") { openAllowedApp(url) }
@@ -84,6 +119,8 @@ final class ShieldController {
     private var windows: [ShieldWindow] = []
     private var lastScreens: [CGRect] = []
     private var lastState: SessionState?
+    private var lastCanOpenKinwall: Bool?
+    private var lastBehindKinwall = false
     private(set) var visible = false
     func hide() {
         guard visible else { return }
@@ -93,20 +130,24 @@ final class ShieldController {
     func show(_ state: SessionState, endSimulation: (() -> Void)? = nil,
               openFinder: @escaping () -> Void = { NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory())) },
               openAllowedApp: @escaping (URL) -> Void = { NSWorkspace.shared.openApplication(at: $0, configuration: .init()) },
-              closePreview: (() -> Void)? = nil, openKinwall: @escaping () -> Void) {
+              closePreview: (() -> Void)? = nil, behindKinwall: Bool = false, openKinwall: @escaping () -> Void) {
         let screens = NSScreen.screens, frames = screens.map(\.frame)
-        guard !visible || frames != lastScreens || state != lastState else { return }
-        let contentChanged = state != lastState
+        let canOpenKinwall = KinwallAccess.canOpenKinwall(state)
+        guard !visible || frames != lastScreens || state != lastState || canOpenKinwall != lastCanOpenKinwall || behindKinwall != lastBehindKinwall else { return }
+        let contentChanged = state != lastState || canOpenKinwall != lastCanOpenKinwall || behindKinwall != lastBehindKinwall
         let wasVisible = visible
         let allowed = state.allowlist.compactMap { id -> (String, URL)? in
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
             return (FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""), url)
         }
         func content() -> ShieldView {
-            ShieldView(state: state, openKinwall: { [weak self] in self?.hide(); openKinwall() },
+            ShieldView(state: state, openKinwall: { [weak self] in
+                openKinwall()
+                if self?.lastBehindKinwall != true { self?.hide() }
+            },
                        openFinder: { [weak self] in self?.hide(); openFinder() }, allowed: allowed,
                        openAllowedApp: { [weak self] url in self?.hide(); openAllowedApp(url) }, endSimulation: endSimulation,
-                       closePreview: closePreview)
+                       closePreview: closePreview, canOpenKinwall: canOpenKinwall, behindKinwall: behindKinwall)
         }
         // Keep panels alive across ticks, state updates, hide/show, and display resizing.
         // Only a disconnected display removes a panel; no update tears down the others.
@@ -124,12 +165,14 @@ final class ShieldController {
                 host.rootView = content()
             }
             let panel = windows[index]
+            // Above the desktop, below normal application windows. Never control another app's window.
+            panel.level = behindKinwall ? NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1) : .screenSaver
             panel.exit = endSimulation ?? closePreview
             if panel.frame != screen.frame { panel.setFrame(screen.frame, display: true) }
             if isNew || !wasVisible { panel.orderFrontRegardless() }
         }
-        lastScreens = frames; lastState = state; visible = !windows.isEmpty
-        if !wasVisible && visible {
+        lastScreens = frames; lastState = state; lastCanOpenKinwall = canOpenKinwall; lastBehindKinwall = behindKinwall; visible = !windows.isEmpty
+        if !behindKinwall && !wasVisible && visible {
             NSApp.activate(ignoringOtherApps: true)
             windows.first?.makeKeyAndOrderFront(nil)
         }

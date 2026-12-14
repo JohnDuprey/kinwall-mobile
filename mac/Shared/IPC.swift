@@ -38,6 +38,10 @@ enum Signing {
     /// Require the installed app and daemon to share the existing Developer ID team.
     /// XPC evaluates each message's identity, avoiding a PID lookup/reuse race.
     static func requirement(identifier: String) throws -> String {
+        let team = try ownTeam()
+        return "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
+    }
+    static func ownTeam() throws -> String {
         var code: SecCode?; var staticCode: SecStaticCode?; var info: CFDictionary?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
               SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
@@ -46,7 +50,7 @@ enum Signing {
               team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil else {
             throw HelperError.message("Install the Developer ID signed helper before connecting to the service.")
         }
-        return "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
+        return team
     }
 }
 final class ServiceClient {
