@@ -197,6 +197,37 @@ alone. The service's read-only `preview` request is refused for standard account
 [Waiting](Screenshots/preview/waiting.png) · [Free time ended](Screenshots/preview/ended.png) ·
 [Bedtime](Screenshots/preview/bedtime.png)
 
+### Quit or uninstall
+
+**Quit Kinwall Helper** (or **⌘Q**, or **⌘W** to close the window) closes this settings window
+only. The service keeps running and children's Free time stays on.
+
+**Uninstall Kinwall Helper…**, at the bottom of the window, removes everything after you
+confirm. The service accepts it only from a Mac administrator account, like every setup change.
+It unpairs every child and revokes their device keys in Kinwall; if Kinwall can't be reached it
+carries on and says so, and you remove those keys in **Settings → Family** later. Then the
+packaged `/Library/PrivilegedHelperTools/family.kinwall.mac.uninstall` script, started by the
+service in its own session, stops the menu bar app in every signed-in account and removes the
+app, the LaunchAgent, the LaunchDaemon and its executable, `/Library/Application Support/Kinwall`,
+the paired keys in the System keychain and the package receipt. It stops the service last.
+
+[Settings](Screenshots/uninstall/settings.png) · [Confirmation](Screenshots/uninstall/confirm.png)
+
+If the app or service is already damaged, remove it by hand in Terminal as an administrator.
+Unpair the child devices in Kinwall **Settings → Family** first, since this can't revoke keys:
+
+```sh
+for uid in $(dscl . -list /Users UniqueID | awk '$2 >= 501 && $2 < 65534 {print $2}'); do
+  sudo launchctl bootout "gui/$uid/family.kinwall.mac.agent" 2>/dev/null
+done
+sudo launchctl bootout system/family.kinwall.mac.daemon
+sudo rm -rf '/Applications/Kinwall Helper.app' '/Library/Application Support/Kinwall'
+sudo rm -f /Library/LaunchAgents/family.kinwall.mac.agent.plist /Library/LaunchDaemons/family.kinwall.mac.daemon.plist \
+  /Library/PrivilegedHelperTools/family.kinwall.mac.daemon /Library/PrivilegedHelperTools/family.kinwall.mac.uninstall
+while sudo security delete-generic-password -s family.kinwall.mac.daemon /Library/Keychains/System.keychain >/dev/null 2>&1; do :; done
+sudo pkgutil --forget family.kinwall.mac.pkg
+```
+
 ### Repair a Mac that installed the 1.5.0 package
 
 The 1.5.0 package recorded owner-only modes, so macOS reports Kinwall Helper as damaged and may
@@ -233,6 +264,7 @@ Decision reads and local enforcement continue if a report fails, but Settings th
 | --- | --- |
 | Root LaunchDaemon | `/Library/LaunchDaemons/family.kinwall.mac.daemon.plist` |
 | Root executable | `/Library/PrivilegedHelperTools/family.kinwall.mac.daemon` |
+| Uninstall script, started only by the daemon | `/Library/PrivilegedHelperTools/family.kinwall.mac.uninstall` |
 | Per-GUI-session LaunchAgent | `/Library/LaunchAgents/family.kinwall.mac.agent.plist` |
 | Menu bar / minimal admin UI | `/Applications/Kinwall Helper.app` (root-owned, not child-writable) |
 | Mapping and cached decisions | `/Library/Application Support/Kinwall` (root 0700, files 0600) |

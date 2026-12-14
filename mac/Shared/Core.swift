@@ -116,6 +116,10 @@ enum AppPermission {
         return always.contains(identifier) || local.contains(identifier)
     }
 }
+enum HelperOperation {
+    /// Any signed-in account may ask about itself; everything else, uninstall included, needs an administrator.
+    static func allowed(_ operation: String, admin: Bool) -> Bool { admin || operation == "state" || operation == "check" }
+}
 enum WarningThresholds {
     static func crossed(previous: Int, current: Int) -> [Int] {
         [600, 300, 60].filter { previous > $0 && current <= $0 && current > 0 }

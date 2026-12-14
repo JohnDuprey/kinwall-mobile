@@ -4,6 +4,7 @@ import Darwin
 
 let macService = "family.kinwall.mac.daemon"
 let macAgent = "family.kinwall.mac.agent"
+let macUninstaller = "/Library/PrivilegedHelperTools/family.kinwall.mac.uninstall"
 let helperPath = "/Applications/Kinwall Helper.app/Contents/MacOS/Kinwall Helper"
 
 @objc protocol HelperService {

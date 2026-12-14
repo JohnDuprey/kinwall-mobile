@@ -19,7 +19,7 @@ lsbom -p MUGf "$OUT/pkg/Bom" | awk -F '\t' '
     mode = $1; sub(/ +$/, "", mode); owner = $2 ":" $3; path = $4
     if (path == "./Library/PrivilegedHelperTools") want = "drwxr-xr-t"
     else if (mode ~ /^d/) want = "drwxr-xr-x"
-    else if (path ~ /\.app\/Contents\/MacOS\/[^\/]+$/ || path == "./Library/PrivilegedHelperTools/family.kinwall.mac.daemon") want = "-rwxr-xr-x"
+    else if (path ~ /\.app\/Contents\/MacOS\/[^\/]+$/ || path ~ /^\.\/Library\/PrivilegedHelperTools\/family\.kinwall\.mac\.(daemon|uninstall)$/) want = "-rwxr-xr-x"
     else want = "-rw-r--r--"
     # AppleDouble entries carry extended attributes such as com.apple.provenance, not files.
     if (path ~ /\/\._[^\/]+$/) next
@@ -28,5 +28,7 @@ lsbom -p MUGf "$OUT/pkg/Bom" | awk -F '\t' '
     }
     n++
   }
-  END { if (bad || n == 0) exit 1; printf "%d payload entries are root:wheel with expected modes.\n", n }' || status=1
+  /PrivilegedHelperTools\/family\.kinwall\.mac\.uninstall$/ { uninstaller = 1 }
+  END { if (!uninstaller) { print "Missing the uninstall script." > "/dev/stderr"; bad = 1 }
+        if (bad || n == 0) exit 1; printf "%d payload entries are root:wheel with expected modes.\n", n }' || status=1
 exit "$status"
