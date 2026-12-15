@@ -303,10 +303,21 @@ notification permission and the session's notification settings.
 The shared household calendar keeps mornings and daily schedules working offline. After an
 old grant expires, an allowed future window says “Free time is available” until a fresh server
 check supplies a new countdown. Old chore
-approvals never unlock another day. Cached policies survive a daemon restart, but an old earned
-or bonus grant is never recreated after the monotonic anchor is lost: reconnect to restore it.
-The restarted process uses the later of cached server time and the Mac clock for its calendar;
-an administrator who changes the clock is outside the standard-child threat model.
+approvals never unlock another day.
+
+Losing the internet changes nothing the child sees: the daemon keeps its last server decision
+(schedule, bedtime, chores, earned or bonus countdown) and the allowlist is local, so the
+countdown keeps running and locks at the cached expiry or bedtime. The daemon saves that decision
+with its continuous-clock reading and boot session to `/Library/Application Support/Kinwall`, so
+a daemon restart in the same boot, offline, keeps the countdown. After the Mac restarts the anchor
+is gone: the cached calendar still applies, but an old earned or bonus grant is never recreated;
+reconnect to restore it. The restored calendar uses the later of cached server time and the Mac
+clock; an administrator who changes the clock is outside the standard-child threat model. If
+this account has never had a successful check, it stays locked on “Checking Free time…”.
+
+If the agent can't reach the daemon, it keeps the last state it received: a lock stays as it
+was and a countdown keeps running to its known end, then locks. An unlock with no known end
+locks at once.
 
 The daemon checks every mapped UID, including switched-away logged-in sessions. Each session
 agent watches its own frontmost app, Spaces and displays. When locked it **hides only** a
@@ -335,7 +346,8 @@ Use demo children Maya and Leo and a test server. Test each row before distribut
   app hides, the others work, and documents remain open. Try a full-screen app, multiple Spaces,
   multiple displays, and plugging/unplugging a display while the shield is up.
 - Complete chores, watch the countdown, grant optional bonus time across the cutoff, revoke it,
-  and use Check now. Test notification thresholds and expired grants while offline/asleep.
+  and use Check now. Test notification thresholds and expired grants while offline/asleep, and
+  restart the daemon offline mid-countdown: the countdown must continue and lock on time.
 - Fast-switch between Maya, Leo and the administrator. Decisions remain independent; no agent
   runs in the administrator or an unmapped session. Promote a mapped account and confirm the
   shield disappears, Settings receives `authorized:false`, and local setup explains exclusion.

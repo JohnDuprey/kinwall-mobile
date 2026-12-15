@@ -12,15 +12,15 @@ final class RootStore {
         mappings = FileManager.default.fileExists(atPath: file.path)
             ? try JSONDecoder().decode([AccountMapping].self, from: Data(contentsOf: file)) : []
     }
-    func decision(_ uuid: String) -> MacDecision? {
+    func decision(_ uuid: String) -> CachedDecision? {
         guard let data = try? Data(contentsOf: Self.directory.appendingPathComponent("decision-\(uuid).json")) else { return nil }
-        return try? JSONDecoder().decode(MacDecision.self, from: data)
+        return CachedDecision.decode(data)
     }
     func removeDecision(_ uuid: String) throws {
         let url = Self.directory.appendingPathComponent("decision-\(uuid).json")
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
-    func saveDecision(_ decision: MacDecision, uuid: String) throws {
+    func saveDecision(_ decision: CachedDecision, uuid: String) throws {
         let url = Self.directory.appendingPathComponent("decision-\(uuid).json")
         try JSONEncoder().encode(decision).write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)

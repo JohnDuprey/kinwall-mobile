@@ -19,10 +19,7 @@ import SystemConfiguration
     init() throws {
         store = try RootStore()
         for mapping in store.mappings {
-            if var decision = store.decision(mapping.accountUUID), let checked = MacDecision.instant(decision.checkedAt) {
-                decision.checkedAt = ISO8601DateFormatter().string(from: max(checked, Date()))
-                samples[mapping.uid] = .init(decision: decision, receivedAt: Monotonic.now(), restored: true)
-            }
+            samples[mapping.uid] = store.decision(mapping.accountUUID)?.sample(boot: Monotonic.boot(), now: Date(), monotonic: Monotonic.now())
         }
     }
     func start() {
@@ -89,8 +86,9 @@ import SystemConfiguration
                 guard store.mappings.contains(mapping) else { return } // Ignore responses after unpair/config change.
                 guard MacDecision.instant(decision.checkedAt) != nil, MacDecision.instant(decision.validUntil) != nil,
                       decision.calendar.isValid else { throw HelperError.message("Invalid routine decision.") }
-                samples[mapping.uid] = .init(decision: decision, receivedAt: Monotonic.now(), roundTrip: Monotonic.now() - began)
-                try store.saveDecision(decision, uuid: mapping.accountUUID)
+                let received = Monotonic.now(), roundTrip = received - began
+                samples[mapping.uid] = .init(decision: decision, receivedAt: received, roundTrip: roundTrip)
+                try store.saveDecision(.init(decision: decision, boot: Monotonic.boot(), receivedAt: received, roundTrip: roundTrip), uuid: mapping.accountUUID)
                 let accounts = try directory.list(), current = state(mapping, accounts: accounts)
                 var body: [String: Any] = ["authorized": current.managed && decision.enrolled != false,
                     "locked": current.locked, "appliedRevision": 0, "platform": "macos"]

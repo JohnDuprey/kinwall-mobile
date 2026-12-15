@@ -54,6 +54,43 @@ struct SessionState: Codable, Equatable {
     var remaining: [MacDecision.Chore] = []
     var allowlist: [String] = []
     var server: String = ""
+    /// The agent can't reach the daemon. A countdown it already received keeps running to its
+    /// known end and a lock stays as it was; an unlock with no known end locks.
+    static func unreachable(last: SessionState, elapsed: TimeInterval) -> SessionState {
+        if last.locked { return last }
+        let left = Int(ceil(Double(last.seconds) - elapsed))
+        if elapsed >= 0 && last.seconds > 0 && left > 0 {
+            var state = last; state.seconds = left
+            for words in ["Routine starts in %@", "%@ left"] where last.title == String(format: words, DecisionSample.countdown(last.seconds)) {
+                state.title = String(format: words, DecisionSample.countdown(left))
+            }
+            return state
+        }
+        var state = SessionState(); state.allowlist = last.allowlist; state.server = last.server
+        return state
+    }
+}
+/// The daemon's root-only copy of the last server decision, so a restart offline keeps enforcing it.
+/// The continuous-clock anchor is valid only in the boot that recorded it.
+struct CachedDecision: Codable {
+    var decision: MacDecision
+    var boot: String?
+    var receivedAt: TimeInterval?
+    var roundTrip: TimeInterval?
+    /// Files written by older helpers hold only the decision.
+    static func decode(_ data: Data) -> CachedDecision? {
+        (try? JSONDecoder().decode(CachedDecision.self, from: data))
+            ?? (try? JSONDecoder().decode(MacDecision.self, from: data)).map { CachedDecision(decision: $0) }
+    }
+    func sample(boot current: String?, now: Date, monotonic: TimeInterval) -> DecisionSample? {
+        if let boot, boot == current, let receivedAt, receivedAt <= monotonic {
+            return .init(decision: decision, receivedAt: receivedAt, roundTrip: roundTrip ?? 0)
+        }
+        guard let checked = MacDecision.instant(decision.checkedAt) else { return nil }
+        var restored = decision
+        restored.checkedAt = ISO8601DateFormatter().string(from: max(checked, now))
+        return .init(decision: restored, receivedAt: monotonic, restored: true)
+    }
 }
 /// The production clock uses mach_continuous_time, which includes sleep. No Mac wall clock
 /// participates in a live grant. An expired response can never be replayed as a new grant.

@@ -59,6 +59,38 @@ check(DecisionSample(decision: shortBonus, receivedAt: 0).state(at: 1800).locked
 check(DecisionSample(decision: d, receivedAt: 100).state(at: 99).locked, "invalid clock anchor fails closed")
 check(sample.state(at: 100 + 12 * 3600).title == "Free time is available", "expired grant does not show a zero countdown during next morning")
 
+// Offline cache: the daemon keeps enforcing its last server decision without the network.
+let checkedAt = MacDecision.instant(d.checkedAt)!
+let cached = CachedDecision(decision: d, boot: "boot-1", receivedAt: 100, roundTrip: 0)
+let encoded = try JSONEncoder().encode(cached)
+let sameBoot = CachedDecision.decode(encoded)!.sample(boot: "boot-1", now: checkedAt, monotonic: 700)!
+check(!sameBoot.state(at: 700).locked && sameBoot.state(at: 700).seconds == 1200, "daemon restart in the same boot keeps counting down offline")
+check(sameBoot.state(at: 1900).locked, "daemon restart offline still locks at the cached expiry")
+check(sameBoot.state(at: 100 + 86400).locked, "cached chores never unlock tomorrow offline")
+let rebooted = CachedDecision.decode(encoded)!.sample(boot: "boot-2", now: checkedAt, monotonic: 5)!
+check(rebooted.state(at: 5).locked && rebooted.state(at: 5).title != SessionState().title, "reboot offline keeps the cached calendar but no grant")
+check(!rebooted.state(at: 5 + 12 * 3600).locked, "reboot offline still frees the morning before the routine")
+check(CachedDecision.decode(encoded)!.sample(boot: nil, now: checkedAt, monotonic: 5)!.state(at: 5).locked, "unknown boot cannot restore a grant")
+check(CachedDecision.decode(encoded)!.sample(boot: "boot-1", now: checkedAt, monotonic: 50)!.state(at: 50).locked, "an anchor from the future cannot restore a grant")
+check(CachedDecision.decode(Data(raw.utf8))!.sample(boot: "boot-1", now: checkedAt, monotonic: 5)!.state(at: 5).locked, "cache from an older helper is a calendar-only restore")
+check(CachedDecision.decode(Data("{}".utf8)) == nil, "unreadable cache is no cache")
+check(SessionState().locked && SessionState().title == "Checking Free time…", "never fetched keeps the checking lock")
+var fresh = d; fresh.checkedAt = "2026-12-13T19:10:00Z"
+check(!DecisionSample(decision: fresh, receivedAt: 0).state(at: 0).locked, "reconnecting replaces a calendar-only restore with the fresh grant")
+
+// The agent can't reach the daemon: keep a known countdown, lock anything else.
+let counting = SessionState(locked: false, seconds: 600, title: "0:10 left", detail: "Free time ends at 19:30.")
+let away = SessionState.unreachable(last: counting, elapsed: 120)
+check(!away.locked && away.seconds == 480 && away.title == "0:08 left", "service outage keeps counting a known countdown")
+check(SessionState.unreachable(last: counting, elapsed: 600).locked, "service outage locks at the known expiry")
+check(SessionState.unreachable(last: counting, elapsed: -1).locked, "invalid elapsed time locks")
+check(SessionState.unreachable(last: SessionState(locked: false, title: "Free time is available"), elapsed: 1).locked, "unknown expiry cannot extend an unlock")
+let starting = SessionState(locked: false, seconds: 600, title: "Routine starts in 0:10")
+check(SessionState.unreachable(last: starting, elapsed: 300).title == "Routine starts in 0:05", "routine start countdown keeps its words")
+let choresLeft = SessionState(title: "2 chores left", detail: "Free time isn't earned yet", allowlist: ["org.example.school"])
+check(SessionState.unreachable(last: choresLeft, elapsed: 30) == choresLeft, "a lock stays as it was instead of changing to checking")
+check(SessionState.unreachable(last: counting, elapsed: 600).allowlist == counting.allowlist, "outage lock keeps allowed apps")
+
 var simulation = SimulationScript()
 check(simulation.state.locked && simulation.state.remaining.count == 2, "simulation begins with chores")
 simulation.select(.waiting)
