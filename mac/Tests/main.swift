@@ -165,6 +165,44 @@ check(enforcement.evaluate(unlockedState, foreground: .own).isEmpty, "repeated u
 check(enforcement.requestShield(lockedState) == [.show], "manual Show shield works")
 enforcement.dismiss()
 check(enforcement.requestShield(lockedState) == [.show], "explicit allowed-app dismissal permits the next shield presentation")
+// A lock edge must announce itself even while the child stays in an allowed app.
+let foregrounds: [ShieldEnforcement.Foreground] = [.own, .kinwall, .finder(456), .allowed, .blocked(123), .none]
+for scenario in [SimulationScript.Scenario.chores, .ended, .bedtime] {
+    var script = SimulationScript(); script.select(scenario)
+    let locked = script.state
+    for foreground in foregrounds {
+        for startsUnlocked in [false, true] {
+            var machine = ShieldEnforcement()
+            if startsUnlocked { check(machine.evaluate(unlockedState, foreground: foreground).isEmpty, "initial unlock stays clear") }
+            let first = machine.evaluate(locked, foreground: foreground)
+            let expected: [ShieldEnforcement.Action] = foreground == .blocked(123) ? [.hideApp(123), .show] : [.show]
+            check(first == expected, "first lock shows for every foreground and lock reason")
+            for _ in 0..<100 { check(machine.evaluate(locked, foreground: foreground).isEmpty, "locked polls do not re-show") }
+            machine.dismiss() // Open Finder or an allowed-app button.
+            for allowed in [ShieldEnforcement.Foreground.own, .kinwall, .finder(456), .allowed, .none] {
+                check(machine.evaluate(locked, foreground: allowed).isEmpty, "dismissal lasts throughout the same lock")
+            }
+            var bedtime = locked; bedtime.title = "Bedtime"
+            check(machine.evaluate(bedtime, foreground: .allowed).isEmpty, "a new locked title does not undo dismissal")
+            check(machine.evaluate(locked, foreground: .blocked(123)) == [.hideApp(123), .show], "blocked app restores a dismissed shield")
+            check(machine.evaluate(unlockedState, foreground: .allowed) == [.hide], "bonus time removes the shield")
+            check(machine.evaluate(bedtime, foreground: foreground) == expected, "bonus expiry or bedtime announces a new lock")
+            machine.dismiss()
+            check(machine.evaluate(unlockedState, foreground: .allowed).isEmpty, "unlock after dismissal needs no hide")
+            check(machine.evaluate(locked, foreground: foreground) == expected, "a dismissed lock rearms after unlock")
+        }
+    }
+}
+var bedtimeSimulation = SimulationScript()
+var bedtimeEnforcement = ShieldEnforcement()
+bedtimeSimulation.select(.earned)
+_ = bedtimeEnforcement.evaluate(bedtimeSimulation.state, foreground: .own)
+bedtimeSimulation.select(.ended)
+check(bedtimeEnforcement.evaluate(bedtimeSimulation.state, foreground: .own) == [.show], "simulator expiry shows without a blocked app")
+bedtimeSimulation.select(.bedtime)
+check(bedtimeEnforcement.evaluate(bedtimeSimulation.state, foreground: .own) == [.update], "visible Free time over changes to Bedtime in place")
+check(bedtimeEnforcement.evaluate(bedtimeSimulation.state, foreground: .own).isEmpty, "repeated bedtime does not redraw")
+
 check(lockedState == SimulationScript().state, "shield equality is structural, not encoded JSON key order")
 check(ShieldPreview.scenario(nil) == nil && ShieldPreview.scenario(SessionState()) == nil, "no live decision uses sample data")
 check(ShieldPreview.scenario(SessionState(locked: false, title: "0:30 left")) == nil, "unlocked child shows no shield")

@@ -105,6 +105,11 @@ grant plus the bonus. At **60×**, the 11-minute earned countdown finishes in 11
 **10×** are also available. A warning scenario starts one simulated second above its threshold.
 Warnings use real macOS notifications when permitted, and also appear in the Simulator window.
 
+To check automatic presentation without opening a blocked app, choose **Free time earned**,
+then **Bedtime** or **Free time ended** while the Simulator stays in front. The shield appears
+on every display. Choose **Free time ended**, then **Bedtime** while it is visible to check
+that the title updates in place.
+
 While locked, opening a blocked app in your own session hides it and shows the real shield.
 **Show shield** lets you inspect it directly. Apps are never quit or killed. Finder, System
 Settings, Kinwall and the helper always remain available; Terminal and Xcode are selected by
@@ -124,8 +129,12 @@ so an unsigned app cannot claim a built-in Kinwall or Apple exception.
 
 The shield keeps one native panel per display and updates its content in place. Repeated timer,
 activation and Spaces events leave unchanged panels alone; display resizing updates their frames.
-Activation bursts are coalesced for 150 ms. Incidental activations of Finder or the helper after a
-blocked app hides cannot dismiss the shield. Use the shield's **Open Finder** or allowed-app
+Activation bursts are coalesced for 150 ms. Each new lock (including the first known locked
+state, routine start with chores left, Free time ending, and bedtime) shows the full shield once
+on every display, whatever app is in front. After an intentional dismissal, polling and changes
+to the lock reason leave allowed apps usable; an unlock followed by another lock shows it again.
+A changed lock reason updates a visible shield in place. Incidental activations of Finder or
+the helper after a blocked app hides cannot dismiss the shield. Use the shield's **Open Finder** or allowed-app
 buttons (or **Simulator…** in the menu) to dismiss it intentionally. **Open Kinwall** opens the
 installed app above a backdrop while locked. The backdrop sits above the desktop and below app
 windows; clicking it returns to Kinwall, so a stray desktop click doesn't take the child away.
@@ -320,10 +329,11 @@ was and a countdown keeps running to its known end, then locks. An unlock with n
 locks at once.
 
 The daemon checks every mapped UID, including switched-away logged-in sessions. Each session
-agent watches its own frontmost app, Spaces and displays. When locked it **hides only** a
+agent watches its own frontmost app, Spaces and displays. A new lock presents the shield once,
+including when Finder, Kinwall, or an allowed app is in front. When locked it **hides only** a
 non-allowed frontmost app using `NSRunningApplication.hide()` and shows a full-display Kinwall
-panel on each display with `canJoinAllSpaces` and `fullScreenAuxiliary`. Allowed apps dismiss the
-shield; its buttons return to Kinwall or Finder. Applications are never quit, killed or closed.
+panel on each display with `canJoinAllSpaces` and `fullScreenAuxiliary`. The shield buttons
+return to Kinwall, Finder or an allowed app; incidental activations do not dismiss it. Applications are never quit, killed or closed.
 Allow checks use a validated signing identifier, with Apple anchors for system exceptions and
 the helper's team for Kinwall; unsigned/ad-hoc impersonations cannot claim a built-in exception.
 Kinwall's iPhone/iPad app (`family.kinwall.app`) must have an Apple-anchored signature and a
