@@ -25,8 +25,8 @@ struct KinwallLiveActivity: Widget {
     static func configuration(_ lockScreen: @escaping (ActivityViewContext<KinwallActivityAttributes>) -> some View) -> some WidgetConfiguration {
         ActivityConfiguration(for: KinwallActivityAttributes.self) { context in
             lockScreen(context)
-                // The system's own background (light or dark with the phone) and text: the accent only
-                // marks the countdown and the main button, as in the Dynamic Island.
+                // Small (Watch/CarPlay) cards keep the system background. LockScreenActivity
+                // supplies its own dark card so the white Kinwall mark stays visible.
                 .activityBackgroundTint(nil)
                 .widgetURL(context.s.event?.link ?? context.attributes.link)
         } dynamicIsland: { context in
@@ -299,16 +299,31 @@ struct LockScreenActivity: View {
         // action buttons on the right. The state is the countdown when time is the point, and words
         // when it isn't ("Due now", the item to get).
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Text(context.attributes.icon).font(.title2)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(context.kindLine).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
-                    Text(context.subject).font(.headline).lineLimit(1)
+            HStack(alignment: .top, spacing: 8) {
+                HStack(spacing: 10) {
+                    Text(context.attributes.icon).font(.title2)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(context.kindLine).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(context.subject).font(.headline).lineLimit(1)
+                    }
                 }
-                Spacer(minLength: 8)
-                if context.attributes.kind == "shopping", context.s.count > 0 {
-                    Text("\(context.s.count) left").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Reserve the mark and shopping count before truncating a long subject.
+                // This header never changes the countdown or action row below it.
+                HStack(spacing: 8) {
+                    if context.attributes.kind == "shopping", context.s.count > 0 {
+                        Text("\(context.s.count) left").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    Image("KinwallMark")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 22, height: 13)
+                        .foregroundStyle(.white.opacity(0.95))
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
                 }
+                .fixedSize()
             }
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -321,6 +336,8 @@ struct LockScreenActivity: View {
             }
         }
         .padding(16)
+        .background(.black)
+        .environment(\.colorScheme, .dark)
     }
 }
 

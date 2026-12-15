@@ -7,6 +7,7 @@
 # are never changed. Not covered: the Dynamic Island and Watch corner complications.
 #
 #   scripts/widget-shots/run.sh [output dir]     # needs an iPhone and an Apple Watch simulator
+# Set SHOTS_IPHONE and SHOTS_WATCH to dedicated simulator UUIDs to avoid shared devices.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
 out="${1:-${TMPDIR:-/tmp}/kinwall-widget-shots}"; rm -rf "$out"; mkdir -p "$out"
@@ -44,11 +45,14 @@ prepare Shots Shots.swift targets/widgets/{KinwallWidgets,InteractiveWidgets,Hea
 python3 "$here/la.py" "$repo/targets/widgets/LiveActivities.swift" "$out/Shots-src/W_LiveActivities.swift"
 sed -e 's/^import KinwallKit$//' -e '/^internal import KinwallNative/d' "$repo/native/ios/LiveActivityIntents.swift" > "$out/Shots-src/LiveActivityIntents.swift"
 compile Shots iphonesimulator arm64-apple-ios18.0-simulator
+if [ -d "$repo/targets/widgets/Assets.xcassets" ]; then
+  xcrun actool "$repo/targets/widgets/Assets.xcassets" --compile "$out/Shots.app" --platform iphonesimulator --minimum-deployment-target 18.0 --target-device iphone --target-device ipad >/dev/null
+fi
 plist Shots '<key>UILaunchScreen</key><dict/><key>MinimumOSVersion</key><string>18.0</string><key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>'
 prepare WatchShots WatchShots.swift targets/watch-widgets/WatchComplications.swift targets/watch/TimerRow.swift
 compile WatchShots watchsimulator arm64-apple-watchos10.0-simulator
 plist WatchShots '<key>WKApplication</key><true/><key>WKWatchOnly</key><true/><key>MinimumOSVersion</key><string>10.0</string>'
-shoot "$(device 'iPhone 1[6-9] Pro \(')" Shots
-shoot "$(device 'Apple Watch')" WatchShots
+shoot "${SHOTS_IPHONE:-$(device 'iPhone 1[6-9] Pro \(')}" Shots
+shoot "${SHOTS_WATCH:-$(device 'Apple Watch')}" WatchShots
 python3 -I "$here/sheet.py" "$out/png" "$out/sheets" >/dev/null
 echo "$(ls "$out/png" | wc -l | tr -d ' ') images; contact sheets in $out/sheets"
