@@ -400,5 +400,6 @@ KINWALL_PREVIEW_OUT=/tmp/kinwall-mac-simulation \
 
 The helper uses the unmodified Kinwall logo kit vectors in its asset catalog: appearance-aware
 marks on the shield and a monochrome template in the menu bar. Locked menu text explicitly says
-**Locked**. The macOS app icon renders the kit's rounded tile into an 824/1024 inset body without
-an embedded shadow. See [Brand assets](Brand/README.md) for provenance and regeneration.
+**Locked**. The macOS app icon scales the iOS artwork into the kit's rounded 824/1024 inset body
+without an embedded shadow, matching the iOS logo's proportion within the tile.
+See [Brand assets](Brand/README.md) for provenance and regeneration.
