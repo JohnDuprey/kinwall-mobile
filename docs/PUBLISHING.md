@@ -198,8 +198,11 @@ approves a pairing; parent authentication and confirmation remain required.
 Routine Mode also requires the App Group `group.family.kinwall.routine`, assigned to
 `family.kinwall.app` and `family.kinwall.app.routine-monitor` on team `PPVX64R65G`. Both
 identifiers need Family Controls distribution approval. Regenerate provisioning profiles after
-assigning the group. Widgets, share and Watch widget target configs explicitly disable inherited
-App Groups; these extensions keep using the shared Keychain and do not use the routine container.
+assigning the group. The widgets, share and Watch widget targets keep their entitlements in a
+`.entitlements` file beside `expo-target.config.js` (only the shared Keychain), so they don't inherit
+the App Group. Don't give them an `entitlements` object in the config instead: that copies the App
+Group in, and an empty `com.apple.security.application-groups` list stops the extension from
+launching on a Mac (the provisioning profile doesn't provision the key, so it never runs).
 
 ### Build dependency isolation
 

@@ -6,6 +6,7 @@ module.exports = {
   bundleIdentifier: '.watchkitapp.complications',
   deploymentTarget: '10.0',
   frameworks: ['SwiftUI', 'WidgetKit', 'AppIntents', 'MapKit', 'RelevanceKit'],
-  // These extensions use the shared Keychain, not Routine Mode's App Group.
-  entitlements: { 'com.apple.security.application-groups': [], 'keychain-access-groups': ['$(AppIdentifierPrefix)family.kinwall.shared'] },
+  // Entitlements live in the .entitlements file beside this one: only the shared Keychain. An
+  // `entitlements` object here would copy in Routine Mode's App Group, and an empty App Groups list
+  // keeps the extension from launching on a Mac (the profile doesn't provision the key).
 }
