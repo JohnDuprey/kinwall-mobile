@@ -25,8 +25,8 @@ struct KinwallLiveActivity: Widget {
     static func configuration(_ lockScreen: @escaping (ActivityViewContext<KinwallActivityAttributes>) -> some View) -> some WidgetConfiguration {
         ActivityConfiguration(for: KinwallActivityAttributes.self) { context in
             lockScreen(context)
-                // Small (Watch/CarPlay) cards keep the system background. LockScreenActivity
-                // supplies its own dark card so the white Kinwall mark stays visible.
+                // The system's own background (light or dark with the phone) and text: the accent only
+                // marks the countdown and the main button, as in the Dynamic Island.
                 .activityBackgroundTint(nil)
                 .widgetURL(context.s.event?.link ?? context.attributes.link)
         } dynamicIsland: { context in
@@ -315,11 +315,10 @@ struct LockScreenActivity: View {
                         Text("\(context.s.count) left").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
                     }
                     Image("KinwallMark")
-                        .renderingMode(.template)
+                        .renderingMode(.original)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 22, height: 13)
-                        .foregroundStyle(.white.opacity(0.95))
                         .accessibilityHidden(true)
                         .allowsHitTesting(false)
                 }
@@ -336,8 +335,6 @@ struct LockScreenActivity: View {
             }
         }
         .padding(16)
-        .background(.black)
-        .environment(\.colorScheme, .dark)
     }
 }
 
