@@ -33,6 +33,14 @@ enum Monotonic {
         var info = mach_timebase_info_data_t(); mach_timebase_info(&info)
         return Double(mach_continuous_time()) * Double(info.numer) / Double(info.denom) / 1_000_000_000
     }
+    /// Identifies this boot, so a saved continuous-clock reading is never reused after a restart of the Mac.
+    static func boot() -> String? {
+        var size = 0
+        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 1 else { return nil }
+        var value = [CChar](repeating: 0, count: size)
+        guard sysctlbyname("kern.bootsessionuuid", &value, &size, nil, 0) == 0 else { return nil }
+        return String(cString: value)
+    }
 }
 enum Signing {
     /// Require the installed app and daemon to share the existing Developer ID team.

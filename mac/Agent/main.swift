@@ -15,6 +15,7 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
     var refreshDisplays = false
     var pending = false
     var previousSeconds: Int?
+    var answered = (state: SessionState(), at: Monotonic.now())
     var notificationPermissionRequested = false
     let preview = CommandLine.arguments.contains("--preview") || CommandLine.arguments.contains("--render-preview")
     let simulate = CommandLine.arguments.contains("--simulate")
@@ -183,24 +184,25 @@ final class HelperApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindow
         guard !pending else { return }; pending = true
         client.call(.init(operation: check ? "check" : "state")) { [weak self] response in
             guard let self else { return }; self.pending = false
-            if let next = response.state {
-                if !next.managed { self.state = next; NSApp.terminate(nil); return }
-                if let previous = self.previousSeconds, !next.locked {
-                    for threshold in WarningThresholds.crossed(previous: previous, current: next.seconds) {
-                        self.warn(minutes: threshold / 60)
-                    }
-                }
-                self.previousSeconds = next.locked ? nil : next.seconds
-                self.state = next
+            let next: SessionState
+            if let answer = response.state {
+                if !answer.managed { self.state = answer; NSApp.terminate(nil); return }
+                next = answer; self.answered = (answer, Monotonic.now())
                 if !self.notificationPermissionRequested {
                     self.notificationPermissionRequested = true
                     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
                 }
-            } else if self.state.managed {
-                // A service outage cannot preserve an unlock with an unknown expiry.
-                self.state.locked = true; self.state.title = "Checking Free time…"
-                self.state.detail = "Connect to Kinwall to check your routine."
+            } else {
+                // A service outage keeps a known countdown but cannot preserve an unlock with an unknown expiry.
+                next = .unreachable(last: self.answered.state, elapsed: Monotonic.now() - self.answered.at)
             }
+            if let previous = self.previousSeconds, !next.locked {
+                for threshold in WarningThresholds.crossed(previous: previous, current: next.seconds) {
+                    self.warn(minutes: threshold / 60)
+                }
+            }
+            self.previousSeconds = next.locked ? nil : next.seconds
+            self.state = next
             self.updateMenu(); self.requestEnforcement()
         }
     }
