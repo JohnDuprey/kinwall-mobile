@@ -11,7 +11,7 @@ enum RoutineDemo {
     static let store = ManagedSettingsStore(named: .init("kinwall.demo"))
     static let monitor = DeviceActivityName("kinwall.demo.expiry")
     private static var defaults: UserDefaults { RoutineEnforcement.defaults }
-    private static let keys = ["demo.active", "demo.granted", "demo.locked", "demo.appMode", "demo.until", "demo.scheduled", "demo.selection", "demo.allowedSelection"]
+    private static let keys = ["demo.active", "demo.enabled", "demo.granted", "demo.locked", "demo.appMode", "demo.until", "demo.scheduled", "demo.selection", "demo.allowedSelection"]
     static var active: Bool { defaults.bool(forKey: "demo.active") }
     static var locked: Bool { defaults.bool(forKey: "demo.locked") }
     static var selection: FamilyActivitySelection {
@@ -41,9 +41,9 @@ enum RoutineDemo {
         defaults.set(true, forKey: "demo.locked")
     }
     static func clear() { store.clearAllSettings(); defaults.set(false, forKey: "demo.locked") }
-    /** The monitor's callback at the end of Free time (bonus included) or bedtime. */
+    /** The monitor's callback at the end of Free time (bonus included) or bedtime. Routine mode off never pauses. */
     static func expire() {
-        guard active else { return }
+        guard active, defaults.bool(forKey: "demo.enabled") else { return }
         if let until = defaults.object(forKey: "demo.until") as? Date, until > Date() { return }
         shield()
     }
@@ -51,6 +51,7 @@ enum RoutineDemo {
         defaults.set(true, forKey: "demo.active")
         defaults.set(appMode, forKey: "demo.appMode")
         defaults.set(until, forKey: "demo.until")
+        defaults.set(enabled, forKey: "demo.enabled")
         let center = DeviceActivityCenter()
         if !enabled { center.stopMonitoring([monitor]); defaults.removeObject(forKey: "demo.scheduled"); clear(); return }
         if locked || until <= Date() { shield(); return }

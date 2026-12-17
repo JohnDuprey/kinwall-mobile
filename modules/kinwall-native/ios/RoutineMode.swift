@@ -197,6 +197,11 @@ import UIKit
 }
 // Try the demo on a physical device (RoutineDemo.swift). Never called for a paired family.
 extension RoutineMode {
+    // Leaving the demo ends its session: a prompt or picker still open from it changes nothing
+    // afterwards, and the demo enforces again only after a new approval or choice.
+    private static var demoSession = 0
+    private static var demoOpen = false
+    private static var demoPickerCancel: (() -> Void)?
     static func demoStatus() -> [String: Any] {
         if !simulator { RoutineDemo.expire() }
         let selection = RoutineDemo.selection
@@ -208,9 +213,17 @@ extension RoutineMode {
     // the .child approval it already has; only an approval the demo asked for is undone on leaving.
     static func demoAuthorize() async throws -> [String: Any] {
         try requireSupportedHost()
+        let session = demoSession
+        demoOpen = true
         if !simulator && AuthorizationCenter.shared.authorizationStatus != .approved {
             try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
-            RoutineDemo.start(granted: AuthorizationCenter.shared.authorizationStatus == .approved)
+            let granted = AuthorizationCenter.shared.authorizationStatus == .approved
+            guard session == demoSession else {
+                // Approved after the demo was left: undo it, as leaving would have.
+                if granted && (RoutineEnforcement.defaults.string(forKey: "memberId") ?? "").isEmpty { await revokeDemoApproval() }
+                throw Exception(name: "RoutineMode", description: "The demo ended. Try again.")
+            }
+            RoutineDemo.start(granted: granted)
         } else { RoutineDemo.start(granted: false) }
         return demoStatus()
     }
@@ -221,12 +234,15 @@ extension RoutineMode {
             throw Exception(name: "RoutineMode", description: "Choose a valid app mode.")
         }
         let real = !preview && !simulator && AuthorizationCenter.shared.authorizationStatus == .approved
-        let presenter = try topPresenter()
+        let presenter = try topPresenter(), session = demoSession
+        demoOpen = true
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[String: Any], Error>) in
             let picker = RoutinePicker(simulator: !real, appMode: appMode, websiteList: websiteList,
                 initialSelected: real ? RoutineDemo.selection : FamilyActivitySelection(includeEntireCategory: true),
                 initialAllowed: real ? RoutineDemo.allowedSelection : FamilyActivitySelection(),
                 save: { selected, allowed, sample in
+                    demoPickerCancel = nil
+                    guard session == demoSession else { presenter.dismiss(animated: true) { continuation.resume(returning: ["cancelled": true]) }; return }
                     if real {
                         RoutineDemo.start(granted: false)
                         RoutineDemo.selection = selected
@@ -239,9 +255,10 @@ extension RoutineMode {
                         "selectedCategories": real ? selected.categoryTokens.count : sample.selectedCategories,
                         "allowedApps": real ? allowed.applicationTokens.count : sample.allowedApps]
                     presenter.dismiss(animated: true) { continuation.resume(returning: result) }
-                }, cancel: { presenter.dismiss(animated: true) { continuation.resume(returning: ["cancelled": true]) } })
+                }, cancel: { demoPickerCancel = nil; presenter.dismiss(animated: true) { continuation.resume(returning: ["cancelled": true]) } })
             let controller = UIHostingController(rootView: picker)
             controller.isModalInPresentation = true
+            demoPickerCancel = { presenter.dismiss(animated: true) { continuation.resume(returning: ["cancelled": true]) } }
             presenter.present(controller, animated: true)
         }
     }
@@ -252,16 +269,21 @@ extension RoutineMode {
               let until = ISO8601DateFormatter.fractional.date(from: cutoff) ?? ISO8601DateFormatter().date(from: cutoff) else {
             throw Exception(name: "RoutineMode", description: "The routine decision could not be read.")
         }
-        guard !simulator, AuthorizationCenter.shared.authorizationStatus == .approved else { return demoStatus() }
+        guard demoOpen, !simulator, AuthorizationCenter.shared.authorizationStatus == .approved else { return demoStatus() }
         let bonusUntil = (raw["bonusUntil"] as? String).flatMap { ISO8601DateFormatter.fractional.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
         try RoutineDemo.apply(enabled: enabled, locked: locked, until: max(until, bonusUntil ?? until), appMode: raw["appMode"] as? String == "all" ? "all" : "selected")
         return demoStatus()
     }
     /** Leaving the demo. A paired family's store, keys, monitors and approval are never touched. */
     static func demoClear() async {
+        demoSession += 1; demoOpen = false
+        let cancel = demoPickerCancel; demoPickerCancel = nil; cancel?()
         guard !ProcessInfo.processInfo.isiOSAppOnMac, RoutineDemo.reset(), !simulator,
-              (RoutineEnforcement.defaults.string(forKey: "memberId") ?? "").isEmpty,
-              AuthorizationCenter.shared.authorizationStatus == .approved else { return }
+              (RoutineEnforcement.defaults.string(forKey: "memberId") ?? "").isEmpty else { return }
+        await revokeDemoApproval()
+    }
+    private static func revokeDemoApproval() async {
+        guard AuthorizationCenter.shared.authorizationStatus == .approved else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             AuthorizationCenter.shared.revokeAuthorization { _ in continuation.resume() }
         }

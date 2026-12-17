@@ -62,6 +62,13 @@ to Maya's Free time to see the apps paused and unlocked.
 - Demo state uses `demo.` keys in the routine App Group (`RoutineDemo.swift`); nothing reads or
   writes a paired family's keys, store or monitors. `RoutineFlow` keeps the demo branches apart from
   the authenticated flow, which is unchanged.
+- The sample decision is read as the server sends it: a demo without `start` (older demo builds)
+  counts from midnight, as the server does, instead of being dropped as unreadable.
+- Turning the demo's routine mode off clears its shields and stops its expiry callback
+  (`demo.enabled`), so a past bedtime doesn't pause apps again.
+- Leaving the demo ends its session first: an approval, sync or picker still in flight stops
+  without presenting or applying anything, an open picker closes, and an approval Apple grants
+  after leaving is revoked.
 - Leaving the demo, connecting a family, or a fresh launch clears the demo store, monitor and keys.
   If the demo itself granted the approval and the device isn't paired as a child, it also revokes
   it; a family's existing `.child` approval is never revoked.

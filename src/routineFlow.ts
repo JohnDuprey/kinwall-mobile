@@ -21,6 +21,12 @@ export type RoutineNative = {
 type Dependencies = { native: RoutineNative; identity(c: Connection): Promise<Identity>; request(c: Connection, method: string, path: string, body?: unknown): Promise<unknown>; now?: () => number }
 const pathFor = (id: string) => `api/routine-mode/${encodeURIComponent(id)}`
 const validMember = (id: string) => /^[a-zA-Z0-9_-]{1,100}$/.test(id)
+/** The demo's sample decision (the kinwall repo's web/src/mock-routine.ts). Older demo builds left out
+ * the server's default `start`, which made every decision unreadable; read it as the server does. */
+function demoDecision(sample: unknown) {
+  const s = sample as { start?: unknown; cutoff?: unknown } | null
+  return routineDecision(s && typeof s === 'object' && 'cutoff' in s ? { ...s, start: s.start ?? '00:00' } : sample)
+}
 function savedChoices(value: unknown): SavedChoices {
   const v = value as Partial<SavedChoices> | null
   if (!v || !Number.isSafeInteger(v.revision) || v.revision! < 0 || (v.data !== null && (typeof v.data !== 'string' || v.data.length > 174764))) throw new Error('The saved app choices could not be read. Choose apps again.')
@@ -49,20 +55,27 @@ export class RoutineFlow {
     this.connection = c; this.preview = preview; this.generation++; this.pending = null
   }
   private demoDevice(status: RoutineStatus) { return this.preview && !status.simulator && !!this.deps.native.demoStatus }
+  /** Demo work that outlives the demo (left, or switched to a family) must not present or change anything. */
+  private demoCurrent(generation: number) { if (this.generation !== generation || !this.preview) throw new Error('The demo ended. Try again.') }
   /** Apple's own prompt. Declining, or any failure, keeps the demo going with the sample sheet. */
-  private async demoAuthorize(memberId: string) {
-    try { this.demoDeclined = !(await this.deps.native.demoAuthorize!()).authorized } catch { this.demoDeclined = true }
-    if (!this.demoDeclined) this.demoMember ??= memberId
+  private async demoAuthorize(memberId: string, generation: number) {
+    let declined: boolean
+    try { declined = !(await this.deps.native.demoAuthorize!()).authorized } catch { declined = true }
+    this.demoCurrent(generation)
+    this.demoDeclined = declined
+    if (!declined) this.demoMember ??= memberId
   }
-  private async demoApply(memberId: string | undefined, sample: unknown): Promise<RoutineStatus> {
-    const native = this.deps.native, decision = routineDecision(sample)
+  private async demoApply(memberId: string | undefined, sample: unknown, generation: number): Promise<RoutineStatus> {
+    const native = this.deps.native, decision = demoDecision(sample)
     let status = await native.demoStatus!()
-    if (memberId && memberId === this.demoMember && !this.demoDeclined && status.authorized && decision && native.demoApply) status = await native.demoApply(JSON.stringify(decision))
+    this.demoCurrent(generation)
+    if (memberId && memberId === this.demoMember && !this.demoDeclined && status.authorized && decision && native.demoApply) { status = await native.demoApply(JSON.stringify(decision)); this.demoCurrent(generation) }
     const preview = this.demoDeclined || (this.demoMember !== null && memberId !== this.demoMember)
     return { ...status, demo: true, preview, hasAppChoices: preview ? !!memberId && this.samples.has(memberId) : status.hasAppChoices, role: 'parent', remoteSelection: true }
   }
   /** Leaving the demo (or a fresh launch): nothing of it stays on the device. */
   async leaveDemo() {
+    this.generation++; this.pending = null
     this.samples.clear(); this.demoMember = null; this.demoDeclined = false
     await this.deps.native.demoClear?.()
   }
@@ -96,15 +109,16 @@ export class RoutineFlow {
     return pending
   }
   private async synchronize(memberId?: string, sample?: unknown): Promise<RoutineStatus> {
-    const native = this.deps.native
+    const native = this.deps.native, started = this.generation, demo = this.preview
     let status = await native.status()
+    if (demo) this.demoCurrent(started)
     const c = this.connection, generation = this.generation
     if (status.simulator && this.preview) {
-      const decision = routineDecision(sample)
+      const decision = demoDecision(sample)
       if (decision && native.apply) status = await native.apply(JSON.stringify(decision))
       return { ...status, remoteSelection: !!native.choose, role: 'parent' }
     }
-    if (this.demoDevice(status)) return this.demoApply(memberId, sample)
+    if (this.demoDevice(status)) return this.demoApply(memberId, sample, started)
     if (!c) return status
     const identity = await this.deps.identity(c); this.current(c, generation)
     if (identity.scope !== 'display' || !identity.owner || identity.owner === 'shared') return { ...status, role: 'parent', remoteSelection: !!native.choose }
@@ -154,7 +168,9 @@ export class RoutineFlow {
   async authorize(memberId: string, sample?: unknown): Promise<RoutineStatus> {
     const c = this.connection, generation = this.generation, native = this.deps.native
     if (this.preview) {
-      if (this.demoDevice(await native.status())) { await this.demoAuthorize(memberId); this.current(c, generation); this.pending = null }
+      const status = await native.status()
+      this.demoCurrent(generation)
+      if (this.demoDevice(status)) { await this.demoAuthorize(memberId, generation); this.pending = null }
       return this.sync(memberId, sample)
     }
     if (!c || !native.authorize) throw new Error('Update Kinwall and pair this device to the child before approving Screen Time.')
@@ -170,23 +186,29 @@ export class RoutineFlow {
   }
   async choose(memberId: string, sample?: unknown): Promise<Record<string, unknown>> {
     if (!validMember(memberId)) throw new Error('Choose a child in your family.')
-    const native = this.deps.native, c = this.connection, generation = this.generation
+    const native = this.deps.native, c = this.connection, generation = this.generation, demo = this.preview
     if (!native.choose) throw new Error('Update Kinwall to choose apps from your phone.')
     const status = await native.status()
+    if (demo) this.demoCurrent(generation)
     if (status.simulator && this.preview) {
-      const decision = routineDecision(sample), previous = this.samples.get(memberId)
+      const decision = demoDecision(sample), previous = this.samples.get(memberId)
       const choice = await native.choose(memberId, decision?.appMode ?? 'selected', decision?.allowedWebsitesOnly ?? false, previous?.data ?? null)
       if ('cancelled' in choice) return { cancelled: true, memberId, role: 'parent' }
       const saved = { ...choice, revision: (previous?.revision ?? 0) + 1 }; this.samples.set(memberId, saved)
       return { memberId, role: 'parent', selectionSaved: true, revision: saved.revision, selectedApps: choice.selectedApps, selectedCategories: choice.selectedCategories, allowedApps: choice.allowedApps, simulator: true }
     }
     if (this.demoDevice(status)) {
-      if (!this.demoDeclined && !(await native.demoStatus!()).authorized) await this.demoAuthorize(memberId)
-      const decision = routineDecision(sample), own = !this.demoDeclined && (this.demoMember ??= memberId) === memberId
+      if (!this.demoDeclined) {
+        const approved = (await native.demoStatus!()).authorized
+        this.demoCurrent(generation)
+        if (!approved) await this.demoAuthorize(memberId, generation)
+      }
+      const decision = demoDecision(sample), own = !this.demoDeclined && (this.demoMember ??= memberId) === memberId
       const choice = await native.demoChoose!(decision?.appMode ?? 'selected', decision?.allowedWebsitesOnly ?? false, !own)
+      this.demoCurrent(generation)
       if ('cancelled' in choice) return { cancelled: true, memberId, role: 'parent' }
       const revision = (this.samples.get(memberId)?.revision ?? 0) + 1; this.samples.set(memberId, { ...choice, revision })
-      const status = await this.demoApply(memberId, sample)
+      const status = await this.demoApply(memberId, sample, generation)
       return { ...status, memberId, selectionSaved: true, revision, selectedApps: choice.selectedApps, selectedCategories: choice.selectedCategories, allowedApps: choice.allowedApps }
     }
     if (status.simulator) throw new Error('Simulator app choices are a preview. Choose apps on your phone for a real child device.')
