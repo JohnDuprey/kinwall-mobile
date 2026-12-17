@@ -46,8 +46,16 @@ shield actual installed apps. Demo state resets on reload.
 **Try the demo** on a physical device lets one iPad play both roles for the sample child Maya, so
 App Review (or anyone) can try Screen Time without a family. The web demo's walkthrough (Free
 time in the kinwall repo's mock build) frames it: "pretend this iPad belongs to Maya", **Approve
-Screen Time with a grown-up**, then "now you're the parent" and **Choose apps for Maya**, then back
-to Maya's Free time to see the apps paused and unlocked.
+Screen Time with a grown-up**, then "now you're the parent" and **Choose apps for Maya**, then
+**See it as Maya**: the demo becomes Maya's own device (any sample bonus Free time ends, so the
+apps pause) until **Back to the parent view**. Finishing her chores unlocks them. Every routine page
+the web shows posts its sample decision, and the app enforces it for Maya in either view.
+
+Settings → Family → Routine mode shows the app choices and device state from the app's own
+`kinwall:routine` reports (the demo has no server); the web keeps them on the device until Leave
+demo, and drops them when the app reports it no longer has the choices (a relaunch clears the
+demo natively). The web's sample app preview shows only when Apple's picker isn't in use (before
+approval, or after a declined prompt).
 
 - Approval asks Apple for `.individual` authorization (Apple's own prompt; Kinwall never imitates
   or restyles it). Choosing apps first asks too. Real families always use `.child`.
