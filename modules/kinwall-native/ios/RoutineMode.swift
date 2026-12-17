@@ -16,6 +16,14 @@ import UIKit
         false
         #endif
     }
+    private static func topPresenter() throws -> UIViewController {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var presenter = scene.windows.first(where: \.isKeyWindow)?.rootViewController else {
+            throw Exception(name: "RoutineMode", description: "Open Kinwall to choose apps.")
+        }
+        while let next = presenter.presentedViewController { presenter = next }
+        return presenter
+    }
     static func status() -> [String: Any] {
         if !simulator { RoutineEnforcement.expire() }
         let selection = RoutineEnforcement.selection
@@ -105,11 +113,7 @@ import UIKit
             throw Exception(name: "RoutineMode", description: "Choose a valid app mode.")
         }
         let previous = try encoded.map { try transfer($0) }
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
-              var presenter = scene.windows.first(where: \.isKeyWindow)?.rootViewController else {
-            throw Exception(name: "RoutineMode", description: "Open Kinwall to choose apps.")
-        }
-        while let next = presenter.presentedViewController { presenter = next }
+        let presenter = try topPresenter()
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[String: Any], Error>) in
             let picker = RoutinePicker(simulator: simulator, appMode: appMode, websiteList: websiteList,
                 initialSelected: previous?.selected ?? FamilyActivitySelection(includeEntireCategory: true),
@@ -173,11 +177,7 @@ import UIKit
             throw Exception(name: "RoutineMode", description: "Choose a valid app mode.")
         }
         if !simulator { try await AuthorizationCenter.shared.requestAuthorization(for: .child) }
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
-              var presenter = scene.windows.first(where: \.isKeyWindow)?.rootViewController else {
-            throw Exception(name: "RoutineMode", description: "Open Kinwall to choose apps.")
-        }
-        while let next = presenter.presentedViewController { presenter = next }
+        let presenter = try topPresenter()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let controller = UIHostingController(rootView: RoutinePicker(simulator: simulator, appMode: appMode, websiteList: websiteList, save: { selected, allowed, preview in
                 RoutineEnforcement.defaults.set(appMode, forKey: "appMode")
@@ -193,6 +193,78 @@ import UIKit
             presenter.present(controller, animated: true)
         }
         return status()
+    }
+}
+// Try the demo on a physical device (RoutineDemo.swift). Never called for a paired family.
+extension RoutineMode {
+    static func demoStatus() -> [String: Any] {
+        if !simulator { RoutineDemo.expire() }
+        let selection = RoutineDemo.selection
+        return ["simulator": simulator, "demo": true, "authorized": !simulator && AuthorizationCenter.shared.authorizationStatus == .approved,
+                "selected": selection.applicationTokens.count + selection.categoryTokens.count, "allowedApps": RoutineDemo.allowedSelection.applicationTokens.count,
+                "hasAppChoices": RoutineDemo.hasChoices, "locked": RoutineDemo.locked, "memberId": ""]
+    }
+    // Apple's own individual prompt: one device plays both roles. A family's child device keeps
+    // the .child approval it already has; only an approval the demo asked for is undone on leaving.
+    static func demoAuthorize() async throws -> [String: Any] {
+        try requireSupportedHost()
+        if !simulator && AuthorizationCenter.shared.authorizationStatus != .approved {
+            try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
+            RoutineDemo.start(granted: AuthorizationCenter.shared.authorizationStatus == .approved)
+        } else { RoutineDemo.start(granted: false) }
+        return demoStatus()
+    }
+    /** Apple's picker for the demo child, saved only in the demo's keys; `preview` shows sample switches instead. */
+    static func demoChoose(appMode: String, websiteList: Bool, preview: Bool) async throws -> [String: Any] {
+        try requireSupportedHost()
+        guard appMode == "selected" || appMode == "all" else {
+            throw Exception(name: "RoutineMode", description: "Choose a valid app mode.")
+        }
+        let real = !preview && !simulator && AuthorizationCenter.shared.authorizationStatus == .approved
+        let presenter = try topPresenter()
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[String: Any], Error>) in
+            let picker = RoutinePicker(simulator: !real, appMode: appMode, websiteList: websiteList,
+                initialSelected: real ? RoutineDemo.selection : FamilyActivitySelection(includeEntireCategory: true),
+                initialAllowed: real ? RoutineDemo.allowedSelection : FamilyActivitySelection(),
+                save: { selected, allowed, sample in
+                    if real {
+                        RoutineDemo.start(granted: false)
+                        RoutineDemo.selection = selected
+                        RoutineDemo.allowedSelection = allowed
+                        RoutineEnforcement.defaults.set(appMode, forKey: "demo.appMode")
+                        if RoutineDemo.locked { RoutineDemo.shield() }
+                    }
+                    let result: [String: Any] = ["data": "",
+                        "selectedApps": real ? selected.applicationTokens.count : sample.selectedApps,
+                        "selectedCategories": real ? selected.categoryTokens.count : sample.selectedCategories,
+                        "allowedApps": real ? allowed.applicationTokens.count : sample.allowedApps]
+                    presenter.dismiss(animated: true) { continuation.resume(returning: result) }
+                }, cancel: { presenter.dismiss(animated: true) { continuation.resume(returning: ["cancelled": true]) } })
+            let controller = UIHostingController(rootView: picker)
+            controller.isModalInPresentation = true
+            presenter.present(controller, animated: true)
+        }
+    }
+    /** The demo's sample decision (web/src/mock-routine.ts), enforced with the demo's own store. */
+    static func demoApply(json: String) throws -> [String: Any] {
+        guard let data = json.data(using: .utf8), let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let enabled = raw["enabled"] as? Bool, let locked = raw["locked"] as? Bool, let cutoff = raw["validUntil"] as? String,
+              let until = ISO8601DateFormatter.fractional.date(from: cutoff) ?? ISO8601DateFormatter().date(from: cutoff) else {
+            throw Exception(name: "RoutineMode", description: "The routine decision could not be read.")
+        }
+        guard !simulator, AuthorizationCenter.shared.authorizationStatus == .approved else { return demoStatus() }
+        let bonusUntil = (raw["bonusUntil"] as? String).flatMap { ISO8601DateFormatter.fractional.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
+        try RoutineDemo.apply(enabled: enabled, locked: locked, until: max(until, bonusUntil ?? until), appMode: raw["appMode"] as? String == "all" ? "all" : "selected")
+        return demoStatus()
+    }
+    /** Leaving the demo. A paired family's store, keys, monitors and approval are never touched. */
+    static func demoClear() async {
+        guard !ProcessInfo.processInfo.isiOSAppOnMac, RoutineDemo.reset(), !simulator,
+              (RoutineEnforcement.defaults.string(forKey: "memberId") ?? "").isEmpty,
+              AuthorizationCenter.shared.authorizationStatus == .approved else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            AuthorizationCenter.shared.revokeAuthorization { _ in continuation.resume() }
+        }
     }
 }
 private struct RoutineSelectionTransfer: Codable {
@@ -242,8 +314,8 @@ private struct RoutinePicker: View {
             Group {
                 if simulator {
                     Form {
-                        Section("Simulator preview") {
-                            Text("Apple Screen Time enforcement needs a physical child device. These choices preview the flow only.")
+                        Section(RoutineMode.simulator ? "Simulator preview" : "Demo preview") {
+                            Text(RoutineMode.simulator ? "Apple Screen Time enforcement needs a physical child device. These choices preview the flow only." : "Screen Time wasn’t approved, so these sample choices only preview the flow. Nothing is blocked.")
                             Text(appMode == "all" ? "All apps are paused except allowed apps. Kinwall stays available." : "Pause categories, individual apps, or a combination. Allowed apps take priority.")
                             if appMode == "selected" {
                                 Toggle("Pause Games category", isOn: $games)

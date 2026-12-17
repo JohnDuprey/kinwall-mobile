@@ -44,6 +44,11 @@ public class KinwallNativeModule: Module {
         AsyncFunction("routineImportSelection") { (memberId: String, server: String, encoded: String, revision: Int) in try await RoutineMode.importSelection(memberId: memberId, server: server, encoded: encoded, revision: revision) }
         AsyncFunction("routineSetup") { (memberId: String, appMode: String, websiteList: Bool) in try await RoutineMode.setup(memberId: memberId, appMode: appMode, websiteList: websiteList) }
         AsyncFunction("routineApply") { (json: String) in try await RoutineMode.apply(json: json) }
+        AsyncFunction("routineDemoStatus") { await RoutineMode.demoStatus() }
+        AsyncFunction("routineDemoAuthorize") { try await RoutineMode.demoAuthorize() }
+        AsyncFunction("routineDemoChoose") { (appMode: String, websiteList: Bool, preview: Bool) in try await RoutineMode.demoChoose(appMode: appMode, websiteList: websiteList, preview: preview) }
+        AsyncFunction("routineDemoApply") { (json: String) in try await RoutineMode.demoApply(json: json) }
+        AsyncFunction("routineDemoClear") { await RoutineMode.demoClear() }
         Events("watchStateChanged", "activityToken", "link", "cookingTimerChanged")
         Function("cookingTimerChanges") { CookingTimerControls.changes() }
         // Weak all the way down: the observers and watch.onChange outlive this closure, and a strong

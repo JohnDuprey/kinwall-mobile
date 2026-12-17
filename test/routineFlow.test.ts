@@ -242,3 +242,83 @@ test('re-enrollment waits for fresh app choices after Apple invalidates the old 
   assert.equal(f.imported[0].revision, 2)
   assert.equal(f.applied.length, 1)
 })
+
+function demoFixture(answer: 'approve' | 'decline' | 'fail', start: Partial<RoutineStatus> = {}) {
+  const f = fixture(), calls: string[] = [], applied: any[] = []
+  let approved = false, demoLocked = false
+  f.status(start)
+  const demo = () => ({ simulator: false, demo: true, authorized: approved, selected: 0, locked: demoLocked, memberId: '' })
+  Object.assign(f.native, {
+    demoStatus: async () => demo(),
+    demoAuthorize: async () => { calls.push('authorize'); if (answer === 'fail') throw new Error('Apple said no'); approved = answer === 'approve'; return demo() },
+    demoChoose: async (_mode: string, _websites: boolean, preview: boolean) => { calls.push(preview ? 'sample sheet' : 'apple picker'); return packet(3) },
+    demoApply: async (json: string) => { applied.push(JSON.parse(json)); demoLocked = JSON.parse(json).locked; return demo() },
+    demoClear: async () => { calls.push('clear'); approved = false; demoLocked = false },
+  })
+  f.flow.setConnection(null, true)
+  return { ...f, calls, demoApplied: applied }
+}
+
+test('the demo on a real device asks Apple for individual approval, then applies the sample decision only with the demo store', async () => {
+  const f = demoFixture('approve')
+  const before = await f.flow.sync('m3', state())
+  assert.deepEqual([before.demo, before.authorized, before.preview], [true, false, false], 'the walkthrough starts at Approve')
+  assert.deepEqual(f.demoApplied, [], 'nothing is enforced before Apple approves')
+  const authorized = await f.flow.authorize('m3', state())
+  assert.deepEqual(f.calls, ['authorize'])
+  assert.equal(authorized.authorized, true)
+  assert.equal(authorized.demo, true)
+  assert.equal(authorized.preview, false)
+  assert.equal(f.demoApplied[0].locked, true, 'Maya has chores left')
+  const chosen = await f.flow.choose('m3', state())
+  assert.deepEqual(f.calls, ['authorize', 'apple picker'])
+  assert.equal(chosen.selectionSaved, true)
+  assert.equal((chosen as any).data, undefined, 'Apple tokens never reach the web bridge')
+  assert.equal((await f.flow.sync('m3', { ...state(), locked: false })).locked, false, 'chores done unlocks')
+  await f.flow.sync('m4', state())
+  assert.equal(f.demoApplied.length, 3, 'only the child this device plays is enforced')
+  assert.deepEqual([f.applied, f.imported, f.authorizations, f.reports], [[], [], [], []], 'nothing of a real family is used')
+})
+
+test('choosing apps first in the demo asks Apple, and other sample children get the sample sheet', async () => {
+  const f = demoFixture('approve')
+  await f.flow.choose('m3', state())
+  await f.flow.choose('m4', state())
+  assert.deepEqual(f.calls, ['authorize', 'apple picker', 'sample sheet'])
+})
+
+for (const answer of ['decline', 'fail'] as const) test(`the demo falls back to the sample sheet when Apple approval is ${answer === 'decline' ? 'declined' : 'unavailable'}`, async () => {
+  const f = demoFixture(answer)
+  const status = await f.flow.authorize('m3', state())
+  assert.equal(status.error, undefined)
+  assert.equal(status.preview, true)
+  assert.equal(status.hasAppChoices, false)
+  const chosen = await f.flow.choose('m3', state())
+  assert.equal(chosen.selectionSaved, true)
+  assert.equal(chosen.hasAppChoices, true, 'the walkthrough moves on to the child')
+  assert.deepEqual(f.calls, ['authorize', 'sample sheet'], 'no second prompt, and no error')
+  await f.flow.sync('m3', state())
+  assert.deepEqual(f.demoApplied, [], 'nothing is blocked in the sample preview')
+})
+
+test('leaving the demo clears its restrictions and choices, and a real family is untouched', async () => {
+  const f = demoFixture('approve', { authorized: true, memberId: 'maya', server: 'https://our-family.kinwall.family', locked: true })
+  await f.flow.choose('m3', state())
+  await f.flow.leaveDemo()
+  assert.equal(f.calls.at(-1), 'clear')
+  assert.deepEqual([f.applied, f.imported, f.reports], [[], [], []])
+  f.flow.setConnection({ baseURL: 'https://our-family.kinwall.family', key: 'maya' })
+  f.saved.set('maya', { ...packet(2), revision: 1 })
+  await f.flow.sync('maya')
+  assert.equal(f.applied[0].locked, true, 'the family flow is the same after the demo')
+  assert.equal(f.demoApplied.length, 1)
+})
+
+test('the simulator demo keeps its preview flow and the walkthrough approve step does not error', async () => {
+  const f = fixture()
+  f.status({ simulator: true, authorized: true })
+  f.flow.setConnection(null, true)
+  const status = await f.flow.authorize('m3', state())
+  assert.equal(status.role, 'parent')
+  assert.equal(f.applied[0].locked, true)
+})

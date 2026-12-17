@@ -14,6 +14,13 @@ const native: RoutineNative = {
   ...(KinwallNative?.routineAuthorize ? { authorize: (id: string, server: string) => KinwallNative!.routineAuthorize!(id, server) } : {}),
   ...(KinwallNative?.routineChoose ? { choose: (id: string, mode: 'selected' | 'all', websites: boolean, data: string | null) => KinwallNative!.routineChoose!(id, mode, websites, data) } : {}),
   ...(KinwallNative?.routineImportSelection ? { importSelection: (id: string, server: string, data: string, revision: number) => KinwallNative!.routineImportSelection!(id, server, data, revision) } : {}),
+  ...(KinwallNative?.routineDemoStatus ? {
+    demoStatus: () => KinwallNative!.routineDemoStatus!(),
+    demoAuthorize: () => KinwallNative!.routineDemoAuthorize!(),
+    demoChoose: (mode: 'selected' | 'all', websites: boolean, preview: boolean) => KinwallNative!.routineDemoChoose!(mode, websites, preview),
+    demoApply: (json: string) => KinwallNative!.routineDemoApply!(json),
+    demoClear: () => KinwallNative!.routineDemoClear!(),
+  } : {}),
 }
 async function request<T>(c: Connection, method: string, path: string, body?: unknown): Promise<T> {
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 8000)
@@ -27,7 +34,8 @@ const flow = new RoutineFlow({ native,
 export const setRoutineConnection = (c: Connection | null, preview = false) => flow.setConnection(c, preview)
 export const syncRoutine = (memberId?: string, sample?: unknown) => flow.sync(memberId, sample)
 export const setupRoutine = (memberId: string, sample?: unknown) => flow.choose(memberId, sample)
-export const authorizeRoutine = (memberId: string) => flow.authorize(memberId)
+export const authorizeRoutine = (memberId: string, sample?: unknown) => flow.authorize(memberId, sample)
+export const leaveRoutineDemo = () => flow.leaveDemo().catch(() => {})
 export const refreshRoutine = () => flow.sync().catch(() => null)
 export const refreshBackgroundRoutine = (sourceOrigin?: string) => Platform.OS === 'ios' && KinwallNative?.routineStatus
   ? flow.backgroundRefresh(pairedConnection, sourceOrigin) : Promise.resolve(null)

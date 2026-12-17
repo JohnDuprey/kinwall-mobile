@@ -5,6 +5,7 @@ import KinwallNative from '../modules/kinwall-native'
 import { CHANNEL, requestPermission } from './reminders'
 import { reloadWidgets } from './widgets'
 import { clearSpotlight, showDemoInSpotlight } from './spotlight'
+import { leaveRoutineDemo } from './routineController'
 
 /** The demo family (a static copy of the web app with sample data): no sign-in, nothing saved.
  * A debug build can point it at a local copy with EXPO_PUBLIC_DEMO_URL (the kinwall repo's
@@ -48,8 +49,10 @@ export async function enterDemo(): Promise<void> {
 }
 
 /** Leaving the demo, connecting a real family, or a fresh launch (the demo never survives one):
- * widgets back to their own state, and no demo reminder left pending or on screen. */
+ * widgets back to their own state, no demo reminder left pending or on screen, and no Screen Time
+ * restriction or approval the demo made (a paired family's own are never touched). */
 export async function leaveDemo(): Promise<void> {
+  await leaveRoutineDemo()
   if (await KinwallNative?.keychainGet(FLAG, true).catch(() => null)) {
     await KinwallNative?.keychainSet(FLAG, true, null).catch(() => {})
     reloadWidgets()

@@ -15,6 +15,11 @@ type KinwallNative = {
   routineImportSelection?(memberId: string, server: string, data: string, revision: number): Promise<RoutineStatus>
   routineSetup?(memberId: string, appMode: 'selected' | 'all', websiteList: boolean): Promise<Record<string, unknown>>
   routineApply?(json: string): Promise<RoutineStatus>
+  routineDemoStatus?(): Promise<RoutineStatus>
+  routineDemoAuthorize?(): Promise<RoutineStatus>
+  routineDemoChoose?(appMode: 'selected' | 'all', websiteList: boolean, preview: boolean): Promise<{ data: string; selectedApps: number; selectedCategories: number; allowedApps: number } | { cancelled: true }>
+  routineDemoApply?(json: string): Promise<RoutineStatus>
+  routineDemoClear?(): Promise<void>
   keychainGet(service: string, shared: boolean): Promise<string | null>
   keychainSet(service: string, shared: boolean, value: string | null): Promise<void>
   reloadWidgets(): void
