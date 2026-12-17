@@ -92,8 +92,8 @@ The `KinwallRoutineShield` extension (`targets/routine-shield`, bundle ID
 paused for now. Finish today's chores in Kinwall…" for families (no names or chores are kept on
 the device), and "Maya's apps are paused until her chores are done" while the demo is the one
 pausing. It reads only the demo's flags from the App Group. Like the monitor, it needs the Family
-Controls entitlement and App Group `group.family.kinwall.routine`, **and Apple's Family Controls
-distribution approval for the new bundle ID** before a distribution build can include it.
+Controls entitlement and App Group `group.family.kinwall.routine`: tick both capabilities for its
+bundle ID in the developer portal before a distribution build can include it.
 
 ## Physical devices
 
@@ -138,8 +138,9 @@ reminder permission or reminder-refresh failures, but iOS controls when that tas
 background path guarantees instant delivery, and opening Kinwall remains the manual fallback.
 
 The app, `family.kinwall.app.routine-monitor` and `family.kinwall.app.routine-shield` need the
-Family Controls entitlement, and all three use App Group `group.family.kinwall.routine`. Request
-Apple's distribution permission for each extension as well as the app. No signing team or existing bundle identifier has changed.
+Family Controls entitlement, and all three use App Group `group.family.kinwall.routine`. Apple's
+Family Controls distribution request was needed only once for the team; each new bundle ID then
+just needs the Family Controls capability ticked in the developer portal. No signing team or existing bundle identifier has changed.
 
 Hardware decisions are fetched from the authenticated server; bridge payloads cannot grant
 access. A local monitor is installed before an unlock and restores restrictions at the cutoff.
