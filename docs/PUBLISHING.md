@@ -125,9 +125,9 @@ certificates only clears the immediate limit and does not fix fresh-runner certi
    DeviceActivity, ManagedSettings; extensions family.kinwall.app.routine-monitor and
    family.kinwall.app.routine-shield) for routine mode: a child's chosen apps stay paused until
    their chores are done. To try it on an iPad: Try the demo → Chores → Free time, tap **Approve
-   Screen Time with a grown-up**, then follow the steps to Settings → Family → Routine mode →
-   **Choose apps for Maya**, and back to Free time (Maya starts with bonus Free time; tap **End now**
-   under Give Maya more Free time to see her apps paused right away). The demo uses individual authorization so one
+   Screen Time with a grown-up**, then **Choose apps for Maya** (Apple's picker), then **See it as
+   Maya** to see Free time on Maya's own iPad with the chosen apps paused. Finishing her chores (or
+   **Back to the parent view** to tick them off and approve them) unlocks them. The demo uses individual authorization so one
    iPad plays both the parent and the child; real families use child authorization on the
    child's device in Family Sharing. Leaving the demo removes every restriction it made."
 5. After approval, release manually or automatically.
