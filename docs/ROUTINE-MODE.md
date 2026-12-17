@@ -91,7 +91,10 @@ The `KinwallRoutineShield` extension (`targets/routine-shield`, bundle ID
 `family.kinwall.app.routine-shield`) puts Kinwall's words on the Screen Time shield: "This app is
 paused for now. Finish today's chores in Kinwall…" for families (no names or chores are kept on
 the device), and "Maya's apps are paused until her chores are done" while the demo is the one
-pausing. It reads only the demo's flags from the App Group. Like the monitor, it needs the Family
+pausing. It reads only the demo's flags from the App Group. The shield is drawn in another process from a
+flattened copy, so the extension picks the mark (light braces on dark screens) and Kinwall's button colors
+(white on navy `#123857`, or night `#0B1622` on blue `#4C9FE1` in dark mode, both WCAG AA) for the
+screen's appearance; title and subtitle use the adaptive system label colors. Like the monitor, it needs the Family
 Controls entitlement and App Group `group.family.kinwall.routine`, **and Apple's Family Controls
 distribution approval for the new bundle ID** before a distribution build can include it.
 
