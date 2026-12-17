@@ -1,0 +1,291 @@
+{
+ "bonus": {
+  "enabled": true,
+  "appMode": "selected",
+  "cutoff": "23:59",
+  "allowedWebsitesOnly": false,
+  "allowedWebDomains": [
+   "clever.com",
+   "www.clever.com",
+   "student.freckle.com"
+  ],
+  "schoolLinkDomains": [
+   "clever.com"
+  ],
+  "start": "00:00",
+  "daySchedules": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "availableChores": [
+   {
+    "id": "ch2",
+    "title": "Feed the dog",
+    "oneTime": false
+   },
+   {
+    "id": "ch9",
+    "title": "Practice piano",
+    "oneTime": false
+   },
+   {
+    "id": "ch8",
+    "title": "Spelling practice",
+    "oneTime": false
+   },
+   {
+    "id": "ch-once-next",
+    "title": "Clean your room",
+    "oneTime": true
+   },
+   {
+    "id": "ch-table-maya",
+    "title": "Set the table",
+    "oneTime": false
+   },
+   {
+    "id": "ch-lib-dog",
+    "title": "Give the dog a bath",
+    "oneTime": true
+   }
+  ],
+  "effectiveStart": "00:00",
+  "effectiveCutoff": "23:59",
+  "date": "2026-12-17",
+  "timezone": "America/New_York",
+  "locked": false,
+  "reason": "bonus",
+  "total": 4,
+  "remaining": [
+   {
+    "id": "ch2",
+    "title": "Feed the dog",
+    "completed": false,
+    "pending": true
+   },
+   {
+    "id": "ch9",
+    "title": "Practice piano",
+    "completed": false,
+    "pending": false
+   },
+   {
+    "id": "ch8",
+    "title": "Spelling practice",
+    "completed": false,
+    "pending": false
+   },
+   {
+    "id": "ch-table-maya",
+    "title": "Set the table",
+    "completed": false,
+    "pending": false
+   }
+  ],
+  "validUntil": "2026-12-17T13:59:57.380Z",
+  "checkedAt": "2026-12-17T13:39:57.398Z",
+  "bonus": {
+   "active": true,
+   "until": "2026-12-17T13:59:57.380Z",
+   "grantedMinutesToday": 30,
+   "bankedMinutes": 0,
+   "usableNow": false,
+   "nextMinutes": null,
+   "capRemaining": 60,
+   "latest": "2026-12-18T05:00:00.000Z",
+   "grants": [
+    {
+     "id": "demo-grant",
+     "source": "parent",
+     "startsAt": "2026-12-17T13:29:57.380Z",
+     "endsAt": "2026-12-17T13:59:57.380Z",
+     "minutes": 30
+    }
+   ]
+  }
+ },
+ "ended": {
+  "enabled": true,
+  "appMode": "selected",
+  "cutoff": "23:59",
+  "allowedWebsitesOnly": false,
+  "allowedWebDomains": [
+   "clever.com",
+   "www.clever.com",
+   "student.freckle.com"
+  ],
+  "schoolLinkDomains": [
+   "clever.com"
+  ],
+  "start": "00:00",
+  "daySchedules": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "availableChores": [
+   {
+    "id": "ch2",
+    "title": "Feed the dog",
+    "oneTime": false
+   },
+   {
+    "id": "ch9",
+    "title": "Practice piano",
+    "oneTime": false
+   },
+   {
+    "id": "ch8",
+    "title": "Spelling practice",
+    "oneTime": false
+   },
+   {
+    "id": "ch-once-next",
+    "title": "Clean your room",
+    "oneTime": true
+   },
+   {
+    "id": "ch-table-maya",
+    "title": "Set the table",
+    "oneTime": false
+   },
+   {
+    "id": "ch-lib-dog",
+    "title": "Give the dog a bath",
+    "oneTime": true
+   }
+  ],
+  "effectiveStart": "00:00",
+  "effectiveCutoff": "23:59",
+  "date": "2026-12-17",
+  "timezone": "America/New_York",
+  "locked": true,
+  "reason": "routine",
+  "total": 4,
+  "remaining": [
+   {
+    "id": "ch2",
+    "title": "Feed the dog",
+    "completed": false,
+    "pending": true
+   },
+   {
+    "id": "ch9",
+    "title": "Practice piano",
+    "completed": false,
+    "pending": false
+   },
+   {
+    "id": "ch8",
+    "title": "Spelling practice",
+    "completed": false,
+    "pending": false
+   },
+   {
+    "id": "ch-table-maya",
+    "title": "Set the table",
+    "completed": false,
+    "pending": false
+   }
+  ],
+  "validUntil": "2026-12-18T04:59:00.000Z",
+  "checkedAt": "2026-12-17T13:39:57.399Z",
+  "bonus": {
+   "active": false,
+   "until": null,
+   "grantedMinutesToday": 0,
+   "bankedMinutes": 0,
+   "usableNow": false,
+   "nextMinutes": null,
+   "capRemaining": 60,
+   "latest": "2026-12-18T05:00:00.000Z",
+   "grants": []
+  }
+ },
+ "done": {
+  "enabled": true,
+  "appMode": "selected",
+  "cutoff": "23:59",
+  "allowedWebsitesOnly": false,
+  "allowedWebDomains": [
+   "clever.com",
+   "www.clever.com",
+   "student.freckle.com"
+  ],
+  "schoolLinkDomains": [
+   "clever.com"
+  ],
+  "start": "00:00",
+  "daySchedules": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "availableChores": [
+   {
+    "id": "ch2",
+    "title": "Feed the dog",
+    "oneTime": false
+   },
+   {
+    "id": "ch9",
+    "title": "Practice piano",
+    "oneTime": false
+   },
+   {
+    "id": "ch8",
+    "title": "Spelling practice",
+    "oneTime": false
+   },
+   {
+    "id": "ch-once-next",
+    "title": "Clean your room",
+    "oneTime": true
+   },
+   {
+    "id": "ch-table-maya",
+    "title": "Set the table",
+    "oneTime": false
+   },
+   {
+    "id": "ch-lib-dog",
+    "title": "Give the dog a bath",
+    "oneTime": true
+   }
+  ],
+  "effectiveStart": "00:00",
+  "effectiveCutoff": "23:59",
+  "date": "2026-12-17",
+  "timezone": "America/New_York",
+  "locked": false,
+  "reason": "ready",
+  "total": 4,
+  "remaining": [],
+  "validUntil": "2026-12-18T04:59:00.000Z",
+  "checkedAt": "2026-12-17T13:39:57.401Z",
+  "bonus": {
+   "active": false,
+   "until": "2026-12-18T04:59:00.000Z",
+   "grantedMinutesToday": 0,
+   "bankedMinutes": 0,
+   "usableNow": false,
+   "nextMinutes": null,
+   "capRemaining": 60,
+   "latest": "2026-12-18T05:00:00.000Z",
+   "grants": []
+  }
+ }
+}

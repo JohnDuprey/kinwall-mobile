@@ -341,7 +341,7 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
         const request = routineRequest(m)
         if (!request) break
         let status: unknown
-        try { status = request.action === 'setup' || request.action === 'chooseApps' ? await setupRoutine(request.memberId, m.payload) : request.action === 'authorize' ? await authorizeRoutine(request.memberId) : await syncRoutine(request.memberId, m.payload) }
+        try { status = request.action === 'setup' || request.action === 'chooseApps' ? await setupRoutine(request.memberId, m.payload) : request.action === 'authorize' ? await authorizeRoutine(request.memberId, m.payload) : await syncRoutine(request.memberId, m.payload) }
         catch (e) { status = { error: e instanceof Error ? e.message : String(e) } }
         web.current?.injectJavaScript(`window.dispatchEvent(new CustomEvent('kinwall:routine', { detail: ${JSON.stringify({ ...(status as object), memberId: request.memberId, action: request.action })} })); true;`)
         break

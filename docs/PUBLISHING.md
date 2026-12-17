@@ -120,6 +120,16 @@ certificates only clears the immediate limit and does not fix fresh-runner certi
    - review notes: "No account needed: tap **Try the demo** on the first screen" (the demo family),
      and a line on what the widgets, Live Activities and Watch app do,
    - "What's New" text from the changelog.
+
+   Screen Time (Guideline 2.1) review note: "Kinwall uses Screen Time (FamilyControls,
+   DeviceActivity, ManagedSettings; extensions family.kinwall.app.routine-monitor and
+   family.kinwall.app.routine-shield) for routine mode: a child's chosen apps stay paused until
+   their chores are done. To try it on an iPad: Try the demo → Chores → Free time, tap **Approve
+   Screen Time with a grown-up**, then follow the steps to Settings → Family → Routine mode →
+   **Choose apps for Maya**, and back to Free time (Maya starts with bonus Free time; tap **End now**
+   under Give Maya more Free time to see her apps paused right away). The demo uses individual authorization so one
+   iPad plays both the parent and the child; real families use child authorization on the
+   child's device in Family Sharing. Leaving the demo removes every restriction it made."
 5. After approval, release manually or automatically.
 
 Things review looks at for Kinwall: guideline 4.2 (more than a website; the native features cover
@@ -196,8 +206,8 @@ Links for other families and malformed or duplicate codes are ignored. Opening t
 approves a pairing; parent authentication and confirmation remain required.
 
 Routine Mode also requires the App Group `group.family.kinwall.routine`, assigned to
-`family.kinwall.app` and `family.kinwall.app.routine-monitor` on team `PPVX64R65G`. Both
-identifiers need Family Controls distribution approval. Regenerate provisioning profiles after
+`family.kinwall.app`, `family.kinwall.app.routine-monitor` and `family.kinwall.app.routine-shield`
+on team `PPVX64R65G`. All three identifiers need Family Controls distribution approval. Regenerate provisioning profiles after
 assigning the group. The widgets, share and Watch widget targets keep their entitlements in a
 `.entitlements` file beside `expo-target.config.js` (only the shared Keychain), so they don't inherit
 the App Group. Don't give them an `entitlements` object in the config instead: that copies the App

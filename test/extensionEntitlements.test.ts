@@ -13,3 +13,9 @@ for (const [dir, name] of [['widgets', 'KinwallWidgets'], ['share', 'KinwallShar
     assert.doesNotMatch(plist, /application-groups/)
   })
 }
+
+test('the routine shield reads the routine App Group under Family Controls, like the monitor', () => {
+  const monitor = require('../targets/routine-monitor/expo-target.config.js'), shield = require('../targets/routine-shield/expo-target.config.js')
+  assert.equal(shield.type, 'shield-config')
+  assert.deepEqual(shield.entitlements, monitor.entitlements)
+})

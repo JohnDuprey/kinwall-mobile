@@ -41,6 +41,52 @@ Maya's sample chores changes the preview from paused to available. Set a past cu
 try bedtime; turn routine mode off to try the parent release. The simulator never claims to
 shield actual installed apps. Demo state resets on reload.
 
+## The demo on a real iPhone or iPad
+
+**Try the demo** on a physical device lets one iPad play both roles for the sample child Maya, so
+App Review (or anyone) can try Screen Time without a family. The web demo's walkthrough (Free
+time in the kinwall repo's mock build) frames it: "pretend this iPad belongs to Maya", **Approve
+Screen Time with a grown-up**, then "now you're the parent" and **Choose apps for Maya**, then back
+to Maya's Free time to see the apps paused and unlocked.
+
+- Approval asks Apple for `.individual` authorization (Apple's own prompt; Kinwall never imitates
+  or restyles it). Choosing apps first asks too. Real families always use `.child`.
+- If the prompt is declined or authorization fails, the demo keeps going with the sample
+  Games/Videos sheet and nothing is blocked; no error is shown.
+- Choose apps opens Apple's `FamilyActivityPicker`; the choices stay in this device's demo state
+  and never reach the WebView. Other sample children get the sample sheet.
+- Each demo sync applies the mock's sample decision (Maya's chores: done unlocks; the sample
+  bonus Free time counts down and pauses apps again; bedtime pauses them) with a separate
+  `ManagedSettingsStore` (`kinwall.demo`) and DeviceActivity monitor (`kinwall.demo.expiry`),
+  installed before an unlock as for a family.
+- Demo state uses `demo.` keys in the routine App Group (`RoutineDemo.swift`); nothing reads or
+  writes a paired family's keys, store or monitors. `RoutineFlow` keeps the demo branches apart from
+  the authenticated flow, which is unchanged.
+- The sample decision is read as the server sends it: a demo without `start` (older demo builds)
+  counts from midnight, as the server does, instead of being dropped as unreadable.
+- Turning the demo's routine mode off clears its shields and stops its expiry callback
+  (`demo.enabled`), so a past bedtime doesn't pause apps again.
+- Leaving the demo ends its session first: an approval, sync or picker still in flight stops
+  without presenting or applying anything, an open picker closes, and an approval Apple grants
+  after leaving is revoked.
+- Leaving the demo, connecting a family, or a fresh launch clears the demo store, monitor and keys.
+  If the demo itself granted the approval and the device isn't paired as a child, it also revokes
+  it; a family's existing `.child` approval is never revoked.
+
+Needs a physical device to verify: Apple's individual prompt and decline, the real picker,
+apps actually paused and unlocked, the bonus expiry callback with Kinwall closed, the shield's
+words, and that leaving clears everything (including on a paired child's device).
+
+## Shield
+
+The `KinwallRoutineShield` extension (`targets/routine-shield`, bundle ID
+`family.kinwall.app.routine-shield`) puts Kinwall's words on the Screen Time shield: "This app is
+paused for now. Finish today's chores in Kinwall…" for families (no names or chores are kept on
+the device), and "Maya's apps are paused until her chores are done" while the demo is the one
+pausing. It reads only the demo's flags from the App Group. Like the monitor, it needs the Family
+Controls entitlement and App Group `group.family.kinwall.routine`, **and Apple's Family Controls
+distribution approval for the new bundle ID** before a distribution build can include it.
+
 ## Physical devices
 
 The existing app minimum remains iOS/iPadOS 17. Pair the child's device first, then open
@@ -83,9 +129,9 @@ Periodic refresh already provides another opportunity to receive changes, indepe
 reminder permission or reminder-refresh failures, but iOS controls when that task runs. No
 background path guarantees instant delivery, and opening Kinwall remains the manual fallback.
 
-The app and `family.kinwall.app.routine-monitor` need the Family Controls entitlement, and both
-use App Group `group.family.kinwall.routine`. Request Apple's distribution permission for the
-extension as well as the app. No signing team or existing bundle identifier has changed.
+The app, `family.kinwall.app.routine-monitor` and `family.kinwall.app.routine-shield` need the
+Family Controls entitlement, and all three use App Group `group.family.kinwall.routine`. Request
+Apple's distribution permission for each extension as well as the app. No signing team or existing bundle identifier has changed.
 
 Hardware decisions are fetched from the authenticated server; bridge payloads cannot grant
 access. A local monitor is installed before an unlock and restores restrictions at the cutoff.
