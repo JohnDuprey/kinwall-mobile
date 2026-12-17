@@ -248,3 +248,12 @@ routine decision, a Mac-local allowlist, and overlay plus hide-only enforcement.
 or kills applications. The Mac README covers building, signing, installation on a separate
 standard-account test Mac, the QA matrix, and accepted enforcement gaps. No daemon installation,
 notarization or publication happens as part of the mobile build.
+
+## Windows proof of concept
+
+The separate [Windows phase 0 helper](../windows/README.md) uses .NET 10/WPF, a SYSTEM service,
+standard-user agents and unsigned x64/ARM64 Inno Setup installers. It has only a fake local lock
+state and File Explorer allowance; it is not paired with Kinwall. Administrator accounts are
+excluded, and Preview is available to them. Blocking only minimizes apps and shows persistent
+per-monitor shields. Desktop-switch, recovery and full-screen coverage remain explicit
+[Windows VM test gates](../windows/POC-TEST.md), not proven enforcement or production support.
