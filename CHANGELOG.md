@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.6.0](https://github.com/JohnDuprey/kinwall-mobile/compare/v1.5.0...v1.6.0) (2026-12-17)
+
+
+### New
+
+* **native:** add Mac Free time helper for standard accounts ([#22](https://github.com/JohnDuprey/kinwall-mobile/issues/22)) ([e73e868](https://github.com/JohnDuprey/kinwall-mobile/commit/e73e868ad935f6c99de1e36281472ba7b99d0c57))
+* **native:** keep bonus Free time past the routine cutoff ([#23](https://github.com/JohnDuprey/kinwall-mobile/issues/23)) ([62c7f30](https://github.com/JohnDuprey/kinwall-mobile/commit/62c7f304e953f89289bbab3d8e18e7412db22a8d))
+* **native:** let the demo try Screen Time on a real iPhone or iPad ([#37](https://github.com/JohnDuprey/kinwall-mobile/issues/37)) ([e3ef6e3](https://github.com/JohnDuprey/kinwall-mobile/commit/e3ef6e3e40c97fd2a43212508013b7f75fbdecc1))
+* **native:** preview the Mac lock screen from Settings ([#27](https://github.com/JohnDuprey/kinwall-mobile/issues/27)) ([38e9345](https://github.com/JohnDuprey/kinwall-mobile/commit/38e934540fed5a05d7fb4daf89da00d5cbdf58f0))
+* **native:** quit and uninstall from Mac Helper settings ([#28](https://github.com/JohnDuprey/kinwall-mobile/issues/28)) ([7cc98a8](https://github.com/JohnDuprey/kinwall-mobile/commit/7cc98a8d27bafec2815036c5714fa8d6727ca006))
+* **native:** simulate Mac Free time and simplify allowed apps ([#25](https://github.com/JohnDuprey/kinwall-mobile/issues/25)) ([95939ba](https://github.com/JohnDuprey/kinwall-mobile/commit/95939ba5a9ad39ece402cfce39ab71f684e8c6ae))
+* **widgets:** add Kinwall mark to live activity headers ([#32](https://github.com/JohnDuprey/kinwall-mobile/issues/32)) ([9ceb664](https://github.com/JohnDuprey/kinwall-mobile/commit/9ceb6647b0a90b357f5c21038f57b412e5bde257))
+
+
+### Fixed
+
+* **native:** install the Mac helper with readable modes ([#26](https://github.com/JohnDuprey/kinwall-mobile/issues/26)) ([7e310e6](https://github.com/JohnDuprey/kinwall-mobile/commit/7e310e63e9be81a955c0e94e539a3e8c8f065cd3))
+* **native:** keep Kinwall available from the Mac shield ([#31](https://github.com/JohnDuprey/kinwall-mobile/issues/31)) ([662b927](https://github.com/JohnDuprey/kinwall-mobile/commit/662b927013d5699fa1b2a82a7dd086f6793f2cb8))
+* **native:** keep Mac Free time countdown through daemon restarts and outages ([#35](https://github.com/JohnDuprey/kinwall-mobile/issues/35)) ([9839be2](https://github.com/JohnDuprey/kinwall-mobile/commit/9839be2e2c81761cfe32dccb4f86fd1e897b5a8c))
+* **native:** make the routine shield's mark and button readable in dark mode ([#39](https://github.com/JohnDuprey/kinwall-mobile/issues/39)) ([e5a3adc](https://github.com/JohnDuprey/kinwall-mobile/commit/e5a3adccdc72a3f27674e37dc976ba66b4fd384f))
+* **native:** match Mac helper logo scale to the iOS icon ([#33](https://github.com/JohnDuprey/kinwall-mobile/issues/33)) ([e9e6a0e](https://github.com/JohnDuprey/kinwall-mobile/commit/e9e6a0e021678312a39e346a33a559c574a61b67))
+* **native:** renew push gateway credentials a week early, in the background too ([7d5aec0](https://github.com/JohnDuprey/kinwall-mobile/commit/7d5aec0ac551600c3d2912a08042f3d37dfc0adf))
+* **native:** show Mac shield when free time becomes locked ([#34](https://github.com/JohnDuprey/kinwall-mobile/issues/34)) ([eafe5e5](https://github.com/JohnDuprey/kinwall-mobile/commit/eafe5e5cd25c9f608330d83d3ab639dda8804378))
+* **native:** timestamp Mac helper release signatures ([#24](https://github.com/JohnDuprey/kinwall-mobile/issues/24)) ([e0caac3](https://github.com/JohnDuprey/kinwall-mobile/commit/e0caac3f63f928e7d16a3360ffa3c21ab276d75f))
+* **widgets:** stop claiming an empty App Groups list so widgets launch on Mac ([#36](https://github.com/JohnDuprey/kinwall-mobile/issues/36)) ([19540aa](https://github.com/JohnDuprey/kinwall-mobile/commit/19540aa5cb603a3fcc19761489f0948256acb5dd))
+
 ## [1.5.0](https://github.com/JohnDuprey/kinwall-mobile/compare/v1.4.0...v1.5.0) (2026-12-09)
 
 
