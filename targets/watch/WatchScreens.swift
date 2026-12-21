@@ -203,6 +203,7 @@ struct ChoresView: View {
             async let m = client.members()
             async let c = client.chores(on: day)
             (members, chores) = try await (m, c)
+            members = members.filter(\.isPerson)
             WatchCache.save(Kept(day: day, timezone: settings?.timezone, members: members, chores: chores), "chores")
         }
         if phase == .failed && !members.isEmpty { phase = .loaded } // offline: keep showing what's kept

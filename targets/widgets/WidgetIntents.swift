@@ -37,7 +37,7 @@ struct MemberOptions: DynamicOptionsProvider {
         let members = Demo.isOn ? Demo.members : ((try? await widgetClient().members()) ?? [])
         return ItemCollection {
             ItemSection(items: [IntentItem(Self.everyone, title: "Everyone")])
-            ItemSection(items: members.map { IntentItem($0.id, title: "\($0.avatar.map { "\($0) " } ?? "")\($0.name)") })
+            ItemSection(items: members.filter(\.isPerson).map { IntentItem($0.id, title: "\($0.avatar.map { "\($0) " } ?? "")\($0.name)") })
         }
     }
     func defaultResult() async -> String? { Self.everyone }

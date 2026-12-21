@@ -4,6 +4,8 @@ import Foundation
 // Fields the apps don't read are left out; unknown fields are ignored when decoding.
 
 public struct Member: Codable, Identifiable, Hashable, Sendable {
+    public var kind: String? = nil
+    public var isPerson: Bool { kind != "pet" }
     public let id: String
     public let name: String
     public let color: String
