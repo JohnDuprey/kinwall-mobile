@@ -39,7 +39,7 @@ struct ChoresProvider: AppIntentTimelineProvider {
         let mine: [ChoreDay]
         let member: MemberEntity?
         var person: Member?
-        if !config.onlyAnyone, let id = config.member, id != MemberOptions.everyone { person = (demo ? Demo.members : try? await client?.members())?.first { $0.id == id } }
+        if !config.onlyAnyone, let id = config.member, id != MemberOptions.everyone { person = (demo ? Demo.members : try? await client?.members())?.first { $0.id == id && $0.isPerson } }
         if config.onlyAnyone {
             member = .anyone; mine = all.filter(\.isAnyone)
         } else if let m = person {

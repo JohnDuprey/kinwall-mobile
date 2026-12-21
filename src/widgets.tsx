@@ -1,3 +1,4 @@
+import { humanMembers } from './memberEligibility'
 import * as SecureStore from 'expo-secure-store'
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, Text } from 'react-native'
@@ -258,7 +259,7 @@ function Configure({ widgetInfo, renderWidget, setResult }: WidgetConfigurationS
   useEffect(() => {
     widgetConnection().then(async (c) => {
       if (!c) return setOptions([])
-      if (chores) setOptions([{ id: null, label: 'Everyone' }, ...(await members(c).catch(() => [])).map((m) => ({ id: m.id, label: `${m.avatar ? m.avatar + ' ' : ''}${m.name}` }))])
+      if (chores) setOptions([{ id: null, label: 'Everyone' }, ...humanMembers(await members(c).catch(() => [])).map((m) => ({ id: m.id, label: `${m.avatar ? m.avatar + ' ' : ''}${m.name}` }))])
       else setOptions((await lists(c).catch(() => [])).filter((l) => !l.archived).map((l) => ({ id: l.id, label: `${l.emoji ? l.emoji + ' ' : ''}${l.name}` })))
     })
   }, [chores])

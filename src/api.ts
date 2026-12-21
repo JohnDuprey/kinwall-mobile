@@ -82,7 +82,7 @@ export type Features = Partial<Record<string, boolean>>
 export type Settings = { features?: Features; medications?: boolean }
 export const settings = (c: Connection) => api<Settings>(c.baseURL, c.key, 'GET', 'api/settings').then((s) => s ?? {}, (): Settings => ({}))
 export const features = (c: Connection) => settings(c).then((s) => s.features ?? {})
-export const members = (c: Connection) => api<{ id: string; name: string; avatar?: string | null }[]>(c.baseURL, c.key, 'GET', 'api/members')
+export const members = (c: Connection) => api<{ id: string; name: string; avatar?: string | null; kind?: 'person' | 'pet' }[]>(c.baseURL, c.key, 'GET', 'api/members')
 /** memberId: who gets the points for an Anyone chore; the key's own person otherwise. Left out
  * when null: the server's memberId is optional, not nullable, and answers null with a 400. */
 export const completeChore = (c: Connection, id: string, date: string, memberId: string | null) =>

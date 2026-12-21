@@ -446,3 +446,7 @@ Checked on the Pixel emulator (Android 16): the channels are created (Chores off
 - **M5 (Siri):**
   - Add to a list, What's next, and Complete a chore.
   - These double as the actions behind the interactive widgets.
+
+## Pets
+
+Pet family members remain visible as subjects of calendar events and medicines. Widget chore-person choices, Watch chore credit and Siri people/voters include people only; servers that omit member kind retain their previous behavior. Install this version before creating pets on a compatible Kinwall server.

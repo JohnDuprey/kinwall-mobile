@@ -101,7 +101,7 @@ struct PersonEntity: AppEntity {
 }
 
 struct PersonQuery: EntityStringQuery {
-    func all() async throws -> [PersonEntity] { try await (family()?.members() ?? DemoFamily.members).map(PersonEntity.init) }
+    func all() async throws -> [PersonEntity] { try await (family()?.members() ?? DemoFamily.members).filter(\.isPerson).map(PersonEntity.init) }
     func entities(for identifiers: [String]) async throws -> [PersonEntity] { try await all().filter { identifiers.contains($0.id) } }
     func entities(matching string: String) async throws -> [PersonEntity] { try await all().filter { $0.name.localizedCaseInsensitiveContains(string) } }
     func suggestedEntities() async throws -> [PersonEntity] { try await all() }
