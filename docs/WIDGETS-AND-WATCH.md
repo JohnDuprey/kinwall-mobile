@@ -1,26 +1,18 @@
-# Widgets, Apple Watch and Siri: feature ideas
+# Widgets, Apple Watch and Siri
 
-Medication updates from the phone page: after a successful dose save, `doseChanged` carries only
-the dose identifiers and action through the trusted bridge. Taken/Skipped cancel matching pending
-and delivered local alerts, including snoozed copies, before another refresh can requeue the dose.
-The web app updates or ends its medication Live Activity immediately, independently of its short
-confirmation animation. A failed save leaves reminders intact. This needs the updated web app;
-local-alert cancellation also needs an updated mobile build. It does not enable remote APNs push.
+What the app does outside the web view: widgets, Controls and Live Activities on iPhone and iPad, the Apple Watch app and its complications, Siri, Shortcuts and Spotlight, and the Android widgets, reminder buttons and tiles. It started as a menu of ideas, so each row has a tag:
 
-When the server starts a medicine Live Activity by push while the app shows the same dose, or
-Apple delivers it twice, the app keeps one card (`LiveActivities.coalesce`, as for followed events).
+- **Built:** in the app now.
+- **First:** planned for the first pass. Most of these are built too; [Status](#status) says what's been checked.
+- **Later:** a possible follow-up, not built.
 
-A menu for M3 (widgets), M4 (Watch) and M5 (Siri), built on things Kinwall already does. Each idea is tagged:
-
-- **First:** worth doing in the first pass.
-- **Later:** a good follow-up.
-- **Paid:** needs the paid Apple Developer membership (M6).
+The milestones these belong to (M3 widgets, M4 Watch, M5 Siri) are in [PLAN.md](PLAN.md#milestones).
 
 ## Things that shape every feature
 
 - **Widgets and the Watch get their own key.** An OAuth key that refreshes and rotates can't safely be shared between the app, a widget and a watch, because two refreshers would end the grant. Instead, the signed-in app creates a separate everyday-access key for its widgets ("Widgets on this iPhone") and one for the Watch. Each can be revoked on its own under Settings → Access. The Watch key is minted directly with the phone’s sign-in using `purpose: "watch"`; it follows that sign-in’s person for private check-ins. A parent’s widgets remain shared and cannot mint themselves a personal Watch connection. Changing the phone’s person replaces the Watch key; changing a chores filter on the Watch does not change private access. This needs a small server route that lets an OAuth-signed-in app mint a display key for itself.
-- **Sharing that key with the widget** needs a shared Keychain group. Whether a free Personal Team allows that is still to be confirmed (see PLAN.md). If it doesn't, each widget pairs itself once with a code.
-- **Local notifications work without the paid account.** The app can schedule reminders on the device from the data it already has: event reminders, leave-by times and the chore nudge. On iPhone, that gives the app real reminders before APNs push exists. The Watch mirrors iPhone notifications automatically.
+- **Sharing that key with the widget** uses a shared Keychain group (`family.kinwall.shared`), which works on a free Personal Team, so the widgets never pair separately.
+- **Local notifications work without the paid account.** The app can schedule reminders on the device from the data it already has: event reminders, leave-by times and the Chore reminder. Builds without push (a free Apple ID, or the unsigned GitHub builds) still get these reminders. The Watch mirrors iPhone notifications automatically.
 - **Widgets update on a budget,** about every 15 to 60 minutes, plus right away after a tap inside the widget. Countdowns ("in 12 min") use the system's live timer text, so they tick without refreshes.
 - **What the family turned off stays off.** Kinwall's Settings → Features (`GET /api/settings` `features`; a switch an older server doesn't send counts as on) reaches every native surface, with no extra cache: each widget fetch asks for the settings too, and the app redraws the widgets when it sees the switches change (`src/spotlight.ts`). Chores off: the Chores widgets and the Watch's My chores say "Chores are turned off in Kinwall", the Chores-left rings read "Off", Today and Siri's "What's on today" leave chores out, and "Mark a chore done" answers "Chores are turned off in Kinwall." Lists off: the List widgets and the Watch's Lists say so, Siri's Add to a list, Add to Groceries and Start shopping answer "Lists are turned off in Kinwall." and save nothing, the Add to Groceries and Start shopping controls (and Android's Groceries shortcut and tile) just open the app, and Spotlight drops lists. Meals and Contacts off: Spotlight drops recipes or contacts. Check-ins off: the Daily check-in and Energy battery widgets and the Watch's Check-in say "Check-ins are turned off in Kinwall", and the battery gauges read "Off". Medicine shows only with medication reminders on and the Health tracker on (settings `medications` and `features.trackersHealth`, as the server decides); otherwise Take now (iOS, Android, the Watch screen and complication) says "Medicine is turned off in Kinwall" or "Off". Rewards appear nowhere natively, so `rewardsEnabled` has nothing to hide. Cooking and shopping activities start from the web app. Leave-by and medicine activities can also start through Apple push while the app is closed; the server rechecks their feature and device choices.
 - **"Who am I" on a device.** A watch, or a widget set to one person, knows whose chores to show and who gets the points for an Anyone chore. That removes the "Who did it?" question wherever the answer is obvious.
@@ -66,7 +58,7 @@ Built 2026-09-29 in `targets/widgets/Controls.swift` (iOS 18 and later; on iOS 1
 
 ### Live Activities
 
-Built (2026-09-29), in `targets/widgets/LiveActivities.swift`, started by the app from the web app's messages (`modules/kinwall-native/ios/LiveActivities.swift`; the web app decides what they say, `web/src/liveActivity.ts` in kinwall). One `KinwallActivityAttributes` type for all three (`modules/kinwall-native/ios/KinwallActivityAttributes.swift`, compiled into the widget extension too). No Kinwall setting: iPhone **Settings → Kinwall → Live Activities** turns them off, and the web app's Notifications section says which.
+Built (2026-09-29), in `targets/widgets/LiveActivities.swift`, started by the app from the web app's messages (`modules/kinwall-native/ios/LiveActivities.swift`; the web app decides what they say, `web/src/liveActivity.ts` in kinwall). One `KinwallActivityAttributes` type for every kind (`modules/kinwall-native/ios/KinwallActivityAttributes.swift`, compiled into the widget extension too). No Kinwall setting: iPhone **Settings → Kinwall → Live Activities** turns them off, and the web app's Notifications section says which.
 
 | Activity | What it does | Needs |
 |---|---|---|
@@ -78,13 +70,54 @@ Built (2026-09-29), in `targets/widgets/LiveActivities.swift`, started by the ap
 
 **Colors and branding (2026-12-14):** Lock Screen and banner cards follow the system’s light or dark appearance (`activityBackgroundTint(nil)`) with primary and secondary text. A small Kinwall mark sits at the top right of the shared header for every activity kind: the normal color mark in both appearances, with navy braces in light mode and light braces in dark mode around the blue center. Shopping keeps its item count immediately to the left with an 8-point gap. The mark is decorative, hidden from VoiceOver and never a button; titles still truncate to one line and the action row keeps its position. Its SVG appearance variants live in the widget extension’s asset catalog with vector data preserved and render in their original colors. Kinwall’s blue accents the countdown and main action: deep peacock (`#123857`) in light mode and sky blue (`#6CB4EE`) in dark mode. Watch and CarPlay small cards retain the system appearance. The Dynamic Island is unchanged in compact, minimal and expanded presentations: its icon, countdown and actions already use the available space.
 
-### Checking Live Activity branding
+**Medicine from the web page:** after a successful dose save, `doseChanged` carries only
+the dose identifiers and action through the trusted bridge. Taken/Skipped cancel matching pending
+and delivered local alerts, including snoozed copies, before another refresh can requeue the dose.
+The web app updates or ends its medication Live Activity immediately, independently of its short
+confirmation animation. A failed save leaves reminders intact. This needs the updated web app;
+local-alert cancellation also needs an updated mobile build. It does not enable remote APNs push.
+
+When the server starts a medicine Live Activity by push while the app shows the same dose, or
+Apple delivers it twice, the app keeps one card (`LiveActivities.coalesce`, as for followed events).
+
+**Apple Watch and CarPlay:** from iOS 18 every activity also has a small layout (`supplementalActivityFamilies([.small])`, `SmallActivity`): the icon and subject, the state big, and one detail line. Every layout follows the system's own activities (a coffee order: "Starbucks / Got it!"): on the Lock Screen a small line saying what it is over the subject ("Medicine / Maya's medicine", "Leave for / Soccer Practice"), the state big (the countdown when time is the point, words when it isn't: "Due now", the item to get), one line under it ("Take by 12:00 PM"), and round action buttons on the right (`RoundActions`). Cooking timers include the same Pause/Start icon as the phone, reusing its Live Activity intent. Medicine has no buttons on the Watch (two full-width buttons didn't fit the Smart Stack card), so a tap opens it; **Taken** and **Snooze** stay on the phone. CarPlay disables interactive controls. Medicine uses the phone's headline and privacy choices. On iOS 17 the activities are as before. Real paired-Watch button delivery still needs device verification. Tapping one in the Smart Stack opens the Watch app (watchOS 11.1 and later, `WKSupportsLiveActivityLaunchAttributeTypes` in `targets/watch/Info.plist`) instead of the system's "Open on iPhone" card: a timer opens Timers, a shopping trip Lists, and the others Today.
+
+Checked in the iOS 27 Simulator (iPhone 17 Pro) with the demo: the cooking timer, shopping trip and leave-by activities start and show on the Lock Screen and in the Dynamic Island (compact, minimal, expanded), countdowns tick, and **Got it** moves the trip on. In that Simulator iOS runs Got it in the widget extension rather than the app, so both copies of the intent do the whole job. `xcrun simctl push` delivered a push-to-start payload only as a plain notification (no Live Activity), so push-to-start is checked by the server's tests, not end to end.
+
+#### Medicine activities while the app is closed
+
+Medicine push-to-start uses the existing ActivityKit token channel, independently of `leaveByPush`.
+Signing out or changing servers retires the old server's start registration after any in-flight
+registration, before discarding the old sign-in, and revokes its gateway capability as well.
+The web app sends `medicineActivityPush` with the medicine switch, medicine-name choice and explicit
+kids-on-this-phone choice. Native permission checks disable registration when notifications or Live
+Activities are off. A start token stays registered while either travel or medicine starts are wanted;
+turning one off does not unregister the other. Old servers rejecting the new `preferences` field
+retain their previous travel registration and require a server update for medicine starts.
+
+Native medicine attributes now include the same opaque dose/window/visibility identifier used by
+the server and request an update token. The token listener inventories existing activities, and the
+native module caches the latest tokens for replay after JavaScript subscribes. Background page
+messages cannot start or dismiss a medicine activity: the server owns that state while iOS suspends
+the page. In the foreground the existing local activity still updates immediately.
+
+The server starts a single earliest due dose per device, includes the count of other doses in its
+headline, updates at the gentle follow-up point, and ends on Taken, Skip, snooze, window expiry,
+feature disable or device-choice changes. Personal snoozes affect only that grown-up’s phone;
+shared snoozes apply to everyone. Re-enabling medicine activities and correcting a dose back to
+Not marked may restart it. Unchanged token refreshes and unchanged content do not replay alerts.
+The family’s name-privacy choice defaults off, kids require explicit parent opt-in, and another
+grown-up’s medicines are never included.
+
+Requires an updated `KINWALL_PUSH=1` iOS build, iOS 17.2+, and working direct APNs or gateway delivery.
+Open the updated app once to register the device. iOS controls push delivery and the activity lifetime.
+Server payload and lifecycle tests cover background starts/updates/ends and failures. A physical
+push-enabled phone test with the app closed remains required; simulator compilation cannot establish
+that Apple delivered a push-to-start activity. No signed-device installation is part of these checks.
+
+#### Checking Live Activity branding
 
 `scripts/widget-shots/run.sh` compiles the widget asset catalog and renders each Live Activity kind, long medicine/store titles and the generic Free time fallback in light and dark phone appearance, plus the small and expanded island layouts. Set `SHOTS_IPHONE` and `SHOTS_WATCH` to dedicated simulator UUIDs when sharing a machine. The contact sheets also cover Home Screen widget sizes, Lock Screen accessories and Watch complications, including empty, signed-out and feature-off states. The harness renders the SwiftUI content; system-hosted Dynamic Island geometry and Live Activity delivery still need device verification.
-
-**Apple Watch and CarPlay:** from iOS 18 every activity also has a small layout (`supplementalActivityFamilies([.small])`, `SmallActivity`): the icon and subject, the state big, and one detail line. Every layout follows the system's own activities (a coffee order: "Starbucks / Got it!"): on the Lock Screen a small line saying what it is over the subject ("Medicine / John's medicine", "Leave for / Soccer Practice"), the state big (the countdown when time is the point, words when it isn't: "Due now", the item to get), one line under it ("Take by 12:00 PM"), and round action buttons on the right (`RoundActions`). Cooking timers include the same Pause/Start icon as the phone, reusing its Live Activity intent. Medicine has no buttons on the Watch (two full-width buttons didn't fit the Smart Stack card), so a tap opens it; **Taken** and **Snooze** stay on the phone. CarPlay disables interactive controls. Medicine uses the phone's headline and privacy choices. On iOS 17 the activities are as before. Real paired-Watch button delivery still needs device verification. Tapping one in the Smart Stack opens the Watch app (watchOS 11.1 and later, `WKSupportsLiveActivityLaunchAttributeTypes` in `targets/watch/Info.plist`) instead of the system's "Open on iPhone" card: a timer opens Timers, a shopping trip Lists, and the others Today.
-
-Checked in the iOS 27 Simulator (iPhone 17 Pro) with the demo: all three start and show on the Lock Screen and in the Dynamic Island (compact, minimal, expanded), countdowns tick, and **Got it** moves the trip on. In that Simulator iOS runs Got it in the widget extension rather than the app, so both copies of the intent do the whole job. `xcrun simctl push` delivered a push-to-start payload only as a plain notification (no Live Activity), so push-to-start is checked by the server's tests, not end to end.
 
 #### Cooking timers that ring
 
@@ -126,6 +159,18 @@ show the native button.
 
 Checked: the native module builds against the iOS 27 Simulator SDK. Needs a real phone: the AlarmKit prompt and alert, ringing on silent, Stop, and a timer paused or reset on the page before it's up.
 
+### Push notifications
+
+App Store and TestFlight builds register ordinary APNs alerts as well as Live Activity push
+tokens. The server needs its APNs credentials, or the push gateway ([NOTIFICATIONS.md](NOTIFICATIONS.md)). Family
+messages, summaries, list updates and other enabled notifications share the browser notification
+preferences in Settings. Event reminders stay local; native registrations disable remote event
+copies. Once APNs registration is confirmed, medicine and chore reminders use the server and their
+old local copies are removed on refresh. Without configured APNs, local scheduling continues.
+Signing out unregisters the token before revoking the sign-in; revoking an OAuth grant also removes
+its subscriptions. Background leave-by/prep activities and ordinary notifications need separate
+real-device checks. Simulator/prebuild success does not prove APNs delivery or passkey support.
+
 ## Apple Watch
 
 ### The app
@@ -154,7 +199,7 @@ Checked: the native module builds against the iOS 27 Simulator SDK. Needs a real
 An unavailable server shows an unknown count instead of “Nothing due.” The widget keeps medicine
 names hidden.
 
-**Relevance (built 2026-09-30):** Next event rises in the Smart Stack over the hour before the next leave-by time (or start), and Take now while a dose is due (`TimelineEntryRelevance`, watchOS 10 and later, so watchOS 26 too). A watchOS 26 `RelevanceConfiguration` widget isn't needed for that; the grocery-store context waits for a Groceries complication.
+**Relevance (built 2026-09-30):** Next event rises in the Smart Stack over the hour before the next leave-by time (or start), and Take now while a dose is due (`TimelineEntryRelevance`, watchOS 10 and later, so watchOS 26 too). A watchOS 26 `RelevanceConfiguration` widget isn't needed for that; the grocery-store context is the separate **Groceries at the store** widget above.
 
 ### Watch-only touches
 
@@ -163,7 +208,13 @@ names hidden.
 | **Double tap** (Series 9, Ultra 2 and later, watchOS 11) ticks off the top chore or list item on screen (`handGestureShortcut(.primaryAction)`) | Built |
 | **Haptic transition warnings:** a tap on the wrist before the next event, like the wall's transition warnings, from local notifications | Built |
 | **Handoff to the iPhone:** the page open on the Watch shows up as Kinwall in the iPhone's app switcher; tapping it opens the same page there (Today, Timers, Take now, Messages and Family open Home; My chores and Points open Chores; Lists opens Lists; Check-in opens that person's check-in). KinwallKit `Handoff`: activity type `family.kinwall.app.open` (in the app's `NSUserActivityTypes`) carrying an app link that `AppHooks.open` hands to the web app like a widget's. watchOS can't bring the iPhone app forward by itself. | Built |
-| **A child's watch without an iPhone** (Apple's Family Setup): **No iPhone? Set up with a code** on the Watch's first screen takes a family name or server address (the app's rules, KinwallKit `ServerAddress`), shows a code, and a parent approves it under Settings → Access → Add a device with a code, as a kid's device for that child. The Watch then follows that child (My chores and Points don't ask whose it is). The app runs without its iPhone app (`WKRunsIndependentlyOfCompanionApp`). To remove it, revoke the device in Settings → Access. | Built |
+| **A child's watch without an iPhone** (Apple's Family Setup): **No iPhone? Set up with a code** on the Watch's first screen takes a family name or server address (the app's rules, KinwallKit `ServerAddress`), shows a code, and a parent approves it under **Settings → Access → Paired devices → Add a device with a code**, as a kid's device for that child. The Watch then follows that child (My chores and Points don't ask whose it is). The app runs without its iPhone app (`WKRunsIndependentlyOfCompanionApp`). To remove it, revoke the device in **Settings → Access → Paired devices**. | Built |
+
+### A person's own Watch
+
+For your own check-in on your Watch: on the iPhone, sign in to your family and choose yourself under **Settings → General → This device → Whose device is this?**. Return to the iPhone app, then open Kinwall on the Watch. The app replaces an older shared Watch key automatically, and the Watch reloads when its new key arrives.
+
+Personal Watch keys stay everyday-access: they can answer their owner’s check-in, not another person’s. Shared widgets keep showing the family. The server invalidates personal derived keys when the parent sign-in changes owners, and revoking the phone sign-in revokes its Watch too.
 
 ## Siri, Shortcuts and Spotlight (App Intents)
 
@@ -198,88 +249,139 @@ Start shopping, Night screen, Open Groceries and the Controls open the app, whic
 
 ## Status
 
-- **Built and checked in the Simulator:**
-  - Now & Next, including the Lock Screen versions.
-  - Today.
-  - Chores left, as a ring.
-  - Chores (interactive): Person (Everyone or one person), Include Anyone chores, and Only Anyone chores, which hides the other two. Tapping a chore completes it on the server. Set to a person, it credits them for Anyone chores; otherwise an Anyone chore opens the app on "Who did it?". A chore with an open checklist opens that checklist in the app.
-  - List (interactive).
-  - The widgets' own key, created with the server's device-key route and revoked on sign-out.
-  - The demo: while **Try the demo** is open, every widget shows built-in sample data for the demo family, marked Demo (src/demo.ts sets `SharedKeychain.demoStore`; a real family's key always wins). Tapping a sample chore or item opens the demo instead of ticking it. Not yet checked on a device.
-- **Widget settings use only strings and switches.** In the Simulator, a custom AppEntity or AppEnum saved in a widget's settings read back empty, so the person and the list are saved as ids chosen from a dynamic options list. Switches can hide rows (Only Anyone chores hides Person); a string or enum choice can't be relied on for that.
-- **Event reminders on the device:** the app schedules each event's reminders (its own times, or the household default) as local notifications for the next 48 hours, with the same wording as the server's push, and a tap opens the event. It refreshes when the app opens, goes to the background, and a few times a day in the background. Permission is asked once per install, a couple of seconds after the signed-in page opens (over the family's Home, not the change from the sign-in screen); on Android 13 and later too, where the system reports "denied" until the app has asked. After a "Don't allow" it isn't asked again on each launch. A reminder arrives on time with the server's wording. Every event is included for now; the per-person filter that web push has is a follow-up (the Focus filter below can quiet other people's).
-- **Reminders with buttons (iPhone, built 2026-09-30):** `src/reminders.ts` sets three notification categories, and `native/ios/NotificationActions.swift` runs their buttons in the background without opening the app, with the widgets' own key (a delegate of expo-notifications' `NotificationCenterManager`, registered at launch in `AppHooks`):
-  - **Event reminders:** **Snooze 10 min** (a copy 10 minutes later, id `snz:…`, which a refresh leaves alone and sign-out clears) and **Open** (opens the event, like a tap).
-  - **Medicine reminders:** new on the device. On a person's own iPhone (the widgets' key's owner, `GET /api/me`), each dose of theirs still to come today (`GET /api/members/{id}/medications?days=1`, the server's own times) and tomorrow's from the schedule, at its time: "Time for your medicine", "8:00 AM dose". Never the medicine's name: the per-device names choice lives with the web push settings, which the app can't read, so the Lock Screen stays generic. "When I start my day" doses are left out (the device can't know when the day starts). **Taken** and **Snooze 10 min** are the Live Activity's `MarkDoseActivityIntent` (`POST /api/medications/{id}/doses`), which also ends that dose's Live Activity; a snooze also brings the reminder back in 10 minutes.
-  - **Chore nudge:** new on the device, off by default: iPhone **Settings → Kinwall → Chore nudge** and its time (7:00 AM to 7:00 PM). Once a day, on a person's own iPhone, the server's wording ("2 chores left today", the first three titles). **Done** only when it's a single chore without an open checklist (`POST /api/chores/{id}/complete`); otherwise a tap opens Chores.
-  - If Taken or Done can't be saved (offline, signed out), the reminder comes straight back with "Didn't save. Try again, or open Kinwall." A saved one reloads the widgets.
-  - **Time Sensitive** (leave-by and medicine break through a Focus and the Scheduled Summary): needs the `com.apple.developer.usernotifications.time-sensitive` entitlement, which the Personal Team's profile doesn't carry (checked 2026-09-30: signing with it fails, "Provisioning profile … doesn't include the Time Sensitive Notifications capability"). So it's off by default: `KINWALL_PUSH=1` (a paid team) or `KINWALL_TIME_SENSITIVE=1` at prebuild adds the entitlement and sets `KinwallTimeSensitive` in Info.plist, and only then does `modules/kinwall-native/ios/Reminders.swift` mark them `.timeSensitive`. Without it they're ordinary notifications.
-  - Android has the same buttons, medicine reminders and chore nudge (built 2026-09-30): see [Android](#android).
-  - Build-only so far; to check on an iPhone: each button from the Lock Screen with the app closed, a failed Taken in airplane mode, and the chore nudge setting.
-- **Focus filter (iPhone, built 2026-09-30):** iPhone **Settings → Focus → a Focus → Add Filter → Kinwall** (`native/ios/FocusFilter.swift`, `SetFocusFilterIntent`, no entitlement). Two switches:
-  - **Only my reminders:** event reminders for events that have people tagged and don't include this iPhone's person are tagged `others` (`filterCriteria`, set by `Reminders.swift` after scheduling) and the filter's `notificationFilterPredicate` keeps them quiet. Family events (nobody tagged) and medicine, chore and cooking notifications always come through. Now & Next and Today show only this person's events and family ones. A shared iPhone (no person) is unaffected.
-  - **Hide health widgets:** Take now, Check-in and Energy show "Hidden during this Focus".
-  - Saved as KinwallKit `FocusSettings` in the shared Keychain group (`family.kinwall.focus`), which the widgets read; iOS runs the filter again with both off when the Focus ends, which clears it. Build-only so far.
-- **Smart Stack relevance (iPhone, built 2026-09-30):** Now & Next (and Today and Chores left, which share its entries) rise over the hour before the next leave-by time or start; Take now is up top while a dose is due (and not while a Focus hides it); Chores rises a little while any are left (`TimelineEntryRelevance`).
-- **Watch app (first pass):** the iPhone app creates an "Apple Watch" key and sends it over WatchConnectivity; the Watch keeps it in its own Keychain. Screens: Today (Now & Next with the countdown, then later today), My chores (asks whose Watch it is once, Anyone chores count for that person, haptic on tick), Lists (tick items, add by dictation or Scribble). Checked in the Simulator: the key arrives from the iPhone, Today shows live data, a chore ticked on the Watch is credited to the Watch's person, and list items tick off.
-- **Watch loading:** each page reloads when it's scrolled to, keeping what it shows meanwhile. My chores, Today and Lists open with what they last loaded (KinwallKit `WatchCache`, today's only) and refresh it, so a launch isn't blank; with nothing kept yet, a page says what it's loading ("Loading chores…"). My chores shows an empty state when the family has no members. My chores and Check-in show a connection error with **Try again** when a request fails, rather than leaving the spinner running.
-- **Watch Lists:** when there are no active lists (including when all lists are archived), the page shows “No lists yet” once loading finishes. Lists turned off and connection errors keep their own messages.
-- **Watch complications:** Next event (rectangular with the leave-by countdown, inline, corner) and Chores left (circular gauge), reading the Board with the Watch's key from the shared Keychain group. Built and embedded; not yet placed on a watch face in the Simulator.
-- **Siri and Shortcuts (built 2026-09-29):** App Shortcuts that work without setup, in `native/ios/SiriIntents.swift`, with lists, people, today's chores and stores as entities Siri can match in a phrase (by their plain name too, without the emoji):
-  - **Add to a list:** "Add to Groceries in Kinwall", "Add something to Groceries in Kinwall", "Add to the grocery list in Kinwall", "Add something to the grocery list in Kinwall", "Add to my Kinwall list" or "Add something to Kinwall" (Siri asks what to add; Groceries unless you name another list).
-  - **Add to Kinwall (built 2026-10-07):** a Shortcuts and share action with no Siri phrase (it needs a photo or text, which Siri can't take by voice; its old phrase "Add to Kinwall with Kinwall" was dropped on 2026-10-08 to free the slot). The Shortcuts action takes **What it is** (Automatic, Recipe, Restaurant, Book, Event), a **Photo** (an `IntentFile`; Shortcuts' image-only filter is iOS 18+) **Text or link** (a `String`, which Shortcuts fills from URLs too) and an optional **Calendar** (an entity listing the calendars the app's sign-in can add to; with one, an event is saved there with `save: true`), sends them to `POST /api/share` as the share sheet does (barcode, Vision, the Apple Intelligence guess, else "What is this?"), signed in as the app is (never the widgets' key), and returns Kinwall's line as the dialog and a `family.kinwall.app:/open?to=shared&link=…` URL that opens the app at it.
-  - **Add a grocery in one sentence (built 2026-09-30, phrases widened the same day):** seven phrases, each adding to Groceries and saying "Added Milk to Groceries.":
-    - "Add milk to Kinwall"
-    - "Add milk to my Kinwall list"
-    - "Add milk to the grocery list in Kinwall"
-    - "Add milk to my grocery list in Kinwall"
-    - "Add milk to groceries in Kinwall"
-    - "Add milk to the shopping list in Kinwall"
-    - "Put milk on the grocery list in Kinwall"
+What's built, how it works and how it was checked, feature by feature.
 
-    Siri's flexible matching (iOS 17 and later, not on Apple Watch) also takes close wordings of these. It works only for items the family has added before: an App Shortcut phrase can hold an entity but never free text, so the item is an `ItemEntity` from the groceries catalog (`GET /api/lists/remembered`, which the widgets' key may read). Siri gets the 111 most used (`RememberedItem.siriCap`, then the most recent), each answering to its name without the emoji ("Milk 🥛" is "milk"). Apple allows 1,000 App Shortcut phrases per app and language, each parameter value counting once per phrase it's in. KinwallKit's `SiriBudget` keeps the total at 900 or less: 20 plain phrases, 2 list phrases × 20 lists, 1 store phrase × 20 stores, 1 chore phrase × 40 chores (the entity queries suggest at most those), and the 780 left over split across the 7 item phrases, 111 items each. Its phrase counts must match `KinwallShortcuts`; a test checks the sum. Siri refreshes them at launch and whenever the app comes back (`updateAppShortcutParameters()`), live from the server like the other entities. A new item, or one past the 111, uses "Add to the grocery list in Kinwall" and then the item (or, on iOS 27, the Reminders schema below). The add is the normal list add, so the server fills in the remembered store and aisle; nothing edits the catalog (a kid's device can add without changing it).
-  - **Any item in one sentence, iOS 27 (built 2026-09-30):** `native/ios/ReminderSchema.swift` adopts Apple's Reminders app schema (`@AppIntent(schema: .reminders.createReminder)`, with Kinwall lists as `.reminders.list` entities and items as `.reminders.reminder`). That's the one supported way for Siri to pass free text in a single sentence: Apple Intelligence's Siri understands "Add garlic to the grocery list in Kinwall" itself and hands over "garlic" and the list, matched on its name ("grocery list" finds Groceries), Groceries when no list is named. It needs iOS 27 with Apple Intelligence's Siri on; it's compiled only by Xcode 27 (Swift 6.4), so older Xcodes build the app without it. The schema's other fields (notes, due date, flags, tags, sections, location) are accepted and left out. Siri confirms on its own once the intent returns, so the intent returns only after the server hands back the new item.
-  - **"Added" means saved (fixed 2026-09-30):** the adds now go through `KinwallClient.addItem`, which returns only when the server answers with the item on that list and otherwise throws "Kinwall didn't save it. Try again in the app." The demo no longer says "Added": it says the item wasn't saved and to sign in. And a Keychain read that fails no longer counts as "signed out" for the demo check (`DemoFamily.isOn(family:demo:)`), so a real family's Siri add can't quietly fall into the demo. Signed out, Siri says "Kinwall isn't signed in on this iPhone." The Watch's list add works the same way: a failed add keeps the text, shows why in red and buzzes.
-  - **No doubles (2026-09-30):** the Siri adds (both App Shortcuts and the iOS 27 schema) send `?skipExisting=1` (kinwall servers from 2026-09-30 on; older ones just add). An item already open on the list isn't added again: Siri says "Garlic is already on Groceries." A ticked one is unticked: "Added Garlic back to Groceries." So "Add water and garlic to the grocery list in Kinwall" with garlic there adds only water. The Watch's and the app's own adds are unchanged.
-  - **Who added it:** on a grown-up's phone the widgets' key is shared (the widgets show the whole family), so Siri's adds used to show "Widgets on iPhone". The server now credits them to the grown-up whose sign-in made the key (when their phone knows **Whose device is this?**), the Watch's too, without making the key theirs; nothing to do on the phone. A kid's phone already credited the kid.
-  - **How Siri hears "Kinwall" (2026-09-30):** Siri kept hearing "quinoa". The app's Info.plist (app.json `ios.infoPlist`) now has `CFBundleSpokenName` "Kin Wall" and two `INAlternativeAppNames`, "Kin Wall" (hint "kin wall") and "Kinwall app" (hint "kin wall app"). Apple: App Shortcut phrases' `${applicationName}` matches the app's name and its synonyms (WWDC22 "Implement App Shortcuts with App Intents"; Technical Q&A QA1950 for the keys, "a small number" of alternatives, never the display name itself). Apple doesn't say whether synonyms count toward the 1,000-phrase budget; if Siri drops phrases, that's the first thing to check.
-  - **The widgets' key follows the family (fixed 2026-09-30):** the app used to keep the widgets' key (which Siri, the widgets and the Watch use) whenever it was for the same server, so after signing in to another household on that server Siri could add to the old one. `ensureWidgetKey` (`src/sharedKey.ts`) now asks `GET /api/me` with both keys and mints a new one, revoking the old, when the `householdId`s differ (kinwall servers from 2026-09-30 on) or the old key gets a 401; the Watch's key is replaced with it. Offline or an older server without `householdId`, the key is kept. `widgetKeyFits` in `src/api.ts`, tested in `test/widgetKey.test.ts`.
-  - **What's on today:** "What's on today in Kinwall" says what's left of today and how many chores are left, and shows it as a list.
-  - **What's next**, as before.
-  - **Start shopping:** "Start shopping in Kinwall" or "Start shopping at Neighborhood market in Kinwall" opens shopping mode on Groceries. The store rides along as `?store=` (the web app asks for the store until it reads that).
-  - **Mark a chore done:** "Mark Water plants done in Kinwall", with an optional **Who did it** that gets the points for an Anyone chore. The server's rules for the widgets' key apply: a device that belongs to one person can only tick theirs, and Kinwall's refusal is read out. That key is everyday access, so a chore that needs a parent's OK waits for one: Siri says "Marked Dishes done. It's waiting for a parent's OK.", and the chore drops out of Siri's list. The Chores widget and the Watch's My chores show such a chore ticked too (`ChoreDay.pending`, `isTicked`), so it isn't ticked twice.
-  - **Start the night screen:** "Start the Kinwall night screen" opens the app on the dim night clock (the event the header's 🌙 button sends).
-  - **What's for dinner (built 2026-10-08):** "What's for dinner in Kinwall" or "What's for dinner tonight in Kinwall" (`native/ios/FamilyIntents.swift`) reads today's meals from `GET /api/board?days=1` (`Board.meals`) and says tonight's dinner: "Dinner tonight is Tacos, at 6:00 PM." On an order night it names the restaurant from the binder (`GET /api/restaurants/{id}`) and how: "Dinner tonight is pickup from Pizza Palace." (delivery, "out at" for eating there). With no dinner planned it says the next meal still ahead today ("Nothing's planned for dinner tonight. Next today: Grilled cheese for lunch."), else "Nothing's planned for dinner tonight." With Meals off: "Meals are turned off in Kinwall." Read-only, with the widgets' key. The wording is KinwallKit `Dinner.spoken`, tested in `FamilyActionsTests`.
-  - **Log reading (built 2026-10-08):** "Log reading in Kinwall" or "Log my reading in Kinwall", then the **Book** (a `BookEntity`: the books someone is reading, `GET /api/trackers?kind=reading`, with the reader's name under each; on a device that belongs to someone, only theirs) and **Pages or minutes** (Siri asks "How many pages did you read?", or minutes for an audiobook). It moves the place in the book on (`PATCH /api/trackers/{id}`; the server logs the day) and says "Logged 20 pages of Holes for Maya. Now on page 120 of 240." At the last page it marks the book finished, as the app's Log pages sheet does. With Reading off: "Reading is turned off in Kinwall."
-  - **Vote in a poll (Shortcuts action, built 2026-10-08):** **Poll** (the family's open polls, `GET /api/polls?status=open`), **Choice** (only that poll's choices, through `@IntentParameterDependency`) and **Who's voting**. A phone that belongs to someone (`GET /api/me`) votes for them, as the server requires; on a shared one, it asks "Who's voting?". `PUT /api/polls/{id}/vote`, then "Maya voted for Tacos in Friday dinner?". Voting again changes the vote. With Polls off: "Polls are turned off in Kinwall."
-  - **Add an event (Shortcuts action, built 2026-10-08):** **Title**, **Starts** (a date and time), optional **Ends** (the family's usual event length later when left out, `GET /api/settings` `defaultEventMinutes`, an hour on older servers) and **Calendar** (the calendars this phone can add to, the family's default for new events first, `GET /api/calendars` `default: true`). It uses the app's own sign-in when the phone has one (a grown-up's phone: every calendar), else the widgets' key (the calendars walls and kids may add to); with no calendar it can add to, it says to sign in as a grown-up. `POST /api/events`, then "Added Soccer practice to Family on Saturday, October 10, 3:00 PM."
-  - **No Kinwall timer:** a "Start a Kinwall timer" action was considered and left out. Kinwall's timers belong to the device they're started on (kinwall's `docs/using/timers.md`): one started from Siri would never show on the wall or the Board, so it would only be a worse Clock timer.
-  - Signed out, each says "Kinwall isn't signed in on this iPhone. Open Kinwall and sign in first."; in the demo they read the demo family (tacos for dinner) and save nothing; a refusal from the server (another person's book on a kid's device) is read out in its own words.
+### Built and checked in the Simulator
 
-  - **Errors (fixed 2026-09-30):** an intent or entity query that couldn't reach the server used to crash the app: App Intents send a thrown error back over XPC, and a `URLError` carries the connection's `NWPath`, which XPC can't encode. Siri just failed, and the app also crashed at launch while Siri refreshed its list names. KinwallKit now throws `APIError.unreachable` ("Can't reach Kinwall right now.") instead, and a Keychain failure reads as one.
+- Now & Next, including the Lock Screen versions.
+- Today.
+- Chores left, as a ring.
+- Chores (interactive): Person (Everyone or one person), Include Anyone chores, and Only Anyone chores, which hides the other two. Tapping a chore completes it on the server. Set to a person, it credits them for Anyone chores; otherwise an Anyone chore opens the app on "Who did it?". A chore with an open checklist opens that checklist in the app.
+- List (interactive).
+- The widgets' own key, created with the server's device-key route and revoked on sign-out.
+- The demo: while **Try the demo** is open, every widget shows built-in sample data for the demo family, marked Demo (src/demo.ts sets `SharedKeychain.demoStore`; a real family's key always wins). Tapping a sample chore or item opens the demo instead of ticking it. Not yet checked on a device.
 
-  They run in the app's process with the widgets' key; the ones that open the app hand their link to the web app through the native module (`PendingLink`), so one that launches the app isn't lost. In the demo they answer from the demo family and save nothing (and the adds say so). Checked in the iOS 26.5 Simulator (iPhone 17 Pro): What's on today, Mark a chore done (with its chore and person pickers) and Night screen. The earlier "Couldn't find AppShortcutsProvider" came from the Simulator build being signed ad hoc, with no team; `scripts/sign-simulator.sh` re-signs it (README).
-- **Take now and Clock & next (built 2026-09-29):** Take now reads `GET /api/medications/due` with the widgets' key every 15 minutes; the Home Screen size has **Taken**, which marks the first dose (`MarkDoseIntent`). The medicines feature turned off (404) shows "Nothing due". Checked in the Simulator with the demo: both on the Home Screen, and Take now and Chores left on the Lock Screen.
-- **Watch: the rest of the plan (built 2026-12-05):**
-  - Today opens an event's details (time, leave-by, who, and the place, which opens Maps). Next event and Chores left complications open Today and My chores.
-  - My chores: checklist steps on the Watch, pull to refresh, and a person's own Watch picks its person from `GET /api/me` instead of asking.
-  - Lists work offline: ticks and adds are saved on the Watch first (KinwallKit `PendingListChanges`) and sent in order when Kinwall is back in reach; a change the server refuses is dropped and its reason shown in red. The last items seen are kept, so a list opens with no signal.
-  - Check-in is the whole check-in, not just sleep: feelings, the goal, the evening goal check with notes and How drained?, and last night's open questions until noon (`?date=`, which the iPhone widget doesn't use). KinwallKit `TempCheckAnswer` gained `goal`, `goalSkipped`, follow-up notes and `lastNightSkipped`; `TempCheck.lastNight`.
-  - Timers: the iPhone app sends its timer list (`CookingTimerState`, now with each timer's `key`) to the Watch in the WatchConnectivity application context next to the key (`WatchBridge.send`, on every page update, native Pause/Start and clear); the Watch's Pause/Start is a `sendMessage` the phone applies with `CookingTimerControls.change`. Chore timers started on the Watch live on the Watch (KinwallKit `WatchTimers`): the iPhone's web app doesn't show them, since its timers are its own.
-  - New pages Points, Messages and Family; new complications Groceries and Points this week, plus the watchOS 26 Groceries at the store widget; double tap; pairing with a code for a Watch with no iPhone. No server changes: the Watch's everyday-access key may already read all of it.
-- **Watch: Take now, transition warnings, meds complication (built 2026-09-29):**
-  - **Take now** is a fourth page in the Watch app: the doses due now with **Taken** and **Snooze** (10 minutes), straight to the server with the Watch's key (`POST /api/medications/{id}/doses`). A person's own Watch shows their medicines' names, as the server allows; otherwise "Medicine".
-  - **Transition warnings** (`targets/watch/Transitions.swift`): the Watch's person (picked on My chores) gets their transition reminders as local notifications, computed on the Watch from their next 24 hours of events (`KinwallKit TransitionWarnings`, the server's rule: before the leave-by time when they have leave-by on, else before the start). Rescheduled when the app opens and on background refresh about every 30 minutes. Limits: no push, so an event added elsewhere is only covered after the next refresh; watchOS keeps 64 pending notifications (48 used); in the background watchOS plays its own notification tap, and the distinct pattern (three rising taps) plays only while the app is frontmost; meal prep times aren't in the events API, so a meal counts from its start.
-  - **Take now complication:** the count of doses due, never names.
-  - Checked in the Simulator against a local Kinwall server with the demo family's names (a paired iPhone 17 and Watch, the phone paired as Maya's): the Watch got its own key (owner Maya), Today and My chores show her day, Check-in's one tap saved her sleep, Take now's Snooze took the dose off the due list, and a warning scheduled for 5 minutes before a new event of hers fired on time with the three-tap pattern (WatchKit logged the three haptics).
-- **Daily check-in and Energy battery (built 2026-09-29), health data:** `targets/widgets/HealthWidgets.swift`.
-  - **Whose:** the widgets' key is an everyday-access device key that inherits the owner of the app's sign-in (the pairing's or OAuth approval's "Who uses it"). When that owner is a person, it's their own device and the widgets work for them; the server allows exactly that (`GET/PUT /api/members/{id}/temp-check`, `GET /api/members/{id}/battery` accept a display key whose owner is the member). A shared key (owner `shared`, a wall or a parent's phone left on the whole family) shows "Only on a person's own device"; the on-device "Show only" filter isn't ownership. A parent's phone can't pick a kid: that would need the parent's admin key in the shared Keychain, and the widgets deliberately never get the app's rotating sign-in. A parent sets their own phone's "Who uses it" to themselves to get their own check-in.
-  - **Daily check-in** (medium, interactive): morning "How did you sleep?" (five faces), then a few feelings (their own first), then "Goal for today?", which opens the app (a widget can't take typing; the web app opens the check-in once it reads `#/home?checkin=<member>`). In the evening, once their evening time has passed: "Did you finish your goal?" (Yes, Partly, Not today) and, with the battery on, "How drained do you feel?" (Full, OK, Low, Empty). Then a quiet "Checked in". Each tap goes straight to the server (`TempCheckAnswerIntent`) and reloads the battery. Nothing is kept beyond the entry on show.
-  - **Energy battery:** small shows the level and word ("62% · Good by this evening"); medium adds the top two reasons and the heads-up for today or tomorrow. The Lock Screen (circular) is the gauge only, no reasons and no name, always: nothing to read over a shoulder, so it needs no opt-in. Off: "Turn on the Energy battery in Temp check settings." Refreshes every 3 hours and after a check-in answer. Text is privacy-sensitive, so a locked iPhone redacts it.
-  - **Watch:** a Check-in page with a one-tap "How did you sleep?", and an Energy complication (gauge only), both with the Watch's own key, which inherits the iPhone sign-in's owner the same way.
-  - In the demo, both show Maya's (the web demo's battery numbers); taps open the demo instead of saving. Checked in the Simulator with the demo: both in the widget gallery and on the Home Screen. Answering against a real server is build-only here (no paired family in the Simulator).
-- **Spotlight (built 2026-09-29):** the family's recipes, lists and contacts, by name with a short line ("Recipe · 35 min · …", "Shopping list · 12 left", "Contact · Grandparent"), never notes, phone numbers, addresses or health entries. `src/spotlight.ts` fetches them with the widgets' key when the app opens or comes back (at most every 10 minutes) and hands them to `modules/kinwall-native/ios/Spotlight.swift`, which replaces the app's items; sign-out clears them. The demo shows a few of the demo family's. Each item's identifier is its app link, so a tap opens its page (`native/ios/AppHooks.swift`). The web app opens Lists on the list (`?list=`); a recipe or contact opens Meals or Contacts until it reads `?recipe=` and `?contact=`. Checked in the Simulator: "Rosa" finds Grandma Rosa and the tap opens Contacts.
-- **Next:** install on a real iPhone and Watch; check Siri, reminder taps and complications there.
+### Widget settings use only strings and switches
+
+In the Simulator, a custom AppEntity or AppEnum saved in a widget's settings read back empty, so the person and the list are saved as ids chosen from a dynamic options list. Switches can hide rows (Only Anyone chores hides Person); a string or enum choice can't be relied on for that.
+
+### Event reminders on the device
+
+The app schedules each event's reminders (its own times, or the household default) as local notifications for the next 48 hours, with the same wording as the server's push, and a tap opens the event. It refreshes when the app opens, goes to the background, and a few times a day in the background. Permission is asked once per install, a couple of seconds after the signed-in page opens (over the family's Home, not the change from the sign-in screen); on Android 13 and later too, where the system reports "denied" until the app has asked. After a "Don't allow" it isn't asked again on each launch. A reminder arrives on time with the server's wording. Every event is included for now; the per-person filter that web push has is a follow-up (the Focus filter below can quiet other people's).
+
+### Reminders with buttons (iPhone)
+
+`src/reminders.ts` sets three notification categories, and `native/ios/NotificationActions.swift` runs their buttons in the background without opening the app, with the widgets' own key (a delegate of expo-notifications' `NotificationCenterManager`, registered at launch in `AppHooks`):
+- **Event reminders:** **Snooze 10 min** (a copy 10 minutes later, id `snz:…`, which a refresh leaves alone and sign-out clears) and **Open** (opens the event, like a tap).
+- **Medicine reminders:** new on the device. On a person's own iPhone (the widgets' key's owner, `GET /api/me`), each dose of theirs still to come today (`GET /api/members/{id}/medications?days=1`, the server's own times) and tomorrow's from the schedule, at its time: "Time for your medicine", "8:00 AM dose". Never the medicine's name: the per-device names choice lives with the web push settings, which the app can't read, so the Lock Screen stays generic. "When I start my day" doses are left out (the device can't know when the day starts). **Taken** and **Snooze 10 min** are the Live Activity's `MarkDoseActivityIntent` (`POST /api/medications/{id}/doses`), which also ends that dose's Live Activity; a snooze also brings the reminder back in 10 minutes.
+- **Chore reminder:** new on the device, off by default: iPhone **Settings → Kinwall → Chore nudge** and its time (7:00 AM to 7:00 PM). Once a day, on a person's own iPhone, the server's wording ("2 chores left today", the first three titles). **Done** only when it's a single chore without an open checklist (`POST /api/chores/{id}/complete`); otherwise a tap opens Chores.
+- If Taken or Done can't be saved (offline, signed out), the reminder comes straight back with "Didn't save. Try again, or open Kinwall." A saved one reloads the widgets.
+- **Time Sensitive** (leave-by and medicine break through a Focus and the Scheduled Summary): needs the `com.apple.developer.usernotifications.time-sensitive` entitlement, which the Personal Team's profile doesn't carry (checked 2026-09-30: signing with it fails, "Provisioning profile … doesn't include the Time Sensitive Notifications capability"). So it's off by default: `KINWALL_PUSH=1` (a paid team) or `KINWALL_TIME_SENSITIVE=1` at prebuild adds the entitlement and sets `KinwallTimeSensitive` in Info.plist, and only then does `modules/kinwall-native/ios/Reminders.swift` mark them `.timeSensitive`. Without it they're ordinary notifications.
+- Android has the same buttons, medicine reminders and Chore reminder (built 2026-09-30): see [Android](#android).
+- Build-only so far; to check on an iPhone: each button from the Lock Screen with the app closed, a failed Taken in airplane mode, and the Chore reminder setting.
+
+### Focus filter (iPhone)
+
+In iPhone **Settings → Focus → a Focus → Add Filter → Kinwall** (`native/ios/FocusFilter.swift`, `SetFocusFilterIntent`, no entitlement). Two switches:
+- **Only my reminders:** event reminders for events that have people tagged and don't include this iPhone's person are tagged `others` (`filterCriteria`, set by `Reminders.swift` after scheduling) and the filter's `notificationFilterPredicate` keeps them quiet. Family events (nobody tagged) and medicine, chore and cooking notifications always come through. Now & Next and Today show only this person's events and family ones. A shared iPhone (no person) is unaffected.
+- **Hide health widgets:** Take now, Check-in and Energy show "Hidden during this Focus".
+- Saved as KinwallKit `FocusSettings` in the shared Keychain group (`family.kinwall.focus`), which the widgets read; iOS runs the filter again with both off when the Focus ends, which clears it. Build-only so far.
+
+### Smart Stack relevance (iPhone)
+
+Now & Next (and Today and Chores left, which share its entries) rise over the hour before the next leave-by time or start; Take now is up top while a dose is due (and not while a Focus hides it); Chores rises a little while any are left (`TimelineEntryRelevance`).
+
+### Watch app (first pass, since extended below)
+
+The iPhone app creates an "Apple Watch" key and sends it over WatchConnectivity; the Watch keeps it in its own Keychain. Screens: Today (Now & Next with the countdown, then later today), My chores (asked whose Watch it is once; a person's own Watch now picks its person itself, below; Anyone chores count for that person, haptic on tick), Lists (tick items, add by dictation or Scribble). Checked in the Simulator: the key arrives from the iPhone, Today shows live data, a chore ticked on the Watch is credited to the Watch's person, and list items tick off.
+
+### Watch loading
+
+Each page reloads when it's scrolled to, keeping what it shows meanwhile. My chores, Today and Lists open with what they last loaded (KinwallKit `WatchCache`, today's only) and refresh it, so a launch isn't blank; with nothing kept yet, a page says what it's loading ("Loading chores…"). My chores shows an empty state when the family has no members. My chores and Check-in show a connection error with **Try again** when a request fails, rather than leaving the spinner running.
+
+### Watch Lists
+
+When there are no active lists (including when all lists are archived), the page shows “No lists yet” once loading finishes. Lists turned off and connection errors keep their own messages.
+
+### Watch complications
+
+Next event (rectangular with the leave-by countdown, inline, corner) and Chores left (circular gauge), reading the Board with the Watch's key from the shared Keychain group. Built and embedded; not yet placed on a watch face in the Simulator.
+
+### Siri and Shortcuts
+
+App Shortcuts that work without setup, in `native/ios/SiriIntents.swift`, with lists, people, today's chores and stores as entities Siri can match in a phrase (by their plain name too, without the emoji):
+- **Add to a list:** "Add to Groceries in Kinwall", "Add something to Groceries in Kinwall", "Add to the grocery list in Kinwall", "Add something to the grocery list in Kinwall", "Add to my Kinwall list" or "Add something to Kinwall" (Siri asks what to add; Groceries unless you name another list).
+- **Add to Kinwall (built 2026-10-07):** a Shortcuts and share action with no Siri phrase (it needs a photo or text, which Siri can't take by voice; its old phrase "Add to Kinwall with Kinwall" was dropped on 2026-10-08 to free the slot). The Shortcuts action takes **What it is** (Automatic, Recipe, Restaurant, Book, Event), a **Photo** (an `IntentFile`; Shortcuts' image-only filter is iOS 18+) **Text or link** (a `String`, which Shortcuts fills from URLs too) and an optional **Calendar** (an entity listing the calendars the app's sign-in can add to; with one, an event is saved there with `save: true`), sends them to `POST /api/share` as the share sheet does (barcode, Vision, the Apple Intelligence guess, else "What is this?"), signed in as the app is (never the widgets' key), and returns Kinwall's line as the dialog and a `family.kinwall.app:/open?to=shared&link=…` URL that opens the app at it.
+- **Add a grocery in one sentence (built 2026-09-30, phrases widened the same day):** seven phrases, each adding to Groceries and saying "Added Milk to Groceries.":
+  - "Add milk to Kinwall"
+  - "Add milk to my Kinwall list"
+  - "Add milk to the grocery list in Kinwall"
+  - "Add milk to my grocery list in Kinwall"
+  - "Add milk to groceries in Kinwall"
+  - "Add milk to the shopping list in Kinwall"
+  - "Put milk on the grocery list in Kinwall"
+
+  Siri's flexible matching (iOS 17 and later, not on Apple Watch) also takes close wordings of these. It works only for items the family has added before: an App Shortcut phrase can hold an entity but never free text, so the item is an `ItemEntity` from the groceries catalog (`GET /api/lists/remembered`, which the widgets' key may read). Siri gets the 111 most used (`RememberedItem.siriCap`, then the most recent), each answering to its name without the emoji ("Milk 🥛" is "milk"). Apple allows 1,000 App Shortcut phrases per app and language, each parameter value counting once per phrase it's in. KinwallKit's `SiriBudget` keeps the total at 900 or less: 20 plain phrases, 2 list phrases × 20 lists, 1 store phrase × 20 stores, 1 chore phrase × 40 chores (the entity queries suggest at most those), and the 780 left over split across the 7 item phrases, 111 items each. Its phrase counts must match `KinwallShortcuts`; a test checks the sum. Siri refreshes them at launch and whenever the app comes back (`updateAppShortcutParameters()`), live from the server like the other entities. A new item, or one past the 111, uses "Add to the grocery list in Kinwall" and then the item (or, on iOS 27, the Reminders schema below). The add is the normal list add, so the server fills in the remembered store and aisle; nothing edits the catalog (a kid's device can add without changing it).
+- **Any item in one sentence, iOS 27 (built 2026-09-30):** `native/ios/ReminderSchema.swift` adopts Apple's Reminders app schema (`@AppIntent(schema: .reminders.createReminder)`, with Kinwall lists as `.reminders.list` entities and items as `.reminders.reminder`). That's the one supported way for Siri to pass free text in a single sentence: Apple Intelligence's Siri understands "Add garlic to the grocery list in Kinwall" itself and hands over "garlic" and the list, matched on its name ("grocery list" finds Groceries), Groceries when no list is named. It needs iOS 27 with Apple Intelligence's Siri on; it's compiled only by Xcode 27 (Swift 6.4), so older Xcodes build the app without it. The schema's other fields (notes, due date, flags, tags, sections, location) are accepted and left out. Siri confirms on its own once the intent returns, so the intent returns only after the server hands back the new item.
+- **"Added" means saved (fixed 2026-09-30):** the adds now go through `KinwallClient.addItem`, which returns only when the server answers with the item on that list and otherwise throws "Kinwall didn't save it. Try again in the app." The demo no longer says "Added": it says the item wasn't saved and to sign in. And a Keychain read that fails no longer counts as "signed out" for the demo check (`DemoFamily.isOn(family:demo:)`), so a real family's Siri add can't quietly fall into the demo. Signed out, Siri says "Kinwall isn't signed in on this iPhone." The Watch's list add works the same way: a failed add keeps the text, shows why in red and buzzes.
+- **No doubles (2026-09-30):** the Siri adds (both App Shortcuts and the iOS 27 schema) send `?skipExisting=1` (kinwall servers from 2026-09-30 on; older ones just add). An item already open on the list isn't added again: Siri says "Garlic is already on Groceries." A ticked one is unticked: "Added Garlic back to Groceries." So "Add water and garlic to the grocery list in Kinwall" with garlic there adds only water. The Watch's and the app's own adds are unchanged.
+- **Who added it:** on a grown-up's phone the widgets' key is shared (the widgets show the whole family), so Siri's adds used to show "Widgets on iPhone". The server now credits them to the grown-up whose sign-in made the key (when their phone knows **Whose device is this?**), the Watch's too, without making the key theirs; nothing to do on the phone. A kid's phone already credited the kid.
+- **How Siri hears "Kinwall" (2026-09-30):** Siri kept hearing "quinoa". The app's Info.plist (app.json `ios.infoPlist`) now has `CFBundleSpokenName` "Kin Wall" and two `INAlternativeAppNames`, "Kin Wall" (hint "kin wall") and "Kinwall app" (hint "kin wall app"). Apple: App Shortcut phrases' `${applicationName}` matches the app's name and its synonyms (WWDC22 "Implement App Shortcuts with App Intents"; Technical Q&A QA1950 for the keys, "a small number" of alternatives, never the display name itself). Apple doesn't say whether synonyms count toward the 1,000-phrase budget; if Siri drops phrases, that's the first thing to check.
+- **The widgets' key follows the family (fixed 2026-09-30):** the app used to keep the widgets' key (which Siri, the widgets and the Watch use) whenever it was for the same server, so after signing in to another household on that server Siri could add to the old one. `ensureWidgetKey` (`src/sharedKey.ts`) now asks `GET /api/me` with both keys and mints a new one, revoking the old, when the `householdId`s differ (kinwall servers from 2026-09-30 on) or the old key gets a 401; the Watch's key is replaced with it. Offline or an older server without `householdId`, the key is kept. `widgetKeyFits` in `src/api.ts`, tested in `test/widgetKey.test.ts`.
+- **What's on today:** "What's on today in Kinwall" says what's left of today and how many chores are left, and shows it as a list.
+- **What's next**, as before.
+- **Start shopping:** "Start shopping in Kinwall" or "Start shopping at Neighborhood market in Kinwall" opens shopping mode on Groceries. The store rides along as `?store=` (the web app asks for the store until it reads that).
+- **Mark a chore done:** "Mark Water plants done in Kinwall", with an optional **Who did it** that gets the points for an Anyone chore. The server's rules for the widgets' key apply: a device that belongs to one person can only tick theirs, and Kinwall's refusal is read out. That key is everyday access, so a chore that needs a parent's OK waits for one: Siri says "Marked Dishes done. It's waiting for a parent's OK.", and the chore drops out of Siri's list. The Chores widget and the Watch's My chores show such a chore ticked too (`ChoreDay.pending`, `isTicked`), so it isn't ticked twice.
+- **Start the night screen:** "Start the Kinwall night screen" opens the app on the dim night clock (the event the header's 🌙 button sends).
+- **What's for dinner (built 2026-10-08):** "What's for dinner in Kinwall" or "What's for dinner tonight in Kinwall" (`native/ios/FamilyIntents.swift`) reads today's meals from `GET /api/board?days=1` (`Board.meals`) and says tonight's dinner: "Dinner tonight is Tacos, at 6:00 PM." On an order night it names the restaurant from the binder (`GET /api/restaurants/{id}`) and how: "Dinner tonight is pickup from Pizza Palace." (delivery, "out at" for eating there). With no dinner planned it says the next meal still ahead today ("Nothing's planned for dinner tonight. Next today: Grilled cheese for lunch."), else "Nothing's planned for dinner tonight." With Meals off: "Meals are turned off in Kinwall." Read-only, with the widgets' key. The wording is KinwallKit `Dinner.spoken`, tested in `FamilyActionsTests`.
+- **Log reading (built 2026-10-08):** "Log reading in Kinwall" or "Log my reading in Kinwall", then the **Book** (a `BookEntity`: the books someone is reading, `GET /api/trackers?kind=reading`, with the reader's name under each; on a device that belongs to someone, only theirs) and **Pages or minutes** (Siri asks "How many pages did you read?", or minutes for an audiobook). It moves the place in the book on (`PATCH /api/trackers/{id}`; the server logs the day) and says "Logged 20 pages of Holes for Maya. Now on page 120 of 240." At the last page it marks the book finished, as the app's Log pages sheet does. With Reading off: "Reading is turned off in Kinwall."
+- **Vote in a poll (Shortcuts action, built 2026-10-08):** **Poll** (the family's open polls, `GET /api/polls?status=open`), **Choice** (only that poll's choices, through `@IntentParameterDependency`) and **Who's voting**. A phone that belongs to someone (`GET /api/me`) votes for them, as the server requires; on a shared one, it asks "Who's voting?". `PUT /api/polls/{id}/vote`, then "Maya voted for Tacos in Friday dinner?". Voting again changes the vote. With Polls off: "Polls are turned off in Kinwall."
+- **Add an event (Shortcuts action, built 2026-10-08):** **Title**, **Starts** (a date and time), optional **Ends** (the family's usual event length later when left out, `GET /api/settings` `defaultEventMinutes`, an hour on older servers) and **Calendar** (the calendars this phone can add to, the family's default for new events first, `GET /api/calendars` `default: true`). It uses the app's own sign-in when the phone has one (a grown-up's phone: every calendar), else the widgets' key (the calendars walls and kids may add to); with no calendar it can add to, it says to sign in as a grown-up. `POST /api/events`, then "Added Soccer practice to Family on Saturday, October 10, 3:00 PM."
+- **No Kinwall timer:** a "Start a Kinwall timer" action was considered and left out. Kinwall's timers belong to the device they're started on (kinwall's `docs/using/timers.md`): one started from Siri would never show on the wall or the Board, so it would only be a worse Clock timer.
+- Signed out, each says "Kinwall isn't signed in on this iPhone. Open Kinwall and sign in first."; in the demo they read the demo family (tacos for dinner) and save nothing; a refusal from the server (another person's book on a kid's device) is read out in its own words.
+
+- **Errors (fixed 2026-09-30):** an intent or entity query that couldn't reach the server used to crash the app: App Intents send a thrown error back over XPC, and a `URLError` carries the connection's `NWPath`, which XPC can't encode. Siri just failed, and the app also crashed at launch while Siri refreshed its list names. KinwallKit now throws `APIError.unreachable` ("Can't reach Kinwall right now.") instead, and a Keychain failure reads as one.
+
+They run in the app's process with the widgets' key; the ones that open the app hand their link to the web app through the native module (`PendingLink`), so one that launches the app isn't lost. In the demo they answer from the demo family and save nothing (and the adds say so). Checked in the iOS 26.5 Simulator (iPhone 17 Pro): What's on today, Mark a chore done (with its chore and person pickers) and Night screen. The earlier "Couldn't find AppShortcutsProvider" came from the Simulator build being signed ad hoc, with no team; `scripts/sign-simulator.sh` re-signs it (README).
+
+### Take now and Clock & next
+
+Take now reads `GET /api/medications/due` with the widgets' key every 15 minutes; the Home Screen size has **Taken**, which marks the first dose (`MarkDoseIntent`). The medicines feature turned off (404) shows "Nothing due". Checked in the Simulator with the demo: both on the Home Screen, and Take now and Chores left on the Lock Screen.
+
+### Watch: event details, offline Lists, Timers and more
+
+- Today opens an event's details (time, leave-by, who, and the place, which opens Maps). Next event and Chores left complications open Today and My chores.
+- My chores: checklist steps on the Watch, pull to refresh, and a person's own Watch picks its person from `GET /api/me` instead of asking.
+- Lists work offline: ticks and adds are saved on the Watch first (KinwallKit `PendingListChanges`) and sent in order when Kinwall is back in reach; a change the server refuses is dropped and its reason shown in red. The last items seen are kept, so a list opens with no signal.
+- Check-in is the whole check-in, not just sleep: feelings, the goal, the evening goal check with notes and How drained?, and last night's open questions until noon (`?date=`, which the iPhone widget doesn't use). KinwallKit `TempCheckAnswer` gained `goal`, `goalSkipped`, follow-up notes and `lastNightSkipped`; `TempCheck.lastNight`.
+- Timers: the iPhone app sends its timer list (`CookingTimerState`, now with each timer's `key`) to the Watch in the WatchConnectivity application context next to the key (`WatchBridge.send`, on every page update, native Pause/Start and clear); the Watch's Pause/Start is a `sendMessage` the phone applies with `CookingTimerControls.change`. Chore timers started on the Watch live on the Watch (KinwallKit `WatchTimers`): the iPhone's web app doesn't show them, since its timers are its own.
+- New pages Points, Messages and Family; new complications Groceries and Points this week, plus the watchOS 26 Groceries at the store widget; double tap; pairing with a code for a Watch with no iPhone. No server changes: the Watch's everyday-access key may already read all of it.
+
+### Watch: Take now, transition warnings, meds complication
+
+- **Take now** is a fourth page in the Watch app: the doses due now with **Taken** and **Snooze** (10 minutes), straight to the server with the Watch's key (`POST /api/medications/{id}/doses`). A person's own Watch shows their medicines' names, as the server allows; otherwise "Medicine".
+- **Transition warnings** (`targets/watch/Transitions.swift`): the Watch's person (picked on My chores) gets their transition reminders as local notifications, computed on the Watch from their next 24 hours of events (`KinwallKit TransitionWarnings`, the server's rule: before the leave-by time when they have leave-by on, else before the start). Rescheduled when the app opens and on background refresh about every 30 minutes. Limits: no push, so an event added elsewhere is only covered after the next refresh; watchOS keeps 64 pending notifications (48 used); in the background watchOS plays its own notification tap, and the distinct pattern (three rising taps) plays only while the app is frontmost; meal prep times aren't in the events API, so a meal counts from its start.
+- **Take now complication:** the count of doses due, never names.
+- Checked in the Simulator against a local Kinwall server with the demo family's names (a paired iPhone 17 and Watch, the phone paired as Maya's): the Watch got its own key (owner Maya), Today and My chores show her day, Check-in's one tap saved her sleep, Take now's Snooze took the dose off the due list, and a warning scheduled for 5 minutes before a new event of hers fired on time with the three-tap pattern (WatchKit logged the three haptics).
+
+### Daily check-in and Energy battery
+
+Built 2026-09-29. These show health data.
+
+`targets/widgets/HealthWidgets.swift`.
+- **Whose:** the widgets' key is an everyday-access device key that inherits the owner of the app's sign-in (the pairing's **Who uses this device?**, or **Whose device is this?** on the sign-in consent screen). When that owner is a person, it's their own device and the widgets work for them; the server allows exactly that (`GET/PUT /api/members/{id}/temp-check`, `GET /api/members/{id}/battery` accept a display key whose owner is the member). A shared key (owner `shared`, a wall or a parent's phone left on the whole family) shows "Only on a person's own device"; the on-device "Show only" filter isn't ownership. A parent's phone can't pick a kid: that would need the parent's admin key in the shared Keychain, and the widgets deliberately never get the app's rotating sign-in. A parent picks themselves under **Settings → General → This device → Whose device is this?** to get their own check-in.
+- **Daily check-in** (medium, interactive): morning "How did you sleep?" (five faces), then a few feelings (their own first), then "Goal for today?", which opens the app (a widget can't take typing; the web app opens the check-in once it reads `#/home?checkin=<member>`). In the evening, once their evening time has passed: "Did you finish your goal?" (Yes, Partly, Not today) and, with the battery on, "How drained do you feel?" (Full, OK, Low, Empty). Then a quiet "Checked in". Each tap goes straight to the server (`TempCheckAnswerIntent`) and reloads the battery. Nothing is kept beyond the entry on show.
+- **Energy battery:** small shows the level and word ("62% · Good by this evening"); medium adds the top two reasons and the heads-up for today or tomorrow. The Lock Screen (circular) is the gauge only, no reasons and no name, always: nothing to read over a shoulder, so it needs no opt-in. Off: "Turn on the Energy battery in Temp check settings." Refreshes every 3 hours and after a check-in answer. Text is privacy-sensitive, so a locked iPhone redacts it.
+- **Watch:** a Check-in page with a one-tap "How did you sleep?", and an Energy complication (gauge only), both with the Watch's own key, which inherits the iPhone sign-in's owner the same way.
+- In the demo, both show Maya's (the web demo's battery numbers); taps open the demo instead of saving. Checked in the Simulator with the demo: both in the widget gallery and on the Home Screen. Answering against a real server is build-only here (no paired family in the Simulator).
+
+### Spotlight
+
+The family's recipes, lists and contacts, by name with a short line ("Recipe · 35 min · …", "Shopping list · 12 left", "Contact · Grandparent"), never notes, phone numbers, addresses or health entries. `src/spotlight.ts` fetches them with the widgets' key when the app opens or comes back (at most every 10 minutes) and hands them to `modules/kinwall-native/ios/Spotlight.swift`, which replaces the app's items; sign-out clears them. The demo shows a few of the demo family's. Each item's identifier is its app link, so a tap opens its page (`native/ios/AppHooks.swift`). The web app opens Lists on the list (`?list=`); a recipe or contact opens Meals or Contacts until it reads `?recipe=` and `?contact=`. Checked in the Simulator: "Rosa" finds Grandma Rosa and the tap opens Contacts.
+
+### Still to check on real devices
+
+Install on a real iPhone and Watch; check Siri, reminder taps and complications there.
 
 ## Android
 
@@ -294,7 +396,7 @@ One channel per purpose (`modules/kinwall-native/android` `Channels.kt`), each t
 | **Event reminders** | `reminders` (unchanged) | High | Event reminders, with **Snooze 10 min** and **Open** |
 | **Leave-by** | `leave_by` (new) | High | The leave-by and start-prep countdowns, and "Leave by…" reminders. Off on a phone that had turned off the old countdowns channel, where they used to be |
 | **Medicine** | `medicine` (new) | High | Medicine reminders (**Taken**, **Snooze 10 min**) and the due-dose countdown |
-| **Chores** | `chores` (new) | Off | The chore nudge. Turning the channel on is the opt-in (iPhone uses Settings → Kinwall); it comes at 8:00 AM |
+| **Chores** | `chores` (new) | Off | The Chore reminder. Turning the channel on is the opt-in (iPhone uses Settings → Kinwall); it comes at 8:00 AM |
 | **Timers and countdowns** | `countdowns` (unchanged) | Default | The cooking timer's countdown, a range's "Check it", and the shopping trip |
 | **Cooking timers** | `cooking_timers` (unchanged) | High, alarm sound | A timer that's up |
 
@@ -304,7 +406,7 @@ Each countdown kind posts in a notification group of its own, so Android's auto-
 
 ### Reminder buttons
 
-The same categories as iPhone (`src/reminders.ts`), now on both platforms, with the same medicine reminders and chore nudge (`src/reminderPlans.ts`) on a person's own phone (the widgets' key's owner, `GET /api/me`). Medicine text stays generic ("Time for your medicine", "8:00 AM dose"). The buttons run in `ReminderActions.kt` without opening the app: expo-notifications sends its events to the app's highest-priority receiver for its action (its own has -1), so `ReminderActions`, a subclass of its `NotificationsService` at priority 0, gets them, handles Snooze, Taken and Done, and passes everything else on. Taken and Snooze are `POST /api/medications/{id}/doses` (the due-dose countdown for the same dose follows), Done is `POST /api/chores/{id}/complete`, with the widgets' key. A snooze is a copy 10 minutes later (`snz:…`); a Taken or Done that can't be saved comes straight back with "Didn't save. Try again, or open Kinwall." Open, and a tap, open the event as before.
+The same categories as iPhone (`src/reminders.ts`), now on both platforms, with the same medicine reminders and Chore reminder (`src/reminderPlans.ts`) on a person's own phone (the widgets' key's owner, `GET /api/me`). Medicine text stays generic ("Time for your medicine", "8:00 AM dose"). The buttons run in `ReminderActions.kt` without opening the app: expo-notifications sends its events to the app's highest-priority receiver for its action (its own has -1), so `ReminderActions`, a subclass of its `NotificationsService` at priority 0, gets them, handles Snooze, Taken and Done, and passes everything else on. Taken and Snooze are `POST /api/medications/{id}/doses` (the due-dose countdown for the same dose follows), Done is `POST /api/chores/{id}/complete`, with the widgets' key. A snooze is a copy 10 minutes later (`snz:…`); a Taken or Done that can't be saved comes straight back with "Didn't save. Try again, or open Kinwall." Open, and a tap, open the event as before.
 
 ### Widgets
 
@@ -313,7 +415,7 @@ Four, rendered from JavaScript (`src/widgets.tsx`, [`react-native-android-widget
 | Widget | Size | What it does |
 |---|---|---|
 | **Now & Next** (`Kinwall`) | 3×2 | As before: now, next with the leave-by time, chores left |
-| **Chores** | 3×3 | Today's chores, ones left first. Its settings (touch and hold → the pencil) pick a person or Everyone; by default the phone's own person, else Everyone. A tap ticks it (`POST /api/chores/{id}/complete`); an Anyone chore credits the widget's person, or opens the app on "Who did it?" when it's set to Everyone; one with an open checklist opens that checklist. A chore waiting for a parent's OK (`pending`, from the widgets' key) shows ✅ with the done ones and isn't counted as left, as on iPhone, and a tap opens Chores instead of ticking it again; the chore nudge leaves it out too |
+| **Chores** | 3×3 | Today's chores, ones left first. Its settings (touch and hold → the pencil) pick a person or Everyone; by default the phone's own person, else Everyone. A tap ticks it (`POST /api/chores/{id}/complete`); an Anyone chore credits the widget's person, or opens the app on "Who did it?" when it's set to Everyone; one with an open checklist opens that checklist. A chore waiting for a parent's OK (`pending`, from the widgets' key) shows ✅ with the done ones and isn't counted as left, as on iPhone, and a tap opens Chores instead of ticking it again; the Chore reminder leaves it out too |
 | **List** | 3×3 | Groceries (the family's default Groceries list, else the first Groceries-type list, else one named Groceries, else the first shopping list), or a list picked in its settings. Tap an item to tick it; **+ Add** opens the list in the app, where the add field is |
 | **Take now** | 2×2 | How many medicines are due now (`GET /api/medications/due`). Never their names: a count and "Medicine" only |
 
@@ -328,7 +430,7 @@ Four, rendered from JavaScript (`src/widgets.tsx`, [`react-native-android-widget
 - **Launcher shortcuts** (touch and hold the icon; `res/xml/kinwall_shortcuts.xml`): **Add to Groceries**, **Start shopping**, **My chores**, **Night screen**. They open `family.kinwall.app:/open?to=groceries`, `?to=groceries/shop`, `?to=chores` and `?to=night`. A shortcut can't know the list's id, so the app looks up Groceries (the same pick as the List widget) with the widgets' key; signed out, offline or in the demo it opens Lists.
 - **Quick Settings tiles** (`Tiles.kt`): **Add to Groceries** and **Night screen**, from the Quick Settings editor. On Android 13 and later the page can offer one: `window.kinwallNative.quickSettingsTiles` is true, and `{ type: 'addTile', tile: 'groceries' | 'night' }` asks Android (`requestAddTileService`), which shows its own prompt. Optional; the web app doesn't send it yet.
 
-Checked on the Pixel emulator (Android 16): the channels are created (Chores off), the countdowns post on Leave-by and Timers and countdowns in their own groups and stay out of Android's auto-bundle, expo-notifications resolves `ReminderActions` ahead of its own receiver and scheduled reminders still arrive through it, the four widgets show in the picker with their previews and descriptions, the Chores widget shows the demo family and switches to the dark palette with the system's dark theme, the four shortcuts are registered, and the Groceries tile opens the app. To check on a phone with a real family: each reminder button with the app closed (and in airplane mode, to see a failed Taken come back), the chore nudge after turning on the Chores channel, ticking in the Chores and List widgets, the Override Do Not Disturb switch on Medicine, and the Live Update chip now that the countdowns are grouped.
+Checked on the Pixel emulator (Android 16): the channels are created (Chores off), the countdowns post on Leave-by and Timers and countdowns in their own groups and stay out of Android's auto-bundle, expo-notifications resolves `ReminderActions` ahead of its own receiver and scheduled reminders still arrive through it, the four widgets show in the picker with their previews and descriptions, the Chores widget shows the demo family and switches to the dark palette with the system's dark theme, the four shortcuts are registered, and the Groceries tile opens the app. To check on a phone with a real family: each reminder button with the app closed (and in airplane mode, to see a failed Taken come back), the Chore reminder after turning on the Chores channel, ticking in the Chores and List widgets, the Override Do Not Disturb switch on Medicine, and the Live Update chip now that the countdowns are grouped.
 
 ## A sensible first pass
 
@@ -344,54 +446,3 @@ Checked on the Pixel emulator (Android 16): the channels are created (Chores off
 - **M5 (Siri):**
   - Add to a list, What's next, and Complete a chore.
   - These double as the actions behind the interactive widgets.
-
-
-### Personal Watch check-in setup
-
-On the iPhone, sign in to your family and choose yourself under **Settings → This device → Whose device is this?**. Return to the iPhone app, then open Kinwall on the Watch. The app replaces an older shared Watch key automatically; the Watch reloads when its new key arrives. The server update must be deployed before installing this app update. Both changes are required for an existing parent’s Watch.
-
-Personal Watch keys stay everyday-access: they can answer their owner’s check-in, not another person’s. Shared widgets keep showing the family. The server invalidates personal derived keys when the parent sign-in changes owners, and revoking the phone sign-in revokes its Watch too. No database migration or reassignment of existing keys is needed.
-
-### Paid-team notification delivery
-
-Official TestFlight/App Store builds now register ordinary APNs alerts as well as Live Activity
-push tokens. Hosted needs the matching server/controller deployment and APNs secrets. Family
-messages, summaries, list updates and other enabled notifications share the browser notification
-preferences in Settings. Event reminders stay local; native registrations disable remote event
-copies. Once APNs registration is confirmed, medicine and chore reminders use the server and their
-old local copies are removed on refresh. Without configured APNs, local scheduling continues.
-Signing out unregisters the token before revoking the sign-in; revoking an OAuth grant also removes
-its subscriptions. Background leave-by/prep activities and ordinary notifications need separate
-real-device checks. Simulator/prebuild success does not prove APNs delivery or passkey support.
-
-
-### Medicine activities while the iPhone app is closed
-
-Medicine push-to-start uses the existing ActivityKit token channel, independently of `leaveByPush`.
-Signing out or changing servers retires the old server's start registration after any in-flight
-registration, before discarding the old sign-in, and revokes its gateway capability as well.
-The web app sends `medicineActivityPush` with the medicine switch, medicine-name choice and explicit
-kids-on-this-phone choice. Native permission checks disable registration when notifications or Live
-Activities are off. A start token stays registered while either travel or medicine starts are wanted;
-turning one off does not unregister the other. Old servers rejecting the new `preferences` field
-retain their previous travel registration and require a server update for medicine starts.
-
-Native medicine attributes now include the same opaque dose/window/visibility identifier used by
-the server and request an update token. The token listener inventories existing activities, and the
-native module caches the latest tokens for replay after JavaScript subscribes. Background page
-messages cannot start or dismiss a medicine activity: the server owns that state while iOS suspends
-the page. In the foreground the existing local activity still updates immediately.
-
-The server starts a single earliest due dose per device, includes the count of other doses in its
-headline, updates at the gentle follow-up point, and ends on Taken, Skip, snooze, window expiry,
-feature disable or device-choice changes. Personal snoozes affect only that grown-up’s phone;
-shared snoozes apply to everyone. Re-enabling medicine activities and correcting a dose back to
-Not marked may restart it. Unchanged token refreshes and unchanged content do not replay alerts.
-The family’s name-privacy choice defaults off, kids require explicit parent opt-in, and another
-grown-up’s medicines are never included.
-
-Requires an updated `KINWALL_PUSH=1` iOS build, iOS 17.2+, and working direct APNs or gateway delivery.
-Open the updated app once to register the device. iOS controls push delivery and the activity lifetime.
-Server payload and lifecycle tests cover background starts/updates/ends and failures. A physical
-push-enabled phone test with the app closed remains required; simulator compilation cannot establish
-that Apple delivered a push-to-start activity. No signed-device installation is part of these checks.

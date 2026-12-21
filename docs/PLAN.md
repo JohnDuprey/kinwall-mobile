@@ -1,8 +1,6 @@
 # Kinwall mobile (iPhone, iPad, Apple Watch and Android): project plan
 
-Open source. TestFlight builds are signed with John’s paid team `PPVX64R65G`. Store submission and Apple processing are separate from a successful upload.
-
-**Paid membership active.** Official TestFlight builds opt into production APNs, Time Sensitive reminders, and hosted Associated Domains. End-to-end delivery and passkeys still require real-device verification after the matching hosted deployment and app install.
+Open source. The project has a paid Apple Developer membership: the app is on the App Store, and TestFlight builds opt into production APNs, Time Sensitive reminders and Associated Domains (M6). End-to-end push delivery and passkeys still need checking on real devices. Google Play is in progress (M7).
 
 **Update 2026-09-27: React Native (Expo), and Android.** The phone and tablet app is now one Expo app for iOS and Android (`src/`), replacing the SwiftUI frame. It does what the Swift frame did: the address screen, OAuth in the system's auth sheet (`expo-web-browser`) or pairing, the web view with the same in-app flags, widget links (`family.kinwall.app:/open?to=…`), local reminders and background refresh, the theme-colored status bar. The iOS widgets, the Watch app, complications and Siri stay Swift on `KinwallKit`, added to the generated Xcode project by `@bacons/apple-targets` and `plugins/withKinwallNative.js`, and still read the widgets' key from the shared Keychain group `family.kinwall.shared`. XcodeGen and `project.yml` are gone. Android gets the same shell, a notification channel for reminders, the back button stepping back through the web app, and a home-screen widget (now and next, chores left). **Wear OS comes later** (M8).
 
@@ -10,7 +8,9 @@ Open source. TestFlight builds are signed with John’s paid team `PPVX64R65G`. 
 
 Native apps for the family who already use Kinwall. On iPhone and iPad the app shows **Kinwall's own web app** in a native frame, so every screen and feature is there from day one and there's one UI to maintain. Native code does what a web page can't: widgets and complications, the Apple Watch app, Siri and Shortcuts, and (with a paid membership) push notifications.
 
-## What we can and can't do without a paid membership
+## What a free Apple ID can and can't do
+
+This applies when you build the app yourself with a free Apple ID (a "Personal Team"), and is why some features need the official builds.
 
 | | Free Apple ID ("Personal Team") | Paid membership |
 |---|---|---|
@@ -29,9 +29,9 @@ Native apps for the family who already use Kinwall. On iPhone and iPad the app s
 
 **Design consequences:**
 
-- **Signing in:** the app uses Kinwall's existing TV-style pairing. It shows a 6-digit code, and an admin approves it under **Settings → Access → Displays**. The app gets its own display key, stored in the Keychain. Hosted passkeys are enabled by release Associated Domains; system-browser OAuth sign-in works for self-hosted domains too.
-- **Widgets:** each widget fetches its own data with the same key. Sharing the key between the app and its widget needs a shared Keychain access group. Whether a Personal Team allows that is **to be verified in M3**. If it doesn't, the widget pairs separately.
-- **Freshness:** without push, the apps poll `GET /api/rev` (as the web app does, every 30 s while open) and use background app refresh and WidgetKit timelines. Real-time push waits for the paid membership (M6).
+- **Signing in:** OAuth in the system's sign-in sheet (below), or Kinwall's TV-style pairing: the app shows a 6-digit code, and a parent approves it under **Settings → Access → Paired devices → Add a device with a code**. Passkeys inside the web view need release Associated Domains, so they work only on `kinwall.family` addresses; system-browser OAuth sign-in works for any domain.
+- **Widgets:** each widget fetches its own data with the same key, shared between the app and its widgets through a shared Keychain access group. That works on a Personal Team (checked in M3), so widgets never pair separately.
+- **Freshness:** without push, the apps poll `GET /api/rev` (as the web app does, every 30 s while open) and use background app refresh and WidgetKit timelines. Builds with push also get server notifications (M6).
 
 ## Signing in and passkeys
 
@@ -40,8 +40,8 @@ Passkeys are tied to a website's domain. Inside an app's web view they only work
 - **Sign in (built):** the app opens the server's OAuth consent screen in a Safari sheet (`ASWebAuthenticationSession`). That's Safari's own context, so a passkey works on any domain, self-hosted included. The admin picks full or everyday access, and the app receives a code on its `family.kinwall.app:/oauth` link and swaps it for keys. Access keys last an hour and the app refreshes them ahead of time; refresh tokens last 90 days and rotate. The app shows under Settings → Access → Connected apps, and **Sign out** revokes it. No paid membership needed.
 - **Connecting Google or Microsoft (built 2026-10-02, needs the matching kinwall server):** **Connect Google** / **Connect Outlook** (and Google Photos) start in the web view, which gets the sign-in's cookie, and the provider's page opens in the in-app browser, which has its own cookies. The server's callback there offers **Open in the Kinwall app**, a `family.kinwall.app:/provider-return?kind=…&state=…&code=…` link (a path apart from `/oauth`, since Android's auth session matches by prefix). The app checks it (`src/providerReturn.ts`: kind `google` or `microsoft`, a plain state and code of bounded length), closes the in-app browser on iOS, and loads `<its own server>/api/oauth/<kind>/callback?code&state` in the web view, where the cookie is. The host never comes from the link. Signed out or in the demo the link is dropped. The page sees `window.kinwallNative.providerReturn` and asks older apps to update first. Checked with unit tests; not yet on a device.
 - **Pair with a code (built, the fallback):** for a child's phone or a wall iPad. The app shows a code and an admin approves it.
-- **Admin steps that ask for the passkey again** can use hosted passkeys in an associated web view. Self-hosted servers retain the system-browser sign-in flow; arbitrary self-hosted domains cannot be bundled into the official app’s entitlements.
-- **Hosted:** official release builds declare Associated Domains for `kinwall.family` and its subdomains; hosted serves the matching association JSON. This permits passkeys in the web view, including parent reauthentication. Verify the association and the passkey ceremony on a real signed device.
+- **Admin steps that ask for the passkey again** can use passkeys in the web view on `kinwall.family` addresses. Self-hosted servers retain the system-browser sign-in flow; arbitrary self-hosted domains cannot be bundled into the official app’s entitlements.
+- **`kinwall.family` addresses:** official release builds declare Associated Domains for `kinwall.family` and its subdomains, which serve the matching association JSON. This permits passkeys in the web view, including parent reauthentication. Verify the association and the passkey ceremony on a real signed device.
 
 ## No passkey yet (built)
 
@@ -54,7 +54,7 @@ Passkeys are tied to a website's domain. Inside an app's web view they only work
 ## Architecture
 
 - **KinwallKit** (Swift package, done in M0) holds the API client, models, pairing, Keychain storage and household dates. It has no UI and is tested on macOS with `swift test`, including a live test against a local Kinwall server.
-- **Kinwall** is one Expo (React Native) app for iPhone, iPad (iOS 17+) and Android: a native frame around the household's own Kinwall web app, full screen. It opens on the web app's pairing screen; once paired, the frame copies the key into the Keychain for the widgets, Watch and Siri, so there's one pairing. The web app gets a flag telling it it's inside the app (`window.kinwallNative`, a `KinwallApp/` user agent, and `<html data-native>`). Inside the app it hides the Add to Home Screen card, explains that push needs Safari for now, offers **Pair this app** instead of passkey sign-in, and drops the gap it keeps under the status bar, which the app hides.
+- **Kinwall** is one Expo (React Native) app for iPhone, iPad (iOS 17+) and Android: a native frame around the household's own Kinwall web app, full screen. It opens on an address screen, then signs in with OAuth or a pairing code; once signed in, the frame copies a key into the shared Keychain for the widgets, Watch and Siri, so there's one sign-in. The web app gets a flag telling it it's inside the app (`window.kinwallNative`, a `KinwallApp/` user agent, and `<html data-native>`). Inside the app it hides the Add to Home Screen card, explains that push needs Safari for now, offers **Pair this app** instead of passkey sign-in, and drops the gap it keeps under the status bar, which the app hides.
 - **Kinwall Watch** is a watchOS 10+ app that talks to the server directly over Wi-Fi or the iPhone's connection. It's paired by handing over the phone's connection with WatchConnectivity, so there's no code to type on a watch. A Watch with no iPhone (Family Setup) pairs with a code instead, like a wall screen.
 - **Kinwall Widgets** is a WidgetKit extension for the Home Screen, Lock Screen, StandBy and watch complications.
 - **The projects** are generated by `npx expo prebuild` from `app.json`, the config plugins and `targets/*/expo-target.config.js`, so neither `.pbxproj` nor Gradle files are committed.
@@ -63,13 +63,13 @@ Passkeys are tied to a website's domain. Inside an app's web view they only work
 ## Milestones
 
 ### M0: Foundation (done)
-- [x] Private repo, plan, KinwallKit with the client, models, pairing, Keychain store and household dates
+- [x] Repo, plan, KinwallKit with the client, models, pairing, Keychain store and household dates
 - [x] Unit tests and a live pairing, chores and lists test against a real server (7/7 passing)
 - [x] The iOS app, watch app and widget targets (first with XcodeGen, now generated by Expo prebuild)
 - [x] Build every target for the Simulator
 
 ### M1: The iPhone and iPad app (web UI in a native frame)
-- A web view frame ([`react-native-webview`](https://github.com/react-native-webview/react-native-webview)), full screen, loading the household's Kinwall URL. The first run asks for the address: hosted `*.kinwall.family` or a self-hosted URL.
+- A web view frame ([`react-native-webview`](https://github.com/react-native-webview/react-native-webview)), full screen, loading the household's Kinwall URL. The first run asks for the address: a `*.kinwall.family` address or any other server's URL.
 - Pairing happens in the web app's own pairing screen. Once paired, the frame reads the key and saves it to the Keychain for the native parts.
 - The status bar and background follow the page's `theme-color`, and the safe areas match the installed web app.
 - **No flash at launch.** The page reports its look (mode, dark or light, and the background and card colors for both), and the app saves it (`src/appearance.ts`). The next launch keeps the launch screen up until the saved session is known and the page has loaded, paints the frame in the saved colors (following the system in auto), and puts them on the page before its first frame. OAuth keys that lapsed while the app was closed are refreshed before the page opens, and a key the page rejects shows a blank screen while the app takes over (it refreshes the key even if it looks current, and shows "Can't reach Kinwall" rather than reloading forever), never the pairing screen; the page itself offers Retry if the app hasn't taken over within 10 seconds. Sign-out goes back to the app's own colors; the demo's are never saved. The launch screen itself is a fixed image Apple caches, so it can only follow the system's light or dark mode in Kinwall's default colors.
@@ -86,7 +86,7 @@ The feature menu for M3 to M5 is in [WIDGETS-AND-WATCH.md](WIDGETS-AND-WATCH.md)
 
 ### M3: Widgets
 - Now/Next (small and medium), today's chores left (with interactive tick-off via App Intents), a list (for example Groceries), Lock Screen and StandBy variants
-- Verify whether shared Keychain access works on a Personal Team; if not, a widget pairing flow
+- [x] Shared Keychain access works on a Personal Team, so widgets don't pair separately
 
 ### M4: Apple Watch
 - Hand the connection over from the iPhone (WatchConnectivity)
@@ -97,7 +97,7 @@ The feature menu for M3 to M5 is in [WIDGETS-AND-WATCH.md](WIDGETS-AND-WATCH.md)
 - "Add milk to Groceries", "What's next?", "Mark Take out trash done", "How many points does Maya have?"
 - Spotlight for lists and chores
 
-### M6: Paid membership capabilities
+### M6: Paid membership capabilities (done)
 - **Live Activities while the app is closed** (enabled by release configuration; verify on device): see [Turning on Live Activity push](#turning-on-live-activity-push)
 - **APNs push:** native alerts share the server’s notification sender, targeting and preferences
 - **Time Sensitive reminders:** prebuild with `KINWALL_PUSH=1` (or `KINWALL_TIME_SENSITIVE=1`), which adds the entitlement; leave-by and medicine reminders then break through a Focus (docs/WIDGETS-AND-WATCH.md, Reminders with buttons)
@@ -112,7 +112,7 @@ The feature menu for M3 to M5 is in [WIDGETS-AND-WATCH.md](WIDGETS-AND-WATCH.md)
 - [x] Parity with the iPhone app's own touches (2026-09-29): **Try the demo** (sample reminders, and the widget shows a sample family while the demo is open), the saved family colors with no flash (the launch screen in Kinwall's light or dark color, the frame and page in the family's; the navigation bar's buttons now follow the page too), the keyboard (the first screen keeps **Try the demo** above it; in the web view the content makes room for it, since edge to edge on Android 15 and later the window no longer shrinks; set again each time the app comes forward, since a process the reminders' background refresh started had no window to set it on and the keyboard then covered the page), the key refresh before the page opens, keep-awake while shopping, recipe links from the share sheet, `family.kinwall.app:/open` links, the back button through the web history, and safe areas edge to edge. The Settings line about countdowns needs the web change under [Android countdowns](#android-countdowns-built-2026-09-29)
 - [x] The Live Activities as ongoing notifications, and leave-by countdowns scheduled with no push: see [Android countdowns](#android-countdowns-built-2026-09-29)
 - [x] On-time alarms (`USE_EXACT_ALARM`, with `SCHEDULE_EXACT_ALARM` capped at Android 12L) and no `SYSTEM_ALERT_WINDOW` in release builds (2026-09-30); Play needs the exact-alarm declaration (PUBLISHING.md)
-- [x] A notification channel per purpose, and Snooze, Open, Taken and Done on reminders without opening the app, with the iPhone's medicine reminders and chore nudge (2026-09-30): see [WIDGETS-AND-WATCH.md](WIDGETS-AND-WATCH.md#android)
+- [x] A notification channel per purpose, and Snooze, Open, Taken and Done on reminders without opening the app, with the iPhone's medicine reminders and Chore reminder (2026-09-30): see [WIDGETS-AND-WATCH.md](WIDGETS-AND-WATCH.md#android)
 - [x] Widgets v2: the family's colors and dark mode, plus Chores, List and Take now (2026-09-30)
 - [x] Launcher shortcuts and Quick Settings tiles (2026-09-30)
 - [ ] Try all of the above on a phone with a real family (the list at the end of WIDGETS-AND-WATCH.md, Android)
@@ -163,9 +163,9 @@ Release builds now enable Apple push for starting a leave-by activity while the 
 2. Under **Keys**, create a key with **Apple Push Notifications service (APNs)**. Download the `.p8` (once), and note its Key ID and the Team ID.
 3. Build with `KINWALL_PUSH=1 KINWALL_APNS_ENV=production KINWALL_ASSOCIATED_DOMAINS=1 CI=1 npx expo prebuild --clean`, signed with the paid team. Both TestFlight entry points already supply these flags; the plugin sets `aps-environment` to `production`. Xcode-installed development builds use the default `development` value and server sandbox configuration.
 4. On the Kinwall server: `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY` (the `.p8` contents, a secret), `APNS_BUNDLE_ID=family.kinwall.app`, and `APNS_SANDBOX=1` while testing builds installed from Xcode.
-5. Hosted (Cloudflare Workers): nothing extra. A deployed Worker reaches APNs with a plain `fetch` (Cloudflare's edge speaks HTTP/2 to Apple); local `wrangler dev` on macOS can't, so test on a deployed Worker. Docker and Node use Node's HTTP/2 client. `APNS_SEND` (a relay) is only an optional override.
-7. Self-hosted servers: only the publisher's key can sign pushes for the official Kinwall app, so a self-hosted server can't push to it with its own key. Plan (not built): a push gateway at push.kinwall.family, itself a Worker, that relays Live Activity pushes for self-hosted servers. Until then, on self-hosted, the app starts leave-by activities only while it's open.
-6. Check: give a person transition reminders, set their phone's owner to them (Settings → Access), allow notifications, close the app, and add an event with travel time 35 minutes out. The Live Activity should appear at the first reminder and go away when the event starts.
+5. Docker and Node servers use Node's HTTP/2 client. `APNS_SEND` (a relay) is only an optional override. See kinwall `docs/self-hosting/configuration.md`.
+6. Servers without the publisher's key: only the publisher's key can sign pushes for the official Kinwall app, so other servers push through the gateway at `push.kinwall.family` (see [NOTIFICATIONS.md](NOTIFICATIONS.md#push-from-the-familys-server)).
+7. Check: give a person transition reminders, set their phone's owner to them (**Settings → General → This device → Whose device is this?**), allow notifications, close the app, and add an event with travel time 35 minutes out. The Live Activity should appear at the first reminder and go away when the event starts.
 
 ## Android countdowns (built 2026-09-29)
 
@@ -189,7 +189,7 @@ Checked on the Pixel emulator (Android 16, API 36.0) with the demo: the leave-by
 **Web changes needed** (kinwall, not made here): `liveActivitiesLine` in `web/src/native.ts` should take the platform (`window.kinwallNative.platform`) and on Android say "Countdowns show as ongoing notifications. Turn them off in Android Settings → Apps → Kinwall → Notifications." (and when off: "Countdowns as ongoing notifications: Off. Turn them on in Android Settings → Apps → Kinwall → Notifications."). Until then the Android app shows the iPhone wording. `appLiveActivities`' comment ("null outside the iPhone app") changes with it.
 
 Also for the web app (2026-09-30), both optional and Android only:
-- **Let medicine through Do Not Disturb:** where the Notifications section talks about medicine reminders, when `window.kinwallNative.notificationSettings` is true, a link that posts `{ type: 'notificationSettings', channel: 'medicine' }`; the app opens the Medicine channel's page in Android Settings, where **Override Do Not Disturb** is. Any channel id works (`reminders`, `leave_by`, `medicine`, `chores`, `countdowns`, `cooking_timers`), so the chore nudge can get a "Turn on the chore nudge" link to `chores` the same way.
+- **Let medicine through Do Not Disturb:** where the Notifications section talks about medicine reminders, when `window.kinwallNative.notificationSettings` is true, a link that posts `{ type: 'notificationSettings', channel: 'medicine' }`; the app opens the Medicine channel's page in Android Settings, where **Override Do Not Disturb** is. Any channel id works (`reminders`, `leave_by`, `medicine`, `chores`, `countdowns`, `cooking_timers`), so the Chore reminder can get a "Turn on the Chore reminder" link to `chores` the same way.
 - **Add a Quick Settings tile:** when `window.kinwallNative.quickSettingsTiles` is true (Android 13 and later), a button that posts `{ type: 'addTile', tile: 'groceries' }` (or `'night'`, e.g. next to the night screen); Android asks the person itself.
 
 **Android's Back button** (2026-10-15, `src/WebShell.tsx`): the app asks the page first. It dispatches a cancelable `kinwall:back` event on `window`; a page that closes an open sheet or dialog calls `preventDefault()`. The app hears the answer as a `{ type: 'back', handled }` bridge message: handled, nothing more; otherwise back through the web history, and on the first page it leaves the app (`backAction` in `src/bridge.ts`). A page without the listener (older Kinwall) never cancels it, so Back works as before; no answer within 1.5 s (a page still starting) falls back the same way.
@@ -198,49 +198,30 @@ Also for the web app (2026-09-30), both optional and Android only:
 
 None is needed for M0 to M5; everything above uses existing endpoints. Nice-to-haves, as they come up:
 
-- **Pairing:** a `kind: "ios" | "watchos"` hint on `/api/pair`, so Settings → Access → Displays can show "iPhone app" instead of a generic display.
+- **Pairing:** a `kind: "ios" | "watchos"` hint on `/api/pair`, so **Settings → Access → Paired devices** can show "iPhone app" instead of a generic display.
 - **Checklist and snapshot endpoints** are already there; the Board has `GET /api/board`.
 - **M6:** APNs delivery in `notify.ts`, plus device tokens stored like web push subscriptions.
-
-## Action items
-
-**Claude:**
-
-1. **Done:** repo, plan, KinwallKit and tests; M1 to M5 in Swift; the move to Expo with the native targets kept.
-2. M7: build and test Android once a machine has JDK 17 and the Android SDK.
-3. M8: Wear OS.
-
-**You:**
-
-1. **For Android:** a machine with JDK 17 and the Android SDK (Android Studio), or an Expo account for EAS builds.
-2. **To run on your own iPhone, iPad or Watch:**
-   - In Xcode, go to **Settings → Accounts** and sign in with your Apple ID. This creates the free Personal Team.
-   - Turn on **Developer Mode** on each device: **Settings → Privacy & Security → Developer Mode**.
-   - Expect to reinstall from Xcode every 7 days.
-3. **Before M1 ships to the family's phones:** decide whether the apps pair with your hosted household, a local server, or both. The app supports any URL either way.
-4. **Later:** the Apple Developer Program ($99/year) unlocks M6.
 
 ## App Store readiness (before the first submission)
 
 - [x] **More than a website (4.2).** Built 2026-09-29 and checked in the Simulator: interactive widgets (Chores, List, Take now, Daily check-in), Lock Screen widgets (Next event, Chores left, Take now, Energy gauge), a StandBy clock, Controls (Add to Groceries, Start shopping, Night screen), Siri and Shortcuts (six App Shortcuts with list, person, chore and store entities), Spotlight (recipes, lists, contacts), Live Activities, the share sheet's recipe import, and the Watch app (Today, My chores, Check-in, Take now, Lists, complications, transition taps). The screenshots and review notes lead with these. The app handles no network gracefully (the "Can't reach Kinwall" screen, never a blank page), shows no browser chrome, and opens other sites in the in-app browser.
-- [ ] **No purchases in the app (3.1.1).** No prices, plans, sign-up or "subscribe" anywhere in the app: it only signs in to an existing Kinwall, hosted or self-hosted. Checked 2026-09-28: the app has none. Decided 2026-09-28: payment is web-only and never goes through the App Store, so the app stays sign-in only (no prices, plans, sign-up or purchase links). Under 3.1.1, adding any of those to the app would require in-app purchase.
-- [ ] **Reviewer access.** **Try the demo** on the first screen opens the demo family with no sign-in, and shows the native parts with built-in sample data: the widgets show the demo family and two sample reminders arrive within a minute (README). The review notes say so, point to the widgets (Home Screen → Edit → Add Widget → Kinwall), and also give a hosted test family with a pairing code in case they want to try sign-in.
-- [x] **Account deletion (5.1.1(v)).** Accounts are created on the family's server, not in the app. Two paths: the web app's **Settings → Access → Your data → Manage or delete this family** (hosted; the host's `HOST_PORTAL_URL`), and iPhone **Settings → Kinwall → Deleting your family's account** (`native/ios/Settings.bundle`), which says how for hosted and for a family's own server. Still wanted in the web app: the same instructions in Your data when there's no host page (self-hosted), so the path is inside the app for everyone.
+- [ ] **No purchases in the app (3.1.1).** No prices, plans, sign-up or "subscribe" anywhere in the app: it only signs in to an existing Kinwall server. Checked 2026-09-28: the app has none. Decided 2026-09-28: payment is web-only and never goes through the App Store, so the app stays sign-in only (no prices, plans, sign-up or purchase links). Under 3.1.1, adding any of those to the app would require in-app purchase.
+- [ ] **Reviewer access.** **Try the demo** on the first screen opens the demo family with no sign-in, and shows the native parts with built-in sample data: the widgets show the demo family and two sample reminders arrive within a minute (README). The review notes say so, point to the widgets (Home Screen → Edit → Add Widget → Kinwall), and also give a test family with a pairing code in case they want to try sign-in.
+- [x] **Account deletion (5.1.1(v)).** Accounts are created on the family's server, not in the app. Two paths: the web app's **Settings → Access → Your data → Manage or delete this family** (when the server sets `HOST_PORTAL_URL`), and iPhone **Settings → Kinwall → Deleting your family's account** (`native/ios/Settings.bundle`), which says how for each kind of server. Still wanted in the web app: the same instructions in Your data when there's no portal page, so the path is inside the app for everyone.
 - [ ] **Privacy.** Privacy policy URL; privacy nutrition labels that match what the app and server collect (the Health tracker is health data, encrypted at rest); no third-party analytics. **Done:** the privacy manifests for the app and every extension, with required-reason APIs ([PRIVACY-MANIFEST.md](PRIVACY-MANIFEST.md), whose data list is what the nutrition labels should say).
 - [ ] **Third-party AI (5.1.2).** The privacy policy says connected apps (Claude and others over MCP) get family data only when a parent connects them, never health entries unless turned on.
 - [ ] **Kids.** Not in the Kids category; age rating 4+; no purchase or outside links shown on a kid's device.
 - [ ] **Sign in with Apple (4.8)** only if a third-party account login (for example "Sign in with Google") is ever added. Calendar sync with Google doesn't count.
 - [ ] **Only documented APIs.** The share extension imports inside the sheet (no opening the app through the responder chain).
 - [ ] **Screenshots.** Generated from the demo in the Simulator (2026-09-29): 6.9" iPhone (1320 × 2868), 6.5" iPhone (1284 × 2778), 13" iPad (2064 × 2752) and Apple Watch (416 × 496), kept outside the repo. Retake them before submitting if the web app's look changes.
-- [x] **Apple Developer Program** membership (M6), team `PPVX64R65G`.
+- [x] **Apple Developer Program** membership (M6).
 - [ ] **Live Activities and push.** Push-based Live Activities aren't needed for review: the cooking timer, shopping trip and open-app leave-by work without them. Only builds that use Apple push get the entitlement (`KINWALL_PUSH=1` at prebuild), and the listing, screenshots and review notes don't promise closed-app countdowns until push is live.
 
 ## Risks
 
-- **7-day expiry** on a Personal Team makes daily use by the family awkward. Treat M1 to M5 as a preview until M6.
-- **No push until M6:** on iPhone, the installed web app gets notifications and the native app doesn't. Until then the native app's reasons to exist are widgets, the Watch and Siri.
+- **7-day expiry** on a Personal Team makes daily use of a self-built app awkward; the App Store build doesn't expire.
+- **Builds without push:** an app built with a free Apple ID gets no server notifications, only local reminders.
 - **App Store review (M6):** Apple rejects apps that only frame a website (guideline 4.2). Widgets, the Watch app, Siri and push are what make this more than that, so they ship before a submission.
-- **Widget and app key sharing** may not work on a Personal Team (see M3).
 - **Polling costs battery** if overdone. Poll `rev` only while the app is in the foreground, and rely on timelines otherwise.
 - **API drift:** KinwallKit decodes only the fields it uses. The live test catches renamed or reshaped fields, which is how M0 caught `GET /api/lists/{id}` wrapping the list in `list`.
 
@@ -254,11 +235,11 @@ None is needed for M0 to M5; everything above uses existing endpoints. Nice-to-h
   APNs alerts expire immediately if undeliverable, avoiding a delayed offline reminder backlog.
 - Local event reminders remain enabled and remote event copies are disabled for native registrations.
   After confirmed APNs registration, local medicine/chore scheduling stops to avoid duplicate alerts;
-  it remains the fallback on hosts without APNs. Native alerts open their family’s own page on tap.
+  it remains the fallback on servers without APNs. Native alerts open their family’s own page on tap.
 - Background leave-by/prep Live Activities use the existing push-to-start/update token path.
   The Time Sensitive entitlement applies to urgent local reminders and medicine pushes. A user’s
   notification permissions and Focus settings still govern presentation.
-- Hosted universal links open explicit `/open` and `/#/…` app links only for the currently selected
+- Universal links on `kinwall.family` open explicit `/open` and `/#/…` app links only for the currently selected
   family. OAuth callback and other families’ URLs cannot replace the app’s server or sign-in.
 - App Groups, iCloud and Sign in with Apple are not new integrations in this change. Shared
   extensions continue using the existing shared Keychain access group.
