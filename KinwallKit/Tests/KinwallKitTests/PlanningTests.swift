@@ -127,6 +127,15 @@ private func ev(_ id: String, _ title: String, _ start: String, _ end: String, a
         let plain = try JSONDecoder().decode(Member.self, from: Data(##"{"id":"m1","name":"Sam","color":"#FF8FA3","avatar":null,"pointsToday":0,"pointsWeek":0,"balance":0,"transitionReminders":null}"##.utf8))
         #expect(plain.transitionReminders == nil)
     }
+
+    @Test func petMembersAreNotPeopleAndOlderServersMeanPeople() throws {
+        let pet = try JSONDecoder().decode(Member.self, from: Data(##"{"kind":"pet","id":"p1","name":"Mochi","color":"#C9A27E","avatar":"🐕","pointsToday":0,"pointsWeek":0,"balance":0}"##.utf8))
+        #expect(!pet.isPerson)
+        let person = try JSONDecoder().decode(Member.self, from: Data(##"{"kind":"person","id":"m1","name":"Sam","color":"#FF8FA3","avatar":null,"pointsToday":0,"pointsWeek":0,"balance":0}"##.utf8))
+        #expect(person.isPerson)
+        let older = try JSONDecoder().decode(Member.self, from: Data(##"{"id":"m1","name":"Sam","color":"#FF8FA3","avatar":null,"pointsToday":0,"pointsWeek":0,"balance":0}"##.utf8))
+        #expect(older.isPerson)
+    }
 }
 
 
