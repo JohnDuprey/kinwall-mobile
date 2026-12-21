@@ -1,19 +1,33 @@
-# Routine mode development and device QA
+# Routine mode: development and device testing
 
-This branch adds the iOS Screen Time bridge and a Device Activity monitor extension. The matching
-`kinwall-routine-mode` worktree supplies **Chores → Free time**, the parent policy and the server
-calculation. The flow is available in TestFlight; hardware QA remains necessary for each Apple enforcement path.
+Routine mode pauses a child's apps until their chores are done, using Apple's Screen Time on
+iPhone and iPad. This page is for contributors: how the app enforces it, how to try it in the
+simulator and on a device, and what still needs testing on real hardware. For setting it up as a
+family, see Kinwall's [Routine mode](https://github.com/JohnDuprey/kinwall/blob/main/docs/using/routine-mode.md).
+
+The names used on this page:
+
+- **Routine mode** is the parent's setup, in **Settings → Family → Routine mode**.
+- **Free time** is what the child sees, in **Chores → Free time**: whether apps are open, and the chores still to do.
+- **Screen Time** is Apple's framework the app uses to pause apps (FamilyControls, ManagedSettings
+  and DeviceActivity). The approval a child's device gives is **Screen Time authorization**.
+
+The web app (in the kinwall repo) owns the pages, the parent's settings and the server's
+decision. This repo adds the native side: the Screen Time bridge in `modules/kinwall-native/ios`,
+the Device Activity monitor extension (`targets/routine-monitor`) and the shield extension
+(`targets/routine-shield`). It ships in the App Store and TestFlight builds; each Apple
+enforcement path still needs testing on real hardware (listed below).
 
 ## Simulator
 
-In the web worktree:
+In a kinwall checkout, serve the web app's mock build:
 
 ```sh
 cd web
 VITE_MOCK=1 npx vite --host 127.0.0.1 --port 5197 --strictPort
 ```
 
-In this mobile worktree (Node 24):
+In this repo (Node 24):
 
 ```sh
 npm ci
@@ -96,7 +110,7 @@ flattened copy, so the extension picks the mark (light braces on dark screens) a
 (white on navy `#123857`, or night `#0B1622` on blue `#4C9FE1` in dark mode, both WCAG AA) for the
 screen's appearance; title and subtitle use the adaptive system label colors. Like the monitor, it needs the Family
 Controls entitlement and App Group `group.family.kinwall.routine`, **and Apple's Family Controls
-distribution approval for the new bundle ID** before a distribution build can include it.
+distribution approval for its own bundle ID** before a distribution build can include it.
 
 ## Physical devices
 
@@ -142,7 +156,7 @@ background path guarantees instant delivery, and opening Kinwall remains the man
 
 The app, `family.kinwall.app.routine-monitor` and `family.kinwall.app.routine-shield` need the
 Family Controls entitlement, and all three use App Group `group.family.kinwall.routine`. Request
-Apple's distribution permission for each extension as well as the app. No signing team or existing bundle identifier has changed.
+Apple's Family Controls distribution approval for all three: the app, the monitor and the shield.
 
 Hardware decisions are fetched from the authenticated server; bridge payloads cannot grant
 access. A local monitor is installed before an unlock and restores restrictions at the cutoff.
@@ -151,10 +165,13 @@ so travelling with the device does not reinterpret the family's schedule.
 Failed network requests retain the last policy; a failed monitor registration keeps apps blocked.
 Only opaque Apple selection tokens and local enforcement state live in the shared App Group.
 
-The app refreshes every 30 seconds while active (15 until 2026-11-06; the two children's phones were the most frequent caller after the page's own change poll) and on foreground. Background remote unlock,
-reboot/tamper behavior, authorization revocation, and real Family Sharing authorization require
-physical-device testing. John verified all-app blocking and selected-chores persistence on one
-child iPad with TestFlight build 10200.29879676. Additional devices and revocation still need QA. Sign-out retains restrictions; a child cannot lift them by leaving Kinwall.
+The app checks the server's decision every 30 seconds while it's open (`src/WebShell.tsx`; each
+check is two server reads) and whenever it comes to the front. Sign-out keeps restrictions in
+place, so a child can't lift them by leaving Kinwall.
+
+Verified on a physical child iPad: all-apps blocking, and selected chores staying saved. Still to
+test on real hardware: other devices, background remote unlock, reboot and tamper behavior,
+authorization revocation, and real Family Sharing authorization.
 
 ## School browser exceptions
 
@@ -190,8 +207,9 @@ an old chore approval. Other days require a server-confirmed decision for that h
 At the cutoff, the absolute grant expires. Per-day overrides use Sunday-first indices, matching
 the server. Overnight routine windows remain unsupported.
 
-Bonus Free time (a grown-up's grant or a used Free time reward, server 1.6+) can run past the
-cutoff. The decision's `bonus.until` reaches native as `bonusUntil` (only while unlocked, at most a
+Bonus Free time (a grown-up's grant or a used Free time reward; needs Kinwall server 1.6.0 or
+later) also unlocks apps before chores are done, inside the routine window, and can run past the
+cutoff. When it ends, unfinished chores pause apps again. The decision's `bonus.until` reaches native as `bonusUntil` (only while unlocked, at most a
 day ahead) and is saved in the calendar snapshot; a callback before `bonusUntil` keeps access, so
 the cutoff's night callback doesn't end bonus time early. The grant-expiry activity starts at
 `max(validUntil, bonusUntil)`, so even a short bonus expires on time. Snapshots saved by older
@@ -227,7 +245,8 @@ schedule-only; future days still require a fresh server decision about the match
 The web app owns policy editing and parent confirmations. The native shell fetches its own
 paired identity and the server decision; it never trusts a page's unlock or unenrollment claim.
 
-A parent can stop management of one device in Settings → Family. The server records a command
+A parent can stop managing one device in **Settings → Family → Routine mode**: choose the child,
+then **Stop managing** beside the device. The server records a command
 revision separately from device reports. On its next foreground or background sync, that child
 device disables Kinwall's ManagedSettings store, cancels routine DeviceActivity monitors, removes
 local app selections, and revokes Family Controls authorization. It acknowledges that command
@@ -246,10 +265,6 @@ Apple authorization and acknowledge the command completely.
 Checks cover parent-only commands, cross-child/device isolation, stale acknowledgments,
 foreground/background flow, and sign-in changes. A simulator can compile and preview the UI;
 physical iPad QA is still required for Apple's revocation callback and subsequent reauthorization.
-
-Bonus grants from a grown-up also unlock apps before chores are done, inside the routine window.
-When that bonus ends, unfinished chores pause apps again. The server and native bonus changes
-(kinwall#164 and kinwall-mobile#23) must merge together so both sides honor the same window.
 
 ## Mac helper
 

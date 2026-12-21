@@ -1,14 +1,19 @@
-# New chore notifications
+# Native push: new chores, Android FCM and the push gateway
 
-New chores is a per-device switch in **Settings → Notifications**, off by default. The web
+How the app receives push from the family's Kinwall server: the **New chores** notification, native Android push through Firebase Cloud Messaging (FCM), and the push gateway that lets a family's own server push to the official Android app. For an overview of reminders and push in the app, start with [NOTIFICATIONS.md](NOTIFICATIONS.md).
+
+Everything here needs Kinwall server 1.3.0 or later.
+
+## New chores
+
+**New chores** is a per-device switch in Kinwall's **Settings → Notifications**, off by default. The web
 settings save `prefs.newChores` with `PATCH /api/push/subscriptions/{id}`. The shell supplies only
 its own subscription ID and delivery readiness through the trusted bridge; it never exposes a
 push token or rewrites preferences on registration, reload or token renewal. Followed members,
 child ownership and creator exclusion remain server decisions using the personal sign-in, not
 the widgets' shared family key.
 
-On supported iOS push builds, the server feature in Kinwall commit
-`c4236757bc794a0b9892e2954e25c6bac12031d8` already supplies delivery and the translated setting.
+On iOS push builds, the server supplies delivery and the translated setting.
 Tapping its `/#/chores` URL opens Chores on the current family. APNs registration and App Attest
 remain unchanged. Bridge metadata is now initialized again on every web document load, including
 reconnects; expired gateway registrations report not ready.
@@ -43,9 +48,7 @@ See Expo's [direct FCM guide](https://docs.expo.dev/push-notifications/sending-n
 and [Firebase configuration](https://docs.expo.dev/push-notifications/fcm-credentials/).
 
 A configured build attempts **PUT /api/push/android** with `{ token, deviceName: 'Kinwall Android' }`.
-Kinwall commit
-`d5c69a89489a2be44be481b928af38ff250080d5` implements this endpoint and the full native FCM
-alert sender. A 404 or failed first registration leaves local scheduling enabled and never reports
+The server implements this endpoint and the full native FCM alert sender. A 404 or failed first registration leaves local scheduling enabled and never reports
 push ready; a temporary renewal failure preserves an already working registration. Raw FCM tokens must
 never be posted to the APNs route, browser Web Push registration or Apple App Attest gateway.
 The web server-settings path is exposed in configured builds. Successful registration supplies
@@ -108,9 +111,7 @@ mark it done. Include `server` so a notification from a former family cannot ope
 A notification + data message uses FCM's visible background delivery and Expo's foreground
 presentation. Do not send an additional local copy or rely on a foreground/background polling
 interval. Delivery remains subject to notification permission, channel settings, network, Android
-battery restrictions and force-stop behavior. Physical-device background, cold-start tap, token
-rotation and sign-out delivery still require verification with the deployed endpoint and credentials.
-No real household pushes are required for unit tests or builds.
+battery restrictions and force-stop behavior. See [Not yet verified](#not-yet-verified).
 
 ## Android: self-hosted push gateway
 
@@ -173,29 +174,25 @@ the web page.
   unsupported; sideloaded installs fail Google's licensing verdict.
 - A device with Google Play services and a current Play Store.
 
-Do not use the earlier internal draft's version code `29901030` as the gateway minimum:
-main's non-gateway build `29901062` is newer. The gateway minimum must be the first configured,
-gateway-enabled **main** build with a version code above `29901062`, after Play linking and the
-release gates are verified. Confirming a Firebase project does not confirm Play Integrity linking;
-leave `KINWALL_PLAY_INTEGRITY_PROJECT_NUMBER` unset until that link is confirmed. This does not
-change app versions or upload a build.
+Confirming a Firebase project does not confirm Play Integrity linking: leave
+`KINWALL_PLAY_INTEGRITY_PROJECT_NUMBER` unset until that link is confirmed. The minimum version
+code for the gateway is in [PUBLISHING.md](PUBLISHING.md#push-gateway-minimum-build).
 
-Not yet verified: a real Play verdict on a physical device against the deployed gateway, and
-end-to-end delivery through it. Tests use fake proofs and mocked HTTP only.
+See [Not yet verified](#not-yet-verified).
 
-## Verification and rollout status
+## Not yet verified
 
-The Android credential lifecycle is merged in [core PR85](https://github.com/JohnDuprey/kinwall/pull/85)
-(`dc6086d`); its [public API contract](https://github.com/JohnDuprey/kinwall/blob/main/docs/integrations/rest-api.md)
-defines readiness, token rotation and credential cleanup. A merged change or successful mobile
-build does not establish deployed provider/device delivery. No deployment or real household sends
-were performed for these review fixes. Self-hosters need the current Kinwall server, canonical
-`PUBLIC_URL`, and `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` for the same Firebase project.
+The Android credential lifecycle's [public API contract](https://github.com/JohnDuprey/kinwall/blob/main/docs/integrations/rest-api.md)
+defines readiness, token rotation and credential cleanup. Self-hosters need a current Kinwall
+server, a canonical `PUBLIC_URL`, and `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and `FCM_PRIVATE_KEY`
+for the same Firebase project.
 
 Mobile logic tests cover transport gates, personal reminder identity, subscription metadata on
-reload/expiry, token/access-key rotation, cleanup after a late sign-out registration, and same-family
-tap routing. The installed Expo receiver decodes `data.body` for foreground and background taps;
-FCM owns visible background delivery and the existing Expo handler owns foreground presentation.
-No second local notification is scheduled for a remote new chore. Full provider/device delivery,
-Google IAM acceptance and permission/channel/battery/force-stop behavior remain unverified; mocks
-and a successful Firebase-enabled Android build do not establish end-to-end delivery.
+reload and expiry, token and access-key rotation, cleanup after a late sign-out registration, and
+same-family tap routing. Tests use fake proofs and mocked HTTP only, and no real household pushes
+were sent. A merged change or a successful Firebase-enabled build doesn't show that delivery works.
+Still to check on a physical device with the deployed endpoint and credentials:
+
+- delivery in the background, a tap from a cold start, token rotation and sign-out;
+- a real Play Integrity verdict against the deployed gateway, and delivery through it;
+- Google IAM acceptance, and notification permission, channel, battery and force-stop behavior.

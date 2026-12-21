@@ -14,7 +14,7 @@ The Expo modules bring their own manifests in their `_privacy` bundles (expo-app
 
 ## Data collected
 
-What the app sends is the family's own data, to their own Kinwall server. For a self-hosted server that isn't collection by us at all; for hosted Kinwall (kinwall.family) it is, so the app declares it, all **linked to the user**, **not used for tracking**, and only for **app functionality**:
+What the app sends is the family's own data, to their own Kinwall server. When a family runs that server itself, it isn't collection by us at all; for servers at `kinwall.family` it is, so the app declares it, all **linked to the user**, **not used for tracking**, and only for **app functionality**:
 
 - **Name:** family members' names.
 - **User ID:** member and device ids, and the keys the app signs in with.

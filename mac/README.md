@@ -1,6 +1,12 @@
 # Kinwall Helper for Mac
 
-An administrator-installed, non-sandboxed macOS 13+ Free time helper. This is a plain Xcode
+Kinwall Helper brings routine mode to a Mac: while a child's Free time is locked (chores not done,
+or bedtime), it hides the apps they open and shows a Kinwall shield instead, and a menu-bar
+countdown shows how much Free time is left. It works with the same chores, schedule and decision as
+routine mode on iPhone and iPad ([ROUTINE-MODE.md](../docs/ROUTINE-MODE.md)). A Mac administrator
+installs it, and each child uses a standard (non-administrator) macOS account.
+
+It runs on macOS 13 or later, outside the App Sandbox. It's a plain Xcode
 project, independent of Expo. It compiles `modules/kinwall-native/ios/RoutineSchedule.swift`
 directly alongside the iOS targets; there is no copied calendar implementation.
 
@@ -14,8 +20,9 @@ npm test
 npx tsc --noEmit
 ```
 
-The checked-in Xcode project needs no generator to build. After editing `project.yml`, regenerate
-with `xcodegen generate --spec mac/project.yml`. An unsigned build is for compilation and the
+The checked-in Xcode project needs no generator to build. It's described by `mac/project.yml`
+(the Mac helper still uses XcodeGen, unlike the iOS app); after editing that file, regenerate with
+`xcodegen generate --spec mac/project.yml`. An unsigned build is for compilation and the
 explicit visual preview only; it cannot connect to the privileged service. Nothing in these
 commands installs a launchd job or touches a paired iPhone, iPad or Android device.
 
@@ -97,7 +104,8 @@ xcodebuild -project mac/KinwallMac.xcodeproj -scheme KinwallMac \
 ```
 
 No package installation, daemon, pairing, server or administrator password is needed. The same
-`--simulate` mode works in Release. The Simulator window drives the shipping menu bar and shield
+`--simulate` mode works in Release. The helper's own **Simulator** window (not Xcode's iOS
+Simulator) drives the shipping menu bar and shield
 with fictional Maya/Leo data. Choose **Chores left**, **Waiting for a grown-up**, **Free time earned**,
 **Bonus time added (+15)**, the **10/5/1-minute warnings**, **Free time ended**, or **Bedtime**.
 Bonus adds 15 minutes to the current countdown; choosing it while locked starts an 11-minute
@@ -125,7 +133,7 @@ so an unsigned app cannot claim a built-in Kinwall or Apple exception.
 [All simulator scenarios](Screenshots/simulation/) · [App picker, light](Screenshots/allowed-apps-light.png) ·
 [App picker, dark](Screenshots/allowed-apps-dark.png).
 
-### Shield stability checks
+### How the shield behaves
 
 The shield keeps one native panel per display and updates its content in place. Repeated timer,
 activation and Spaces events leave unchanged panels alone; display resizing updates their frames.
@@ -145,6 +153,8 @@ hides Finder's windows again. **Open Finder** removes it intentionally, as does 
 allowed app; a blocked app restores the shield.
 This uses only the helper's own windows and needs no Accessibility permission. Unlocking and
 ending simulation also dismiss it; hidden apps remain hidden until you reopen them or end simulation.
+
+### Shield stability checks
 
 `mac/test.sh` covers the enforcement state machine, including 100 duplicate activations. For the
 native panel-lifetime regression, run this in a logged-in GUI session:
@@ -175,14 +185,17 @@ its first four selections, followed by **+N more**. App inventory and allowlists
 ## Administrator install and pairing
 
 Use a separate test Mac with an administrator account and a **standard** child account.
-Download the notarized package from the workflow or the GitHub Release.
+Download the notarized package from the workflow or the GitHub Release. The helper needs Kinwall
+server 1.6.0 or later: older servers reject its device reports (decisions and local enforcement
+still work, but Settings shows no reports for the Mac).
 
 1. On the test Mac, open the notarized package and authenticate as its administrator. Install
    on the startup disk. Sign out and back in if a GUI launchd domain was not available during
    installation. Open **Kinwall Helper** from Applications in the administrator session.
-2. Enter the family's HTTPS Kinwall origin. For each standard account, click **Pair account**.
-   In the existing Kinwall **Settings → Family** pairing flow, approve the displayed code as
-   **a kid's device**, owned by the intended child. Use the suggested “Mac name – account” name.
+2. Enter the family's HTTPS Kinwall address. For each standard account, click **Pair account**.
+   In Kinwall on a parent's device, open **Settings → Access → Paired devices → Add a device with
+   a code**, enter the displayed code, and under **Who uses this device?** pick the intended child
+   (a kid's device). Use the suggested “Mac name – account” name.
    A wall/grown-up pairing is rejected and its newly issued key is revoked.
 3. Click **Edit allowed apps…** for that account. Save the checked apps in the searchable sheet;
    **Use essential apps only** clears it. Finder, loginwindow, System Settings, Kinwall, and the
@@ -271,9 +284,6 @@ sudo chmod 1755 /Library/PrivilegedHelperTools
 
 Then install the fixed package over it, which also replaces the 1.5.0 daemon signed with the
 restricted entitlement. Pairing and allowed apps are kept.
-
-Install the companion server PR before testing: strict older `/device` schemas reject `platform`.
-Decision reads and local enforcement continue if a report fails, but Settings then lacks reports.
 
 ## What runs and where
 
@@ -413,7 +423,7 @@ KINWALL_PREVIEW_OUT=/tmp/kinwall-lock-preview \
   '/tmp/kinwall-mac/Build/Products/Debug/Kinwall Helper.app/Contents/MacOS/Kinwall Helper' --render-lock-preview
 ```
 
-To render all Simulator scenarios and both picker appearances without hiding any apps:
+To render all simulation scenarios and both picker appearances without hiding any apps:
 
 ```sh
 KINWALL_PREVIEW_OUT=/tmp/kinwall-mac-simulation \

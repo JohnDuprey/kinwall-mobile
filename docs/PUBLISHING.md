@@ -27,6 +27,19 @@ Store uploads also depend on account access; a successful app build alone does n
 5. Signing: let EAS manage certificates and profiles (`eas credentials`), or Xcode's automatic
    signing with the paid team.
 
+**Routine mode (Screen Time)**
+
+Routine mode requires the App Group `group.family.kinwall.routine`, assigned to
+`family.kinwall.app`, `family.kinwall.app.routine-monitor` and `family.kinwall.app.routine-shield`
+on the paid team. All three identifiers need Family Controls distribution approval. Regenerate provisioning profiles after
+assigning the group. The widgets, share and Watch widget targets keep their entitlements in a
+`.entitlements` file beside `expo-target.config.js` (only the shared Keychain), so they don't inherit
+the App Group. Don't give them an `entitlements` object in the config instead: that copies the App
+Group in, and an empty `com.apple.security.application-groups` list stops the extension from
+launching on a Mac (the provisioning profile doesn't provision the key, so it never runs).
+
+**App icons and App Intents**
+
 The Watch target must declare `icon` in `targets/watch/expo-target.config.js`. An
 `AppIcon.appiconset` on its own is not enough: apple-targets uses that declaration to set
 `ASSETCATALOG_COMPILER_APPICON_NAME`, and the asset compiler generates the icon metadata
@@ -42,9 +55,9 @@ Official TestFlight builds now enable `KINWALL_PUSH=1`, `KINWALL_APNS_ENV=produc
 same flags. The plugin sets the matching entitlements and the native capability indicators.
 
 Before uploading, enable Push Notifications, Time Sensitive Notifications, and Associated Domains
-for the app's identifier on team `PPVX64R65G`. Automatic signing must regenerate a profile carrying
-those capabilities. Hosted must run the matching server and controller changes with all four
-`APNS_*` credentials configured. No private APNs key belongs in the app, build artifacts or Git.
+for the app's identifier on the paid team. Automatic signing must regenerate a profile carrying
+those capabilities. The Kinwall server that sends direct push needs all four `APNS_*` values set
+(kinwall `docs/self-hosting/configuration.md`). No private APNs key belongs in the app, build artifacts or Git.
 The ordinary push registration is `PUT /api/push/native`; Live Activity tokens use their existing
 endpoint. Verify both independently on a real phone after Apple finishes processing the build.
 
@@ -53,9 +66,9 @@ person's Journal, a morning check-in opens their check-in on Home, and an Upkeep
 its item or job. Notification links keep their query parameters and must belong to the current
 family; a notification from a different family must not navigate the app.
 
-Associated domains cover hosted `kinwall.family` and its subdomains. Each known family, the apex
+Associated domains cover `kinwall.family` and its subdomains. Each known family, the apex
 and `app.` serve `/.well-known/apple-app-site-association` directly as JSON. Apple may cache this
-association; installing a build before the hosted response is live can delay links/passkeys.
+association; installing a build before the association file is live can delay links and passkeys.
 Self-hosted sign-in continues through the system authentication sheet.
 
 **TestFlight runner selection:** `testflight.yml` defaults to **auto**: a Linux controller
@@ -78,28 +91,17 @@ of its workers. A controller rerun resumes its correlated worker instead of disp
 upload; start a new TestFlight run to request a fresh build after an actual build failure.
 
 The controller and worker appear as separate Actions runs, with links in the controller log.
-The first deployment of this change must land on the default branch before dispatching a worker.
 Checks and unsigned Apple builds continue to use Intel. CocoaPods caches remain separated by
 runner architecture. A completed upload still needs Apple's processing before it appears in TestFlight.
 
-**Each release**
+**CI signing secrets (once)**
 
-1. Build and upload: each release runs `.github/workflows/testflight.yml` (from release-please; or
-   run it by hand from the Actions tab, with a tag or on a branch). It archives with automatic
-   signing through an App Store Connect API key and uploads. It's skipped until the repository has
-   the secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (the `.p8` contents) and `APPLE_TEAM_ID`;
-   make the key under App Store Connect → Users and Access → Integrations with the **Admin** role,
-   so signing can manage profiles and upload through App Store Connect. The workflow writes the key only after the
-   npm and CocoaPods installs (npm runs no install scripts) and hands it only to the archive and
-   upload steps; its actions are pinned to commit SHAs. From a Mac instead: `TEAM=<team ID>
-   scripts/testflight.sh`. The local script stops if either the archive or export fails, including
-   when Xcode output is piped through the log summary. Build numbers are
-   `<major*10000 + minor*100 + patch>.<minutes since 1970>` in both, so they always go up within a
-   version; the unsigned GitHub builds use the first
-   part only and are never uploaded.
-The release environment also requires `APPLE_SIGNING_P12_BASE64` and
+The TestFlight workflow needs the repository secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`
+(the `.p8` contents) and `APPLE_TEAM_ID`. Make the key under App Store Connect → Users and Access →
+Integrations with the **Admin** role, so signing can manage profiles and upload through App Store
+Connect. The release environment also requires `APPLE_SIGNING_P12_BASE64` and
 `APPLE_SIGNING_P12_PASSWORD`. Export one existing **Apple Development** identity (certificate
-and private key) for team `PPVX64R65G` as a password-protected `.p12`, encode it as base64, and
+and private key) for the paid team as a password-protected `.p12`, encode it as base64, and
 store both values as GitHub environment secrets. Do not commit the P12, password, private key,
 or base64 text. An exported certificate without its private key cannot sign an archive.
 
@@ -111,6 +113,20 @@ updates profiles; App Store export uses Apple's existing managed distribution si
 runner removes the P12 immediately after import and deletes the keychain after upload or failure.
 Rotate the saved identity deliberately before it expires. Repeatedly revoking CI-created
 certificates only clears the immediate limit and does not fix fresh-runner certificate churn.
+
+**Each release**
+
+1. Build and upload: each release runs `.github/workflows/testflight.yml` (from release-please; or
+   run it by hand from the Actions tab, with a tag or on a branch). It archives with automatic
+   signing through an App Store Connect API key and uploads. It's skipped until the
+   CI signing secrets (above) are set. The workflow writes the key only after the
+   npm and CocoaPods installs (npm runs no install scripts) and hands it only to the archive and
+   upload steps; its actions are pinned to commit SHAs. From a Mac instead: `TEAM=<team ID>
+   scripts/testflight.sh`. The local script stops if either the archive or export fails, including
+   when Xcode output is piped through the log summary. Build numbers are
+   `<major*10000 + minor*100 + patch>.<minutes since 1970>` in both, so they always go up within a
+   version. The unsigned GitHub builds use the first part only and are never uploaded (README,
+   Releases and build numbers).
 
 2. (EAS instead: `eas build --platform ios --profile production`, then `eas submit --platform ios`.)
 3. TestFlight: the build appears after processing; test internally, then add external testers
@@ -131,6 +147,11 @@ certificates only clears the immediate limit and does not fix fresh-runner certi
    iPad plays both the parent and the child; real families use child authorization on the
    child's device in Family Sharing. Leaving the demo removes every restriction it made."
 5. After approval, release manually or automatically.
+
+Before each release, also check pairing links on a real device. Pairing QR links (`https://<family>.kinwall.family/#/pair?code=<six digits>`) must open the
+connected family’s approval page in the app. Test both a cold launch and an already-running app.
+Links for other families and malformed or duplicate codes are ignored. Opening the page never
+approves a pairing; parent authentication and confirmation remain required.
 
 Things review looks at for Kinwall: guideline 4.2 (more than a website; the native features cover
 it), account deletion info (in iPhone Settings → Kinwall), no purchases or prices in the app
@@ -189,8 +210,9 @@ integrity), which turns on self-hosted push through the gateway; without it, Pla
    repository variable `PLAY_RELEASE_STATUS` to `completed`. It's skipped until the secrets listed at
    its top are set: the upload key (base64), its password, and a service account's JSON key.
 2. By hand: `scripts/play-bundle.sh` writes a signed `.aab` to the Desktop (it asks for the upload
-   key password); upload it in Play Console to a track. Version codes are minutes since 1970 in
-   both, so they always go up.
+   key password); upload it in Play Console to a track. Play version codes are minutes since 1970 in
+   both the workflow and the script, so they always go up. This differs from the GitHub Release
+   builds, whose version code comes from the app version (README, Releases and build numbers).
 3. Tracks: internal testing, then closed testing, then production (staged rollout is a good
    default).
 4. Release notes from the changelog; submit for review (usually hours to a few days).
@@ -200,19 +222,7 @@ integrity), which turns on self-hosted push through the gateway; without it, Pla
 - Unsigned iOS and debug-signed Android builds on GitHub Releases, for testers and self-hosters.
   The debug-signed APK can't update a Play Store install, and the reverse.
 
-Pairing QR links (`https://<family>.kinwall.family/#/pair?code=<six digits>`) must open the
-connected family’s approval page in the app. Test both a cold launch and an already-running app.
-Links for other families and malformed or duplicate codes are ignored. Opening the page never
-approves a pairing; parent authentication and confirmation remain required.
-
-Routine Mode also requires the App Group `group.family.kinwall.routine`, assigned to
-`family.kinwall.app`, `family.kinwall.app.routine-monitor` and `family.kinwall.app.routine-shield`
-on team `PPVX64R65G`. All three identifiers need Family Controls distribution approval. Regenerate provisioning profiles after
-assigning the group. The widgets, share and Watch widget targets keep their entitlements in a
-`.entitlements` file beside `expo-target.config.js` (only the shared Keychain), so they don't inherit
-the App Group. Don't give them an `entitlements` object in the config instead: that copies the App
-Group in, and an empty `com.apple.security.application-groups` list stops the extension from
-launching on a Mac (the provisioning profile doesn't provision the key, so it never runs).
+## Build dependencies
 
 ### Build dependency isolation
 
@@ -223,7 +233,7 @@ build. The npm download cache remains integrity-checked against `package-lock.js
 
 ### Build-tool security dependencies
 
-The overrides update Expo's SDK 57 CLI without changing the app's Expo or React Native
+The app is on Expo SDK 57. The overrides update its CLI without changing the app's Expo or React Native
 versions. `glob` and `minimatch` overrides select patched releases for the older ranges still
 requested by Expo fingerprinting and Apple target generation. Keep these overrides until all
 upstream consumers request patched versions, and check prebuild plus both platform bundles when
@@ -234,7 +244,14 @@ The legacy XML-parser override targets `@expo/plist` directly rather than nestin
 are hoisted, while preserving the newer parser required by `plist`.
 
 The remaining `deepmerge` advisory (GHSA-gcqx-w48m-w2h4) has no patched release. It is pulled in by
-`@bacons/apple-targets` through Expo 55's `@expo/prebuild-config` and `@expo/config`, which merge
-local build configuration. Keep that alert open until the Apple targets plugin updates its
+`@bacons/apple-targets`, which still depends on the older Expo 55 `@expo/prebuild-config` and
+`@expo/config` (they merge local build configuration). Keep that alert open until the Apple targets plugin updates its
 prebuild dependency; do not force an Expo SDK major upgrade or downgrade `deepmerge` just to
 hide the advisory.
+
+## Push gateway minimum build
+
+The push gateway (CHORE-NOTIFICATIONS.md) needs a minimum Android version code. Set it to the first
+Firebase-configured, gateway-enabled Play build from `main`, after Play Integrity linking and the
+release checks are verified. Earlier draft builds and non-gateway builds from `main` don't count,
+even when their version codes are close.

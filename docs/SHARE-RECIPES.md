@@ -8,6 +8,8 @@ When Kinwall detects a recipe's type, **Type** starts on **Main dish**, **Side**
 phone's light or dark appearance and supports VoiceOver or TalkBack. Type labels are available in
 English and German.
 
+## For developers
+
 The preview's optional `recipe.kind` uses `meal`, `side`, `dessert` or `basic`; `meal` is shown as
 Main dish. Changing the picker sends `recipeKind` with the preview token on the save request.
 Leaving the choice alone keeps Kinwall's detected type. Other kinds of shares never send a recipe
