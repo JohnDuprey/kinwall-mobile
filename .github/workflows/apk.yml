@@ -1,0 +1,131 @@
+# Android APK signed with the upload key, attached to a GitHub Release as Kinwall-<version>.apk, with
+# Kinwall-<version>.apk.sha256 and Kinwall-<version>.apk.cert-sha256.txt (the signing certificate's
+# SHA-256 fingerprint). Every release is signed with the same key, so each one installs over the
+# last. It can't update a Google Play install, or be updated by one: Play App Signing re-signs Play
+# copies with Google's key (docs/PUBLISHING.md, Sideloaded APKs and Play). Called by
+# release-please.yml for each release, or run by hand with a release tag.
+# Skipped until ANDROID_UPLOAD_KEYSTORE and ANDROID_UPLOAD_PASSWORD are set (see play.yml).
+#
+# Three jobs, as in play.yml, so the upload key never shares a machine with dependency code:
+# check   Are the secrets set?
+# build   No secrets but the optional Firebase client config. npm, Expo prebuild and Gradle build the
+#         release APK unsigned, kept as a short-lived artifact.
+# sign    No checkout and no npm. Signs the APK with apksigner (the upload key is written, used and
+#         deleted within one step), verifies it and attaches it to the release.
+name: Signed APK
+on:
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
+    secrets:
+      KINWALL_GOOGLE_SERVICES_JSON: { required: false }
+      ANDROID_UPLOAD_KEYSTORE: { required: false }
+      ANDROID_UPLOAD_PASSWORD: { required: false }
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach to (vX.Y.Z).
+        type: string
+        required: true
+permissions: {}
+defaults:
+  run:
+    shell: bash
+env:
+  TAG: ${{ inputs.tag }}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: release
+    outputs:
+      ready: ${{ steps.s.outputs.ready }}
+    steps:
+      - id: s
+        env:
+          KEY: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+          PASS: ${{ secrets.ANDROID_UPLOAD_PASSWORD }}
+        run: |
+          if [ -n "$KEY" ] && [ -n "$PASS" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::Signed APK skipped: the upload key secrets aren't set yet (see play.yml)"; fi
+
+  build:
+    needs: check
+    if: ${{ needs.check.outputs.ready == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ inputs.tag }}', persist-credentials: false }
+      - name: Check the tag matches package.json, and set the build number
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::expected a release tag vX.Y.Z, got '$TAG'"; exit 1; }
+          if [ "$TAG" != "v$v" ]; then echo "::error::tag $TAG but package.json says $v"; exit 1; fi
+          IFS=. read -r major minor patch <<< "$v"
+          # Same version code as build.yml's test APK (README, Releases and build numbers).
+          echo "KINWALL_BUILD_NUMBER=$((major * 10000 + minor * 100 + patch))" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: npm ci --ignore-scripts # no dependency has an install script; this keeps it that way
+      - name: Configure optional Android Firebase client
+        env:
+          KINWALL_GOOGLE_SERVICES_JSON: ${{ secrets.KINWALL_GOOGLE_SERVICES_JSON }}
+        run: node scripts/android-firebase-ci.mjs
+      - run: CI=1 npx expo prebuild --platform android --clean
+      - name: Build the release APK, unsigned
+        working-directory: android
+        run: |
+          # Drop the template's debug key from release builds (its keystore is public).
+          perl -0pi -e 's/(release \{.*?)\n\s*signingConfig signingConfigs\.debug\n/$1\n/s' app/build.gradle
+          ./gradlew assembleRelease
+      - name: Remove Firebase client configuration
+        if: always()
+        run: rm -f "$RUNNER_TEMP/google-services.json" android/app/google-services.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: apk-unsigned, path: android/app/build/outputs/apk/release/app-release-unsigned.apk, if-no-files-found: error, retention-days: 1 }
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: apk-unsigned, path: '${{ runner.temp }}/in' }
+      - name: Sign with the upload key and verify
+        env:
+          KEY: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+          KINWALL_UPLOAD_PASSWORD: ${{ secrets.ANDROID_UPLOAD_PASSWORD }}
+        run: |
+          umask 077
+          ks="$RUNNER_TEMP/upload.jks"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEY" | base64 -d > "$ks"
+          apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          apk="Kinwall-${TAG#v}.apk"
+          mkdir out
+          # Passwords go to apksigner by environment variable name, never on the command line.
+          "$apksigner" sign --v4-signing-enabled false --ks "$ks" --ks-key-alias upload \
+            --ks-pass env:KINWALL_UPLOAD_PASSWORD --key-pass env:KINWALL_UPLOAD_PASSWORD \
+            --out "out/$apk" "$RUNNER_TEMP/in/app-release-unsigned.apk"
+          rm -f "$ks"
+          "$apksigner" verify --print-certs "out/$apk" | tee "$RUNNER_TEMP/certs.txt"
+          fp=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt")
+          [ -n "$fp" ] || { echo "::error::no signing certificate in the verified APK"; exit 1; }
+          cd out
+          sha256sum "$apk" > "$apk.sha256"
+          printf 'Signing certificate SHA-256 of %s (the upload key):\n%s\n' "$apk" "$fp" > "$apk.cert-sha256.txt"
+          cat "$apk.sha256" "$apk.cert-sha256.txt"
+      - run: gh release upload "$TAG" out/* --clobber

@@ -2,7 +2,8 @@
 # next version and CHANGELOG.md from Conventional Commits on main. Merging it tags vX.Y.Z and makes
 # the GitHub Release. A release made with GITHUB_TOKEN starts no other workflows, so the unsigned
 # app builds are called from here (build.yml) and attached to it, and the TestFlight upload
-# (testflight.yml), Google Play upload (play.yml), and Mac package (mac-pkg.yml) run beside them.
+# (testflight.yml), Google Play upload (play.yml), APK signed with the upload key (apk.yml), and Mac
+# package (mac-pkg.yml) run beside them.
 # Each signed workflow skips until its secrets are set.
 # Repo setting needed: Settings -> Actions -> General -> "Allow GitHub Actions to create and
 # approve pull requests".
@@ -49,6 +50,15 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/play.yml
+    secrets: inherit
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+  apk:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    permissions:
+      contents: write # Passed through to the reusable workflow's release upload job.
+    uses: ./.github/workflows/apk.yml
     secrets: inherit
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}

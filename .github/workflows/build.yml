@@ -1,7 +1,8 @@
 # Unsigned app builds (README "Install a test build"). Called by release-please.yml when a release
 # is made, which attaches them to it with SHA256SUMS.txt; or run by hand: with a tag it builds that
 # release and attaches (or replaces) its files, without one it builds the chosen branch and keeps
-# the files as this run's artifacts. Signing uses a throwaway key; optional Firebase client config
+# the files as this run's artifacts. The test APK is signed with a throwaway key (the release's
+# Kinwall-<version>.apk, signed with the real key, comes from apk.yml); optional Firebase client config
 # comes from KINWALL_GOOGLE_SERVICES_JSON (never a Firebase service-account key).
 # Build numbers: iOS buildNumber and Android versionCode are major*10000 + minor*100 + patch
 # (0.2.0 -> 200), passed to app.config.js as KINWALL_BUILD_NUMBER.
@@ -82,8 +83,8 @@ jobs:
           keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.jks" -storepass "$pass" -alias kinwall \
             -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Kinwall test build"
           apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
-          "$apksigner" sign --v4-signing-enabled false --ks "$RUNNER_TEMP/throwaway.jks" --ks-pass "pass:$pass" --out "out/$NAME.apk" "out/$NAME-unsigned.apk"
-          "$apksigner" verify "out/$NAME.apk"
+          "$apksigner" sign --v4-signing-enabled false --ks "$RUNNER_TEMP/throwaway.jks" --ks-pass "pass:$pass" --out "out/$NAME-test.apk" "out/$NAME-unsigned.apk"
+          "$apksigner" verify "out/$NAME-test.apk"
           rm "$RUNNER_TEMP/throwaway.jks"
       - name: Remove Firebase client configuration
         if: always()
@@ -172,7 +173,8 @@ jobs:
 
           Kinwall isn't in the app stores yet. These builds are for trying it on your own devices; see the README's [Install a test build](https://github.com/$GH_REPO#install-a-test-build).
 
-          - **kinwall-$V-android.apk**: Android phones and tablets. Open it on the device and allow installing from your browser or file manager when asked. It's signed with a key made for this build only, so it can't update, or be updated by, any other build: an earlier release, your own build, or a future Play Store version. Uninstall the old one first, then sign in again.
+          - **Kinwall-$V.apk**: Android phones and tablets; install this one. Open it on the device and allow installing from your browser or file manager when asked. It's signed with Kinwall's own key, so later releases install over it. It can't update, or be updated by, the Google Play version: switching between them means uninstalling first. Check it with \`sha256sum -c Kinwall-$V.apk.sha256\`; **Kinwall-$V.apk.cert-sha256.txt** has the signing certificate's fingerprint. (Attached once the signing key is set up in CI.)
+          - **kinwall-$V-android-test.apk**: the same app signed with a key made for this build only, for testing. It can't update, or be updated by, any other build; uninstall the old one first, then sign in again.
           - **kinwall-$V-android-unsigned.apk**: the same build, unsigned, to sign with your own key (\`apksigner\`). Android won't install it as is.
           - **kinwall-$V-ios-unsigned.ipa**: iPhone and iPad, with the widgets, the share extension and the Watch app inside. It won't install until it's signed: sign it (and the extensions inside) with your own Apple ID in a re-signing tool, or build from source with Xcode (README). A free Apple ID's signature lasts 7 days. Push notifications and Live Activity push don't work in these builds; the Live Activities the app starts itself do.
           - **kinwall-$V-ios-simulator.app.zip**: for the iOS Simulator in Xcode. Unzip it, then \`xcrun simctl install booted Kinwall.app\`.

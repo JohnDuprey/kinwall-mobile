@@ -219,8 +219,33 @@ integrity), which turns on self-hosted push through the gateway; without it, Pla
 
 ## Not in the stores
 
-- Unsigned iOS and debug-signed Android builds on GitHub Releases, for testers and self-hosters.
-  The debug-signed APK can't update a Play Store install, and the reverse.
+- Unsigned iOS builds and a throwaway-key Android test APK (`kinwall-<version>-android-test.apk`)
+  on GitHub Releases, for testers and self-hosters (`.github/workflows/build.yml`).
+- `Kinwall-<version>.apk`, the APK to sideload, signed with the **upload key** by
+  `.github/workflows/apk.yml` (from release-please, or by hand with a release tag). It needs the
+  `ANDROID_UPLOAD_KEYSTORE` and `ANDROID_UPLOAD_PASSWORD` secrets that `play.yml` uses, and is
+  skipped with a notice until they're set. It's built unsigned in a job without secrets and signed
+  with `apksigner` in a separate job in the `release` environment; the key is written to
+  `RUNNER_TEMP` and deleted in the same step. The release gets `Kinwall-<version>.apk.sha256` and
+  `Kinwall-<version>.apk.cert-sha256.txt` (the signing certificate's SHA-256) beside it.
+
+### Sideloaded APKs and Play
+
+Android only installs an update signed with the same key as the installed app. With Play App
+Signing on (Once, step 4), Google re-signs every Play install with the **app signing key** it
+holds; the upload key never reaches a device through Play. So:
+
+- `Kinwall-<version>.apk` updates earlier `Kinwall-<version>.apk` installs, and nothing else.
+- It can't update a Play install, and Play can't update it. Moving between them means
+  uninstalling (and signing in again).
+- The test APK updates nothing and can't be updated.
+
+To have one APK that updates in both directions, publish Google's signed build instead: Play
+Console → App bundle explorer → the release → **Downloads** → **Signed, universal APK**, attached
+to the GitHub Release by hand. That APK carries the app signing key, so it and Play installs
+update each other; it isn't automated here because it needs a Play release first. Compare the
+fingerprints in Play Console → App integrity → App signing: `Kinwall-<version>.apk.cert-sha256.txt`
+matches the **upload key certificate**, never the app signing key certificate.
 
 ## Build dependencies
 

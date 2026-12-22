@@ -121,7 +121,7 @@ The feature menu for M3 to M5 is in [WIDGETS-AND-WATCH.md](WIDGETS-AND-WATCH.md)
 
 ### Releases
 - [x] release-please: a `chore: release x.y.z` PR from the Conventional Commits on `main`; merging it tags `vX.Y.Z` and makes the GitHub Release (versions independent of the server's)
-- [x] Unsigned builds attached to each release (`.github/workflows/build.yml`): an Android APK signed with a throwaway key, the unsigned APK, an unsigned IPA with the widgets, share extension and Watch app, a Simulator build, and `SHA256SUMS.txt` (README, Install a test build)
+- [x] Unsigned builds attached to each release (`.github/workflows/build.yml`): an Android test APK signed with a throwaway key, the unsigned APK, an unsigned IPA with the widgets, share extension and Watch app, a Simulator build, and `SHA256SUMS.txt` (README, Install a test build); plus `Kinwall-<version>.apk` signed with the upload key (`.github/workflows/apk.yml`)
 - [x] Build numbers from the version, `major*10000 + minor*100 + patch`, through `KINWALL_BUILD_NUMBER` and `app.config.js`
 - [ ] First run on GitHub (needs "Allow GitHub Actions to create and approve pull requests" in the repo settings)
 - [ ] A kept signing key (a repo secret) so Android test builds update in place, if that becomes worth it; signed store builds come with M6 and the Play Console
