@@ -15,7 +15,7 @@ The app shows your family's own Kinwall web app full screen in a native frame, s
 ## Install
 
 - **iPhone and iPad:** [Kinwall on the App Store](https://apps.apple.com/us/app/kinwall/id6825375031). The Apple Watch app comes with it.
-- **Android:** coming to Google Play. Meanwhile, install a test build from [GitHub Releases](#install-a-test-build).
+- **Android:** [join the closed test](https://docs.kinwall.family/getting-started/apps#android-closed-test) on Google Play, or install a test build from [GitHub Releases](#install-a-test-build).
 - **Mac helper:** a signed package is attached to each [GitHub Release](https://github.com/JohnDuprey/kinwall-mobile/releases). See [mac/README.md](mac/README.md).
 
 The first screen asks for your family's Kinwall address. **Try the demo** opens a sample family instead, with no sign-in. It shows the native parts too: the widgets show the sample family, and two sample reminders arrive within a minute. Nothing is saved, and **Leave demo** in the top bar goes back to the first screen.
