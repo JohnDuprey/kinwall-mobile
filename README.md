@@ -24,11 +24,12 @@ To build the app yourself, see [Build](#build) below.
 
 ### Install a test build
 
-Each [GitHub Release](https://github.com/JohnDuprey/kinwall-mobile/releases) has builds made by CI. None of them is signed with a real key:
+Each [GitHub Release](https://github.com/JohnDuprey/kinwall-mobile/releases) has builds made by CI. On Android, install `Kinwall-<version>.apk`; the other files are for testing or for signing yourself:
 
 | File | What it's for |
 |---|---|
-| `kinwall-<version>-android.apk` | Install on an Android phone or tablet: open it there and allow installs from your browser or file manager. Signed with a throwaway key made for that build, so it can't update, or be updated by, any other build (an earlier release, your own build, a future Play Store version): uninstall the old one first and sign in again. |
+| `Kinwall-<version>.apk` | **The one to install** on an Android phone or tablet: open it there and allow installs from your browser or file manager. Signed with Kinwall's upload key, the same for every release, so later releases install over it. It can't update, or be updated by, the Google Play version, which Google signs with its own key: to switch, uninstall first and sign in again. Check it with `sha256sum -c Kinwall-<version>.apk.sha256`, and compare the fingerprint in `Kinwall-<version>.apk.cert-sha256.txt` with `apksigner verify --print-certs`. Attached once the upload key is in CI (`.github/workflows/apk.yml`). |
+| `kinwall-<version>-android-test.apk` | The same build signed with a throwaway key made for that build, for testing. It can't update, or be updated by, any other build (an earlier release, `Kinwall-<version>.apk`, your own build, the Play Store version): uninstall the old one first and sign in again. |
 | `kinwall-<version>-android-unsigned.apk` | The same build unsigned, to sign with your own key (`apksigner`). Android won't install it as is. |
 | `kinwall-<version>-ios-unsigned.ipa` | iPhone and iPad, with the widgets, share extension and Watch app inside. It has to be signed before it installs: re-sign it and its extensions with your own Apple ID in a re-signing tool, or build it yourself (below). A free Apple ID's signature lasts 7 days. Built without the push entitlement, so push notifications and Live Activity push don't work; the Live Activities the app starts itself do. |
 | `kinwall-<version>-ios-simulator.app.zip` | For the iOS Simulator in Xcode: unzip, then `xcrun simctl install booted Kinwall.app`. |
