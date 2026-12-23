@@ -22,3 +22,10 @@ export async function registerActivityPush<T>(token: { kind: 'start'|'update'; t
  try { return await register({...token,preferences}) }
  catch (error) { if (!oldServer(error)) throw error; if(!('events' in preferences))return register(token); const {events: _events,...previous} = preferences; try{return await register({...token,preferences:previous})}catch(older){if(!oldServer(older))throw older;return register(token)} }
 }
+
+/** A travel card (leave-by, start prep, the school bus) the server ends by itself at `endsAt`
+ * (kinwall notify.ts runLiveActivities). Its update token may be registered with any of this
+ * device's keys, so one iOS started while the app was closed still ends on time before the page signs
+ * in. Event and medicine cards pair with their device's start token, so they wait for the page. */
+export const endsOnServer = (t: { kind: 'start'|'update'; activity?: string; endsAt?: string }) =>
+ t.kind === 'update' && !!t.endsAt && !!t.activity && !/^(event|medication):/.test(t.activity)

@@ -7,7 +7,8 @@ import { api, ApiError, type Connection } from './api'
 import { type LeaveByEvent, type LeaveByPerson, leaveByAlarms } from './leaveBy'
 import { registerGatewayPush, revokeGatewayToken } from './pushGateway'
 import type { PushStatus } from './pushGatewayRegistration'
-import { activityPushPreferences, activityPushWanted, registerActivityPush, retireActivityPush } from './activityPushPreferences'
+import { activityPushPreferences, activityPushWanted, endsOnServer, registerActivityPush, retireActivityPush } from './activityPushPreferences'
+import { widgetConnection } from './sharedKey'
 
 // The Live Activities on iPhone (modules/kinwall-native/ios/LiveActivities.swift draws nothing
 // itself; targets/widgets/LiveActivities.swift does): the web app says what to show
@@ -51,10 +52,10 @@ let start: ActivityToken | null = null
 const updates = new Map<string, ActivityToken>()
 const activityPushRetries = new ActivityPushRetries()
 let pushQueue: Promise<unknown> = Promise.resolve()
-const put = (t: ActivityToken) => {
-  const c = device
+const put = (t: ActivityToken, c = device) => {
   const version = revision, prefs = { ...preferences }
-  const current = () => device === c && (t.kind === 'start'
+  // The widgets' key (flush) speaks for this device only until the page signs in.
+  const current = () => (device === c || (!device && endsOnServer(t))) && (t.kind === 'start'
     ? version === revision && activityPushWanted(preferences)
     : !t.endsAt || Date.parse(t.endsAt) > Date.now())
   return activityPushRetries.register(`${t.kind}:${t.activity ?? ''}`, valid => {
@@ -68,7 +69,11 @@ const put = (t: ActivityToken) => {
   }, current)
 }
 const flush = () => {
-  if (!device) return
+  if (!device) { // woken by iOS for a card the server started: the page isn't signed in yet
+    const early = [...updates.values()].filter(t => endsOnServer(t) && Date.parse(t.endsAt!) > Date.now())
+    if (early.length) widgetConnection().then(w => { if (w && !device) for (const t of early) void put(t, w) }, () => {})
+    return
+  }
   if (start && activityPushWanted(preferences)) put(start)
   for (const [activity, token] of updates) {
     if (token.endsAt && Date.parse(token.endsAt) <= Date.now()) updates.delete(activity)

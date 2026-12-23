@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { activityPushPreferences, activityPushWanted } from '../src/activityPushPreferences.ts'
-import { retireActivityPush } from '../src/activityPushPreferences.ts'
+import { endsOnServer, retireActivityPush } from '../src/activityPushPreferences.ts'
 test('sign-out waits for an in-flight registration before removing server and gateway starts',async()=>{
  let finish!:()=>void
  const events:string[]=[]
@@ -38,4 +38,13 @@ test('older servers retain travel registration without enabling medicine deliver
  let attempts=0
  await assert.rejects(registerActivityPush(token,p,async()=>{attempts++;throw new Error('temporary failure')},()=>false),/temporary failure/)
  assert.equal(attempts,1)
+})
+test('a server-started travel card can be ended on time before the page signs in',()=>{
+ const at='2026-12-23T08:35:00Z'
+ assert.equal(endsOnServer({kind:'update',token:'ab',activity:'school:2026-12-23:to:bus:08:30',endsAt:at}),true)
+ assert.equal(endsOnServer({kind:'update',token:'ab',activity:'leaveBy:e1@2026-12-23T09:00:00.000Z',endsAt:at}),true)
+ assert.equal(endsOnServer({kind:'update',token:'ab',activity:'event:e1',endsAt:at}),false,'events pair with their device\'s start token')
+ assert.equal(endsOnServer({kind:'update',token:'ab',activity:'medication:x:private',endsAt:at}),false)
+ assert.equal(endsOnServer({kind:'update',token:'ab',activity:'leaveBy:e1'}),false,'no end time, nothing to end')
+ assert.equal(endsOnServer({kind:'start',token:'ab'}),false)
 })
