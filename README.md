@@ -168,7 +168,7 @@ The native targets are added by [`@bacons/apple-targets`](https://github.com/Eva
 
 ## Releases and build numbers
 
-**Releases** are made by [release-please](https://github.com/googleapis/release-please) (`release-please-config.json`): it keeps a `chore: release x.y.z` pull request open with the next version and `CHANGELOG.md`, from the Conventional Commits on `main`. Merging it tags `vX.Y.Z`, makes the release, bumps `app.json` and `package.json`, and runs the builds, which attach the files above. The app's versions are its own, not the server's.
+**Releases** are made by [release-please](https://github.com/googleapis/release-please) (`release-please-config.json`): it keeps a `chore: release x.y.z` pull request open with the next version and `CHANGELOG.md`, from the Conventional Commits on `main`. Merging it tags `vX.Y.Z`, makes the release, bumps `app.json` and `package.json`, and runs the builds, which attach the files above. The app's versions are its own, not the server's. Once a version is approved on the App Store, TestFlight closes it to new builds; then set `app.json`, `package.json` and `package-lock.json` to the version the open release pull request names (leave `.release-please-manifest.json` alone), so TestFlight builds from `main` go on before that release is cut.
 
 **Build numbers** depend on where a build goes:
 
