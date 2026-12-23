@@ -14,9 +14,18 @@ enum AppHooks {
         NotificationActions.start() // the reminders' Snooze, Taken and Done
         CookingAlarms.stopIntent = { StopCookingTimerIntent(at: $0) } // a cooking alarm's Stop ends its Live Activity
         KinwallShortcuts.updateAppShortcutParameters()
+        indexForSiri()
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             KinwallShortcuts.updateAppShortcutParameters()
+            indexForSiri()
         }
+    }
+
+    /// iOS 27: the family's events and lists in Spotlight's semantic index (CalendarSchema.swift).
+    private static func indexForSiri() {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) { Task { @MainActor in SemanticIndex.refresh() } }
+        #endif
     }
 
     /// A Spotlight result (modules/kinwall-native Spotlight.swift): its identifier is the app link to

@@ -162,12 +162,18 @@ extension KinwallClient {
         try await sendIgnoringBody("PATCH", "api/trackers/\(entry)", body: ReadingPatch.Body(data: patch))
     }
 
+    /// Every calendar this key can see (GET /api/calendars).
+    public func calendars() async throws -> [Share.FamilyCalendar] { try await send("GET", "api/calendars") }
     /// The calendars this key can add an event to, the family's default for new events first (Share.addable).
-    public func addableCalendars() async throws -> [Share.FamilyCalendar] { Share.addable(try await send("GET", "api/calendars")) }
+    public func addableCalendars() async throws -> [Share.FamilyCalendar] { Share.addable(try await calendars()) }
     /// A timed event; nil `calendarId` is the family's default calendar for new events.
     public func addEvent(title: String, start: Date, end: Date, calendarId: String?) async throws {
-        struct NewEvent: Encodable { let title: String; let start: String; let end: String; let allDay = false; let calendarId: String? }
-        let iso = ISO8601DateFormatter()
-        try await sendIgnoringBody("POST", "api/events", body: NewEvent(title: title, start: iso.string(from: start), end: iso.string(from: end), calendarId: calendarId))
+        var event = NewEvent(title: title, start: start, end: end, allDay: false, timeZone: .current)
+        event.calendarId = calendarId
+        _ = try await createEvent(event)
     }
+    /// Kinwall's copy of what was saved (POST /api/events answers with it).
+    public func createEvent(_ event: NewEvent) async throws -> EventInstance { try await send("POST", "api/events", body: event) }
+    /// One event (GET /api/events/{id}); a recurring one's series.
+    public func event(_ id: String) async throws -> EventInstance { try await send("GET", "api/events/\(id)") }
 }

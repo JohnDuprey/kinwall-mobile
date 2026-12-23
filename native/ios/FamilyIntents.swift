@@ -55,7 +55,7 @@ struct WhatsForDinnerIntent: AppIntent {
 // MARK: - Add an event
 
 /// The app's own sign-in (a grown-up's phone: every calendar), else the widgets' key.
-private func eventsClient() async throws -> KinwallClient {
+func eventsClient() async throws -> KinwallClient {
     if let signedIn = try? await AppSignIn.credential() { return KinwallClient(signedIn) }
     return try intentClient()
 }

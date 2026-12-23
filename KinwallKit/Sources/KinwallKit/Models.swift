@@ -295,6 +295,12 @@ public struct EventInstance: Codable, Identifiable, Hashable, Sendable {
     public let reminders: [Int]?
     public let leaveAt: String?
     public let remindBeforeLeave: Bool
+    /// Like `start`; exclusive for all-day events (the day after the last).
+    public var end: String? = nil
+    public var calendarId: String? = nil
+    /// The event's notes, plain text.
+    public var description: String? = nil
+    public var travelMinutes: Int? = nil
 
     public init(id: String, title: String, start: String, allDay: Bool, location: String?, memberIds: [String], reminders: [Int]?, leaveAt: String?, remindBeforeLeave: Bool) {
         self.id = id; self.title = title; self.start = start; self.allDay = allDay; self.location = location
@@ -302,6 +308,7 @@ public struct EventInstance: Codable, Identifiable, Hashable, Sendable {
     }
 
     public var startDate: Date? { allDay ? nil : ISO8601.parse(start) }
+    public var endDate: Date? { allDay ? nil : end.flatMap(ISO8601.parse) }
     public var leaveDate: Date? { leaveAt.flatMap(ISO8601.parse) }
 }
 
