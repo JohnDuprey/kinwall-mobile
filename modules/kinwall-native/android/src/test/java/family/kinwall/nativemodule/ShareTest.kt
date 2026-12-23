@@ -42,6 +42,30 @@ class ShareTest {
     }
   }
 
+  @Test fun aFamilyTypeSavesAsCustomTypeIdOnlyWhenPicked() {
+    val types = Share.recipeTypes("""[{"id":"t-1","name":"Breakfast"},{"id":"t-2","name":"Snacks"}]""")
+    assertEquals(listOf("Breakfast", "Snacks"), types.map { it.name })
+    assertEquals(emptyList<Share.RecipeType>(), Share.recipeTypes("<html>offline</html>"))
+    val p = Share.Preview.from(JSONObject("""{"title":"Tacos","lines":[],"token":"fake-token","recipe":{"kind":"side","customTypeId":"t-2"}}"""))!!
+    assertEquals("t-2", p.customTypeId)
+    assertEquals("the family's type is what the picker shows", Share.RecipeChoice.Custom("t-2"), p.recipeChoice)
+    val result = Share.Result(Kind.RECIPE, "Ready", "https://k", true, preview = p)
+    val asked = Share.Request(url = "https://example.com/recipe", preview = true)
+    val custom = JSONObject(asked.saving(result, Share.RecipeChoice.Custom("t-1")).json())
+    assertEquals("t-1", custom.getString("customTypeId"))
+    assertFalse(custom.has("recipeKind"))
+    val builtIn = JSONObject(asked.saving(result, Share.RecipeChoice.Builtin(Share.RecipeKind.DESSERT)).json())
+    assertEquals("dessert", builtIn.getString("recipeKind"))
+    assertFalse(builtIn.has("customTypeId"))
+    val kept = JSONObject(asked.saving(result).json())
+    assertFalse("no choice: an older server never sees customTypeId", kept.has("customTypeId") || kept.has("recipeKind"))
+    assertFalse(JSONObject(asked.saving(result, Share.RecipeChoice.Custom("t-1")).copy(preview = true).json()).has("customTypeId"))
+    assertNull(asked.saving(result.copy(kind = Kind.BOOK), Share.RecipeChoice.Custom("t-1")).customTypeId)
+    val plain = Share.Preview.from(JSONObject("""{"title":"Tacos","lines":[],"recipe":{"kind":"dessert","customTypeId":null}}"""))!!
+    assertNull(plain.customTypeId)
+    assertEquals(Share.RecipeChoice.Builtin(Share.RecipeKind.DESSERT), plain.recipeChoice)
+  }
+
   @Test fun linkIn() {
     assertEquals("https://example.org/tacos", Share.linkIn("  https://example.org/tacos\n"))
     assertEquals("https://example.org/tacos", Share.linkIn("Lemon chicken https://example.org/tacos."))

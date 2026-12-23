@@ -208,6 +208,30 @@ import Testing
         }
     }
 
+    @Test func aFamilyTypeSavesAsCustomTypeIdOnlyWhenPicked() throws {
+        let types = try JSONDecoder().decode([Share.RecipeType].self, from: Data(#"[{"id":"t-1","name":"Breakfast"},{"id":"t-2","name":"Snacks"}]"#.utf8))
+        #expect(types.map(\.name) == ["Breakfast", "Snacks"])
+        let data = Data(#"{"kind":"recipe","summary":"Ready","link":"https://k/#/meals","review":true,"preview":{"title":"Tacos","lines":[],"token":"fake-token","recipe":{"kind":"side","customTypeId":"t-2"}}}"#.utf8)
+        guard case .done(let result) = Share.outcome(status: 200, data: data) else { Issue.record("not done"); return }
+        #expect(result.preview?.recipe?.customTypeId == "t-2")
+        #expect(result.preview?.recipe?.choice == .custom("t-2"), "the family's type is what the picker shows")
+        let asked = Share.Request(url: "https://example.com/recipe", preview: true)
+        let body = { (r: Share.Request) in try JSONSerialization.jsonObject(with: JSONEncoder().encode(r)) as! [String: Any] }
+        let custom = try body(asked.saving(result, choice: .custom("t-1")))
+        #expect(custom["customTypeId"] as? String == "t-1" && custom["recipeKind"] == nil)
+        let builtIn = try body(asked.saving(result, choice: .kind(.dessert)))
+        #expect(builtIn["recipeKind"] as? String == "dessert" && builtIn["customTypeId"] == nil)
+        let kept = try body(asked.saving(result))
+        #expect(kept["recipeKind"] == nil && kept["customTypeId"] == nil, "no choice: an older server never sees customTypeId")
+        var previewAgain = asked.saving(result, choice: .custom("t-1"))
+        previewAgain.preview = true
+        #expect(try body(previewAgain)["customTypeId"] == nil)
+        let book = Share.Result(kind: .book, summary: "Ready", link: "https://k", review: true, preview: result.preview)
+        #expect(asked.saving(book, choice: .custom("t-1")).customTypeId == nil)
+        let plain = try JSONDecoder().decode(Share.Preview.self, from: Data(#"{"title":"Tacos","lines":[],"recipe":{"kind":"dessert"}}"#.utf8))
+        #expect(plain.recipe?.customTypeId == nil && plain.recipe?.choice == .kind(.dessert), "an older server: the built-in type")
+    }
+
     @Test func theModelsLinesThenTheWordsAsRead() {
         #expect(Share.eventText("Title: Swim\nPlace: Oak Pool", raw: "SWIM\n9 Lake Ave") == "Title: Swim\nPlace: Oak Pool\n---\nSWIM\n9 Lake Ave")
         #expect(Share.eventText(nil, raw: "SWIM") == "SWIM")

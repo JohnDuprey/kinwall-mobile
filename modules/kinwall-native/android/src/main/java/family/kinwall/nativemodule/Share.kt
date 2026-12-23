@@ -23,12 +23,26 @@ object Share {
     val wire get() = name.lowercase()
     companion object { fun from(wire: String?) = entries.firstOrNull { it.wire == wire } }
   }
+  /** One of the family's own recipe types (GET /api/recipe-types), listed after the built-in ones. */
+  data class RecipeType(val id: String, val name: String)
+  /** The recipe card's Type: a built-in type or one of the family's own (by its id). */
+  sealed interface RecipeChoice {
+    data class Builtin(val kind: RecipeKind) : RecipeChoice
+    data class Custom(val id: String) : RecipeChoice
+  }
+  /** GET /api/recipe-types' answer; none when it can't be read, so the card offers the built-in ones. */
+  fun recipeTypes(json: String): List<RecipeType> = try {
+    val a = org.json.JSONArray(json)
+    (0 until a.length()).map { a.getJSONObject(it) }.map { RecipeType(it.getString("id"), it.getString("name")) }
+  } catch (e: org.json.JSONException) {
+    emptyList()
+  }
 
   /** `event` is an event as the person checked it in the sheet (sent instead of text); `save` adds it
    * to `calendarId` now instead of answering with a link to check it. `preview`: a recipe, restaurant
    * or book comes back as what would be saved (Result.preview), and nothing is saved; `token` goes
    * with the save after a link's preview, so Kinwall doesn't read the page again. */
-  data class Request(val kind: Kind? = null, val url: String? = null, val text: String? = null, val name: String? = null, val address: String? = null, val event: EventDraft? = null, val save: Boolean = false, val calendarId: String? = null, val preview: Boolean = false, val token: String? = null, val recipeKind: RecipeKind? = null) {
+  data class Request(val kind: Kind? = null, val url: String? = null, val text: String? = null, val name: String? = null, val address: String? = null, val event: EventDraft? = null, val save: Boolean = false, val calendarId: String? = null, val preview: Boolean = false, val token: String? = null, val recipeKind: RecipeKind? = null, val customTypeId: String? = null) {
     fun json(): String = JSONObject().apply {
       kind?.let { put("kind", it.wire) }
       url?.let { put("url", it) }
@@ -40,12 +54,20 @@ object Share {
       calendarId?.let { put("calendarId", it) }
       if (preview) put("preview", true)
       token?.let { put("token", it) }
-      if (!preview && (kind == null || kind == Kind.RECIPE)) recipeKind?.let { put("recipeKind", it.wire) }
+      if (!preview && (kind == null || kind == Kind.RECIPE)) {
+        recipeKind?.let { put("recipeKind", it.wire) }
+        customTypeId?.let { put("customTypeId", it) } // only when picked: an older Kinwall never sees it
+      }
     }.toString()
 
     /** The save after `shown`'s card: the same share without preview, with its token. */
-    fun saving(shown: Result, recipeKind: RecipeKind? = null) = copy(preview = false, token = shown.preview?.token,
-      recipeKind = recipeKind.takeIf { shown.kind == Kind.RECIPE && shown.preview?.recipeKind != null })
+    fun saving(shown: Result, recipeKind: RecipeKind? = null) = saving(shown, recipeKind?.let { RecipeChoice.Builtin(it) })
+
+    /** The save after a recipe's card with the Type chosen there; null keeps what Kinwall has. */
+    fun saving(shown: Result, choice: RecipeChoice?): Request {
+      val c = choice.takeIf { shown.kind == Kind.RECIPE && shown.preview?.recipeKind != null }
+      return copy(preview = false, token = shown.preview?.token, recipeKind = (c as? RecipeChoice.Builtin)?.kind, customTypeId = (c as? RecipeChoice.Custom)?.id)
+    }
 
     companion object {
       /** Save to Outings from the event form: the event as checked, with the words it was read from,
@@ -56,12 +78,14 @@ object Share {
 
   /** What would be saved (the server's ShareResult preview), for the sheet's card: the photo or
    * cover, the name, short lines of facts, and a line when it's already in Kinwall. */
-  data class Preview(val title: String, val imageUrl: String? = null, val lines: List<String> = emptyList(), val already: String? = null, val token: String? = null, val recipeKind: RecipeKind? = null) {
+  data class Preview(val title: String, val imageUrl: String? = null, val lines: List<String> = emptyList(), val already: String? = null, val token: String? = null, val recipeKind: RecipeKind? = null, val customTypeId: String? = null) {
+    /** What the Type picker starts on: the family's own type (newer Kinwall), else the built-in one. */
+    val recipeChoice: RecipeChoice? get() = customTypeId?.let { RecipeChoice.Custom(it) } ?: recipeKind?.let { RecipeChoice.Builtin(it) }
     companion object {
       private fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
       fun from(json: JSONObject?) = json?.let { p ->
         val lines = p.optJSONArray("lines")
-        Preview(p.optString("title"), p.text("imageUrl"), (0 until (lines?.length() ?: 0)).map { lines!!.getString(it) }, p.text("already"), p.text("token"), RecipeKind.from(p.optJSONObject("recipe")?.text("kind")))
+        Preview(p.optString("title"), p.text("imageUrl"), (0 until (lines?.length() ?: 0)).map { lines!!.getString(it) }, p.text("already"), p.text("token"), RecipeKind.from(p.optJSONObject("recipe")?.text("kind")), p.optJSONObject("recipe")?.text("customTypeId"))
       }
     }
   }

@@ -3,20 +3,22 @@ import SwiftUI
 
 /// A recipe, restaurant or book the share sheet read (ShareViewController.showPreview), before it's
 /// saved: the photo or cover, the name, Kinwall's short lines (servings and counts, cuisine and phone,
-/// author and shelf) and, when it's already in Kinwall, what saving does to it. Add to Kinwall saves it
+/// author and shelf) and, when it's already in Kinwall, what saving does to it. A recipe's Type lists the
+/// built-in types, then the family's own (read when the card opens; just the built-in ones offline). Add to Kinwall saves it
 /// (the same share without preview); the ✕ closes the sheet. Laid out like EventReview.
 struct SharePreview: View {
   let kind: Share.Kind
   let preview: Share.Preview
   let guessed: Bool
   /// Saves it: an error line to show, or nil once it's saved (the sheet moves on).
-  let add: (Share.RecipeKind?) async -> String?
+  let add: (Share.RecipeChoice?) async -> String?
   let notThat: () -> Void
   let cancel: () -> Void
 
   @State private var working = false
   @State private var error: String?
-  @State private var recipeKind: Share.RecipeKind?
+  @State private var recipeChoice: Share.RecipeChoice?
+  @State private var familyTypes: [Share.RecipeType] = []
 
   var body: some View {
     NavigationStack {
@@ -38,16 +40,21 @@ struct SharePreview: View {
           if let already = preview.already {
             Label(already, systemImage: "info.circle").font(.subheadline)
           }
-          if kind == .recipe, let detected = preview.recipe?.kind {
-            Picker(selection: Binding(get: { recipeKind ?? detected }, set: { recipeKind = $0 })) {
+          if kind == .recipe, let detected = detectedChoice {
+            Picker(selection: Binding(get: { recipeChoice ?? detected }, set: { recipeChoice = $0 })) {
               ForEach(Share.RecipeKind.allCases, id: \.self) { choice in
-                Text(recipeLabel(choice)).tag(choice)
+                Text(recipeLabel(.kind(choice))).tag(Share.RecipeChoice.kind(choice))
+              }
+              if !familyTypes.isEmpty {
+                Section {
+                  ForEach(familyTypes) { type in Text(type.name).tag(Share.RecipeChoice.custom(type.id)) }
+                }
               }
             } label: { Text(NSLocalizedString("Type", comment: "Recipe type")) }
             .pickerStyle(.menu)
             .frame(minHeight: 44)
-            .accessibilityLabel(NSLocalizedString("Type", comment: "Recipe type"))
-            .accessibilityValue(recipeLabel(recipeKind ?? detected))
+            .accessibilityValue(recipeLabel(recipeChoice ?? detected))
+            .task { familyTypes = await Share.recipeTypes() }
           }
         }
         if let error { Section { Text(error).foregroundStyle(.red) } }
@@ -68,7 +75,7 @@ struct SharePreview: View {
   private var buttons: some View {
     VStack(spacing: 4) {
       Button {
-        Task { working = true; error = await add(recipeKind); working = false }
+        Task { working = true; error = await add(recipeChoice); working = false }
       } label: {
         Group { if working { ProgressView() } else { Text("Add to Kinwall").bold() } }.frame(maxWidth: .infinity, minHeight: 44)
       }
@@ -83,12 +90,20 @@ struct SharePreview: View {
     .background(.bar)
   }
 
-  private func recipeLabel(_ kind: Share.RecipeKind) -> String {
-    switch kind {
-    case .meal: NSLocalizedString("Main dish", comment: "Recipe type")
-    case .side: NSLocalizedString("Side", comment: "Recipe type")
-    case .dessert: NSLocalizedString("Dessert", comment: "Recipe type")
-    case .basic: NSLocalizedString("Basic", comment: "Recipe type")
+  /// The family's own type when Kinwall has one (and it's listed), else the built-in one.
+  private var detectedChoice: Share.RecipeChoice? {
+    guard let recipe = preview.recipe, let kind = recipe.kind else { return nil }
+    if let id = recipe.customTypeId, familyTypes.contains(where: { $0.id == id }) { return .custom(id) }
+    return .kind(kind)
+  }
+
+  private func recipeLabel(_ choice: Share.RecipeChoice) -> String {
+    switch choice {
+    case .kind(.meal): NSLocalizedString("Main dish", comment: "Recipe type")
+    case .kind(.side): NSLocalizedString("Side", comment: "Recipe type")
+    case .kind(.dessert): NSLocalizedString("Dessert", comment: "Recipe type")
+    case .kind(.basic): NSLocalizedString("Basic", comment: "Recipe type")
+    case .custom(let id): familyTypes.first { $0.id == id }?.name ?? NSLocalizedString("Side", comment: "Recipe type")
     }
   }
 }
