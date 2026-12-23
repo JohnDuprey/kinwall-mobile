@@ -116,6 +116,7 @@ The feature menu for M3 to M5 is in [WIDGETS-AND-WATCH.md](WIDGETS-AND-WATCH.md)
 - [x] Widgets v2: the family's colors and dark mode, plus Chores, List and Take now (2026-09-30)
 - [x] Launcher shortcuts and Quick Settings tiles (2026-09-30)
 - [x] Widget, Live Update and tile taps answer at once, and Now & Next, Chores and List on the Android 16 Lock Screen (2026-12-22): see [WIDGETS-AND-WATCH.md](WIDGETS-AND-WATCH.md#widgets)
+- [x] Passkeys in the web view on `kinwall.family` addresses (2026-12-22): AndroidX WebKit's `setWebAuthenticationSupport` through Credential Manager, turned on only for `https://kinwall.family` and its subdomains (`webPasskeys` in `src/links.ts`). Needs the server's `/.well-known/assetlinks.json` (`get_login_creds` for `family.kinwall.app` with the Play App Signing and upload key fingerprints) and a Play-signed build to check the ceremony
 - [ ] Try all of the above on a phone with a real family (the list at the end of WIDGETS-AND-WATCH.md, Android)
 - [ ] Play Console listing and internal testing track (meanwhile each GitHub Release has an installable APK, and EAS `preview` gives one too)
 - [ ] The web app marks itself `data-native="ios"` inside either app; give Android its own value if styles need to differ

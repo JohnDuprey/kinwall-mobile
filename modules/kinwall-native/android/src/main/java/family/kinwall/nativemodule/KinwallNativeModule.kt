@@ -4,9 +4,13 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.functions.Queues
@@ -41,6 +45,16 @@ class KinwallNativeModule : Module() {
       printing.printPage(activity, host, title)
     }.runOnQueue(Queues.MAIN)
     Events("watchStateChanged", "activityToken")
+
+    // Passkeys in the page (src/WebShell.tsx, only on addresses src/links.ts webPasskeys allows):
+    // WebView's own WebAuthn for the app (AndroidX WebKit 1.12+), which asks Credential Manager, and
+    // works only for sites whose assetlinks.json names this app. False when this WebView can't.
+    AsyncFunction("webPasskeys") { viewTag: Int ->
+      val web = appContext.findView<View>(viewTag)?.let(::webViewIn) ?: return@AsyncFunction false
+      if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) return@AsyncFunction false
+      WebSettingsCompat.setWebAuthenticationSupport(web.settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP)
+      true
+    }.runOnQueue(Queues.MAIN)
 
     // Edge to edge (Android 15 and later) the window no longer shrinks for the keyboard
     // (adjustResize), so a field at the bottom of the page (shopping mode's Add an item) would sit
@@ -108,4 +122,6 @@ class KinwallNativeModule : Module() {
       activity.runOnUiThread { WindowInsetsControllerCompat(activity.window, activity.window.decorView).isAppearanceLightNavigationBars = !dark }
     }
   }
+
+  private fun webViewIn(v: View): WebView? = v as? WebView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { webViewIn(g.getChildAt(it)) } }
 }
