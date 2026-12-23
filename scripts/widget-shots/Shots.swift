@@ -91,10 +91,14 @@ func familyName(_ f: WidgetFamily) -> String {
         for f: WidgetFamily in [.systemSmall, .systemMedium, .systemLarge] {
             shot("Chores", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: Demo.chores, member: nil, signedOut: false, demo: true)).modifier(DemoBadge(on: true)) }
             shot("Chores-done", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: [], member: nil, signedOut: false)) }
+            // Tap feedback (no demo badge, which real families never see): a chore ticked with its "saved" line, and a failed save rolled back.
+            shot("Chores-tapped", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: Demo.chores.enumerated().map { $0.offset == 1 ? $0.element.ticked(true) : $0.element }, member: nil, signedOut: false, note: WidgetTapNote(kind: "Chores", line: "Ticked off \(Demo.chores[1].title).", failed: false))) }
+            shot("Chores-failed", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: Demo.chores, member: nil, signedOut: false, note: WidgetTapNote(kind: "Chores", line: WidgetTapNote.failure(URLError(.notConnectedToInternet), doing: Demo.chores[1].title), failed: true))) }
             shot("Chores-off", f) { ChoresView(entry: ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false, off: true)) }
         }
         for f: WidgetFamily in [.systemMedium, .systemLarge] {
             shot("List", f) { ListWidgetView(entry: ListEntry(date: .now, list: Demo.groceries, signedOut: false, demo: true)).modifier(DemoBadge(on: true)) }
+            shot("List-failed", f) { ListWidgetView(entry: ListEntry(date: .now, list: Demo.groceries, signedOut: false, note: WidgetTapNote(kind: "List", line: WidgetTapNote.failure(URLError(.notConnectedToInternet), doing: "Milk"), failed: true))) }
             shot("List-signedOut", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: true)) }
         }
         shot("CheckIn", .systemMedium) { CheckInView(entry: CheckInEntry(date: .now, owner: .demo, check: Demo.tempCheck(), hidden: false)).modifier(DemoBadge(on: true)) }

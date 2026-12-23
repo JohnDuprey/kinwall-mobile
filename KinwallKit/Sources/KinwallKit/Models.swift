@@ -86,6 +86,11 @@ public struct ChoreDay: Codable, Identifiable, Hashable, Sendable {
     public var isAnyone: Bool { memberId == nil }
     /// Done or waiting for an OK: either way it's ticked, and ticking it again does nothing new.
     public var isTicked: Bool { completed || pending == true }
+    /// As it shows the moment it's tapped, before Kinwall answers (the Watch's My chores).
+    public func ticked(_ on: Bool) -> ChoreDay {
+        ChoreDay(id: id, title: title, emoji: emoji, memberId: memberId, points: points, completed: on, completedBy: on ? completedBy : nil,
+                 checklist: checklist, pending: on ? pending : nil, timerMinutes: timerMinutes)
+    }
 }
 
 public struct FamilyList: Codable, Identifiable, Hashable, Sendable {

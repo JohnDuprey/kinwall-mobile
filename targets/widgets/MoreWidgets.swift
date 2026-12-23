@@ -7,8 +7,8 @@ import KinwallKit
 
 // MARK: - Take now
 
-struct DosesEntry: TimelineEntry {
-    let date: Date
+struct DosesEntry: NotedEntry {
+    var date: Date
     let doses: [DueDose]
     let members: [Member]
     /// The widget's setting and the server both allow names (a person's own device, or walls with names on).
@@ -18,6 +18,8 @@ struct DosesEntry: TimelineEntry {
     /// The family has medicines off (reminders off, or the Health tracker off).
     var off = false
     var hidden = FocusSettings.current()?.hideHealth == true
+    /// What the last Taken came to (WidgetTapNote).
+    var note: WidgetTapNote?
     /// Smart Stack: up top while a dose is due (never while hidden by a Focus).
     var relevance: TimelineEntryRelevance? { TimelineEntryRelevance(score: doses.isEmpty || hidden ? 0 : 100) }
 
@@ -41,7 +43,7 @@ struct DosesProvider: AppIntentTimelineProvider {
     }
     func timeline(for configuration: TakeNowConfig, in context: Context) async -> Timeline<DosesEntry> {
         // Doses come due on the hour or half hour, and snoozes last 10 minutes: look again every 15.
-        Timeline(entries: [await entry(configuration)], policy: .after(.now.addingTimeInterval(15 * 60)))
+        Timeline(entries: withNote("TakeNow", await entry(configuration)), policy: .after(.now.addingTimeInterval(15 * 60)))
     }
     private func entry(_ config: TakeNowConfig) async -> DosesEntry {
         guard let client = try? widgetClient() else {
@@ -106,12 +108,16 @@ struct TakeNowView: View {
                         Text(entry.what(first)).font(.caption).foregroundStyle(.secondary).lineLimit(2).privacySensitive()
                         Spacer(minLength: 0)
                         if entry.demo {
-                            Link(destination: URL(string: "family.kinwall.app:/open?to=home")!) { takenLabel }
+                            Link(destination: URL(string: "family.kinwall.app:/open?to=home")!) { takenLabel(false) }
                         } else {
-                            Button(intent: MarkDoseIntent(medicationId: first.medicationId, date: first.date, time: first.time, action: "taken")) { takenLabel }.buttonStyle(.plain)
+                            // A Toggle, so Taken shows its check the moment it's tapped (TickToggleStyle).
+                            Toggle(isOn: false, intent: MarkDoseIntent(medicationId: first.medicationId, date: first.date, time: first.time, action: "taken")) { Text("Taken") }
+                                .toggleStyle(TickToggleStyle(label: takenLabel))
                         }
-                        if entry.doses.count > 1 { Text("+\(entry.doses.count - 1) more").font(.caption2).foregroundStyle(.secondary) }
+                        if let note = entry.note { TapNoteLine(note: note) }
+                        else if entry.doses.count > 1 { Text("+\(entry.doses.count - 1) more").font(.caption2).foregroundStyle(.secondary) }
                     } else {
+                        if let note = entry.note { TapNoteLine(note: note) }
                         EmptyNote(icon: "checkmark.circle", text: "Nothing due")
                     }
                 }
@@ -120,10 +126,12 @@ struct TakeNowView: View {
         }
     }
 
-    private var takenLabel: some View {
-        Label("Taken", systemImage: "checkmark").font(.subheadline.weight(.semibold))
+    private func takenLabel(_ taken: Bool) -> some View {
+        Label("Taken", systemImage: taken ? "checkmark.circle.fill" : "checkmark").font(.subheadline.weight(.semibold))
+            .contentTransition(.symbolEffect(.replace))
+            .foregroundStyle(taken ? Color.white : Color.primary)
             .frame(maxWidth: .infinity).padding(.vertical, 6)
-            .background(Capsule().fill(Palette.accent.opacity(0.15)))
+            .background(Capsule().fill(taken ? Color.green : Palette.accent.opacity(0.15)))
     }
 }
 
@@ -141,7 +149,10 @@ struct MarkDoseIntent: AppIntent {
     init(medicationId: String, date: String, time: String, action: String) { self.medicationId = medicationId; self.date = date; self.time = time; self.action = action }
     func perform() async throws -> some IntentResult {
         let dose = DueDose(medicationId: medicationId, memberId: "", date: date, time: time, dueAt: "", name: nil, dose: nil)
-        try await widgetClient().mark(dose, KinwallClient.DoseAction(rawValue: action) ?? .taken)
+        let act = KinwallClient.DoseAction(rawValue: action) ?? .taken
+        await noting("TakeNow", "That dose", done: act == .snooze ? "Snoozed for 10 minutes." : "Marked taken.") {
+            try await widgetClient().mark(dose, act)
+        }
         return .result()
     }
 }
