@@ -41,3 +41,17 @@ test('backAction: a page that closed a sheet keeps the app; otherwise history, t
   assert.equal(backAction(false, true), 'goBack') // an older page without the listener lands here too
   assert.equal(backAction(false, false), 'exit')
 })
+
+test('backAction: a page a link opened (no history the WebView will go back to) goes Home before leaving', () => {
+  // A widget, shortcut or notification sets the route by script, and Chromium skips history entries
+  // made without a tap, so canGoBack stays false: Back used to close the app from Chores.
+  assert.equal(backAction(false, false, 'https://sam.kinwall.family/#/chores'), 'home')
+  assert.equal(backAction(false, false, 'https://sam.kinwall.family/#/lists?list=abc'), 'home')
+  assert.equal(backAction(false, false, 'https://sam.kinwall.family/#/home'), 'exit')
+  assert.equal(backAction(false, false, 'https://sam.kinwall.family/#/home?checkin=m1'), 'exit')
+  assert.equal(backAction(false, false, 'https://sam.kinwall.family/#/'), 'exit')
+  assert.equal(backAction(false, false, 'https://sam.kinwall.family/'), 'exit')
+  assert.equal(backAction(false, false, null), 'exit')
+  assert.equal(backAction(false, true, 'https://sam.kinwall.family/#/chores'), 'goBack')
+  assert.equal(backAction(true, false, 'https://sam.kinwall.family/#/chores'), 'done')
+})
