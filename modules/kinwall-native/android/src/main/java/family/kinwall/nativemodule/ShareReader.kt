@@ -153,6 +153,10 @@ object ShareReader {
     }
   }
 
+  /** The first day entity extraction finds in the words, as YYYY-MM-DD (a receipt without the model). */
+  suspend fun day(text: String): String? = entities(text).firstOrNull { it.type == Share.Type.DATE_TIME && it.millis > 0 }
+    ?.let { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(it.millis) }
+
   /** Gemini Nano's answer, or null: no Gemini Nano on this phone (or not downloaded yet; this never
    * starts the download), an error, or over `limit` ms. */
   suspend fun ask(prompt: String?, limit: Long = 20_000): String? {

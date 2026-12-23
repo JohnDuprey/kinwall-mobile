@@ -20,6 +20,7 @@ import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.AdapterView
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -107,6 +108,10 @@ class ShareActivity : AppCompatActivity() {
   private lateinit var recipeTypePicker: Spinner
   private var selectedRecipeKind: Share.RecipeKind? = null
   private lateinit var cardError: TextView
+  // A schedule's events to check (checkSchedule), each with its switch, then the calendar.
+  private lateinit var scheduleBox: LinearLayout
+  private lateinit var scheduleList: LinearLayout
+  private lateinit var scheduleCalendar: Spinner
 
   private sealed interface Choice { data object Add : Choice; data class Pick(val kind: Share.Kind) : Choice; data object Save : Choice; data object Open : Choice; data object Outing : Choice }
   private var waiting: ((Choice) -> Unit)? = null
@@ -192,6 +197,8 @@ class ShareActivity : AppCompatActivity() {
     }
     val (kind, text) = guess
     if (kind == Share.Kind.EVENT) return checkEvent(Share.eventText(text, raw), pages, true)
+    if (kind == Share.Kind.SCHEDULE) return checkSchedule(text, raw, pages, true)
+    if (kind == Share.Kind.RECEIPT) return checkReceipt(Share.receipt(text).takeIf { it.cents != null } ?: Share.receiptFallback(raw, ShareReader.day(raw)), pages, true)
     send(request(kind, text), "Reading it…", pages)
   }
 
@@ -201,6 +208,9 @@ class ShareActivity : AppCompatActivity() {
     busy("Reading it…")
     val tidied = ShareReader.tidied(pages, kind)
     if (kind == Share.Kind.EVENT) return checkEvent(Share.eventText(tidied, raw), pages, false)
+    // Without the model a schedule can't be split: it goes on as one event.
+    if (kind == Share.Kind.SCHEDULE) return if (tidied != null) checkSchedule(tidied, raw, pages, false) else checkEvent(Share.eventText(null, raw), pages, false)
+    if (kind == Share.Kind.RECEIPT) return checkReceipt(tidied?.let(Share::receipt)?.takeIf { it.cents != null } ?: Share.receiptFallback(raw, ShareReader.day(raw)), pages, false)
     send(request(kind, tidied ?: Share.withHeaders(kind, ShareReader.entities(raw), raw)), "Reading it…")
   }
 
@@ -221,6 +231,7 @@ class ShareActivity : AppCompatActivity() {
     calendars = cals.await().orEmpty()
     fill(draft, minutes.await())
     spinner.visibility = View.GONE
+    addToCalendar.text = "Add to calendar"; addToCalendar.isEnabled = true // after a schedule's count
     label.text = if (guessed) "Looks like an event" else "Check the event"
     notThat.text = Share.notLabel(Share.Kind.EVENT)
     done.text = "Cancel"
@@ -262,6 +273,96 @@ class ShareActivity : AppCompatActivity() {
         is Choice.Pick -> return again(pages, c.kind) // Not an event? showed "What is this?"
         Choice.Add -> {}
       }
+    }
+  }
+
+  /** A schedule (docs/share-ai-contract.md): Kinwall reads each of its events, one at a time, and
+   * they're listed to check, each switched on, with the calendar; Add saves the ones switched on. One
+   * that doesn't save stays, with Kinwall's reason under it. Under two events it's just an event. */
+  private suspend fun checkSchedule(answer: String, raw: String, pages: List<String>, guessed: Boolean) {
+    val schedule = Share.schedule(answer)
+    if (schedule.events.size < 2) return checkEvent(Share.eventText(schedule.events.firstOrNull() ?: answer, raw), pages, guessed)
+    busy("Reading the schedule…")
+    val cals = scope.async(Dispatchers.IO) { calendars(this@ShareActivity) }
+    val drafts = mutableListOf<Share.EventDraft>()
+    for (text in schedule.events) {
+      when (val o = withContext(Dispatchers.IO) { post(this@ShareActivity, Share.Request(kind = Share.Kind.EVENT, text = text)) }) {
+        is Share.Outcome.Failed -> return result(o.message)
+        is Share.Outcome.Done -> o.result.event?.let { drafts += it }
+      }
+    }
+    calendars = cals.await().orEmpty()
+    if (drafts.isEmpty() || calendars.isEmpty()) return result(if (drafts.isEmpty()) "Kinwall couldn't read the schedule's dates." else "There's no calendar to add them to.")
+    scheduleCalendar.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, calendars.map { it.name }).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+    scheduleList.removeAllViews()
+    val rows = drafts.map { d -> Triple(d, CheckBox(this).apply { isChecked = true; textSize = 16f; minHeight = dp(48); setTextColor(getColor(R.color.kinwall_share_text)); text = "${d.title.orEmpty()}\n${whenLine(d)}" }, TextView(this).apply { setTextColor(getColor(R.color.kinwall_share_error)); visibility = View.GONE }) }
+    fun count() { val n = rows.count { it.second.isChecked && it.second.isEnabled }; addToCalendar.text = if (n == 1) "Add 1 to calendar" else "Add $n to calendar"; addToCalendar.isEnabled = n > 0 }
+    for ((_, box, error) in rows) { scheduleList.addView(box); scheduleList.addView(error); box.setOnCheckedChangeListener { _, _ -> count() } }
+    count()
+    spinner.visibility = View.GONE
+    label.text = if (guessed) Share.guessLine(Share.Kind.SCHEDULE, answer) + ", ${drafts.size} events" else Share.checkTitle(Share.Kind.SCHEDULE)
+    notThat.text = Share.notLabel(Share.Kind.SCHEDULE)
+    done.text = "Cancel"
+    var first: Share.Result? = null
+    var added = 0
+    while (true) {
+      show(scheduleBox, addToCalendar, *listOfNotNull(notThat.takeIf { guessed }, done).toTypedArray())
+      when (val c = wait()) {
+        Choice.Save -> {
+          addToCalendar.isEnabled = false
+          val calendarId = calendars[scheduleCalendar.selectedItemPosition].id
+          for ((d, box, error) in rows.filter { it.second.isChecked && it.second.isEnabled }) {
+            when (val o = withContext(Dispatchers.IO) { post(this@ShareActivity, Share.Request(kind = Share.Kind.EVENT, event = d, save = true, calendarId = calendarId)) }) {
+              is Share.Outcome.Failed -> { error.text = o.message; error.visibility = View.VISIBLE }
+              is Share.Outcome.Done -> { added++; if (first == null) first = o.result; box.isEnabled = false; error.visibility = View.GONE }
+            }
+          }
+          count()
+          if (rows.none { it.second.isChecked && it.second.isEnabled }) {
+            label.text = ""
+            val total = rows.count { !it.second.isEnabled }
+            return saved(first!!.copy(summary = if (added == rows.size || added == total) "Added $added events" else "Added $added of ${rows.size} events"))
+          }
+        }
+        is Choice.Pick -> return again(pages, c.kind) // Not a schedule? showed "What is this?"
+        else -> {}
+      }
+    }
+  }
+
+  /** "Sat, May 9 · 10:00 AM", in the phone's style; the day alone when it's all day. */
+  private fun whenLine(d: Share.EventDraft): String {
+    val utc = TimeZone.getTimeZone("UTC")
+    val at = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = utc }.parse("${d.date ?: return ""} ${d.time ?: "00:00"}") ?: return ""
+    val day = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).apply { timeZone = utc }.format(at)
+    return if (d.time == null) day else "$day · " + (DateFormat.getTimeFormat(this) as SimpleDateFormat).apply { timeZone = utc }.format(at)
+  }
+
+  /** A receipt (docs/share-ai-contract.md): what it says, and Add to Upkeep, which opens Kinwall's
+   * Upkeep with it to pick the job and save (nothing is sent from here). No total: Open Upkeep. */
+  private suspend fun checkReceipt(r: Share.Receipt, pages: List<String>, guessed: Boolean) {
+    spinner.visibility = View.GONE
+    val total = r.cents?.let(Share::money)
+    label.text = when {
+      total == null -> "Couldn't find the total"
+      guessed -> "Looks like a receipt: " + listOfNotNull(r.store, total).joinToString(", ")
+      else -> Share.checkTitle(Share.Kind.RECEIPT)
+    }
+    cardImage.visibility = View.GONE
+    cardTitle.text = r.store ?: "Receipt"
+    cardLines.text = listOfNotNull(total, r.date?.let { whenLine(Share.EventDraft(date = it)) }, r.what).joinToString("\n")
+    for (v in listOf(cardAlready, recipeTypeLabel, recipeTypePicker, cardError)) v.visibility = View.GONE
+    add.text = if (total == null) "Open Upkeep" else "Add to Upkeep"
+    notThat.text = Share.notLabel(Share.Kind.RECEIPT)
+    done.text = "Cancel"
+    show(card, add, *listOfNotNull(notThat.takeIf { guessed }, done).toTypedArray())
+    when (val c = wait()) {
+      Choice.Add -> {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.link())).setPackage(packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+      }
+      is Choice.Pick -> again(pages, c.kind)
+      else -> {}
     }
   }
 
@@ -332,6 +433,7 @@ class ShareActivity : AppCompatActivity() {
    * already there, with Add to Kinwall, "Not a menu?" when it was a guess, and Cancel. */
   private suspend fun previewCard(r: Share.Result, save: Share.Request, guessed: List<String>?) {
     val p = r.preview!!
+    add.text = "Add to Kinwall"
     spinner.visibility = View.GONE
     label.text = if (guessed != null) Share.guessLine(r.kind, "") else Share.checkTitle(r.kind)
     cardTitle.text = p.title
@@ -436,7 +538,7 @@ class ShareActivity : AppCompatActivity() {
       orientation = LinearLayout.VERTICAL
       items.forEach { (title, kind) -> addView(button(title, false) { waiting?.invoke(Choice.Pick(kind)) }) }
     }
-    choices = choiceList("Restaurant" to Share.Kind.RESTAURANT, "Book" to Share.Kind.BOOK, "Event" to Share.Kind.EVENT)
+    choices = choiceList("Restaurant" to Share.Kind.RESTAURANT, "Book" to Share.Kind.BOOK, "Event" to Share.Kind.EVENT, "Schedule" to Share.Kind.SCHEDULE, "Receipt" to Share.Kind.RECEIPT)
     placeChoices = choiceList("Restaurant" to Share.Kind.RESTAURANT, "Place" to Share.Kind.PLACE, "Place to visit" to Share.Kind.OUTING)
     done = button("Cancel", false) { finish() }
     openSaved = button("Open", false) { savedResult?.let(::openInApp) }
@@ -445,13 +547,22 @@ class ShareActivity : AppCompatActivity() {
     saveToOutings = button("Save to Outings", false) { waiting?.invoke(Choice.Outing) }
     eventForm = eventForm()
     card = card()
+    scheduleCalendar = Spinner(this).apply { minimumHeight = dp(48) }
+    scheduleList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
+    scheduleBox = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+      addView(scheduleList)
+      addView(TextView(this@ShareActivity).apply { text = "Calendar"; textSize = 13f; setTextColor(getColor(R.color.kinwall_share_dim)); setPadding(0, dp(10), 0, 0) })
+      addView(scheduleCalendar)
+    }
     show()
     return ScrollView(this).apply {
       addView(LinearLayout(this@ShareActivity).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(dp(24), dp(24), dp(24), dp(16))
-        listOf(spinner, label, eventForm, card, add, addToCalendar, saveToOutings, openInKinwall, notThat, choices, placeChoices, openSaved, done).forEach(::addView)
+        listOf(spinner, label, eventForm, scheduleBox, card, add, addToCalendar, saveToOutings, openInKinwall, notThat, choices, placeChoices, openSaved, done).forEach(::addView)
       })
     }
   }
@@ -523,7 +634,7 @@ class ShareActivity : AppCompatActivity() {
 
   /** Shows these of the buttons and hides the rest. */
   private fun show(vararg views: View) {
-    for (v in listOf(eventForm, card, add, addToCalendar, saveToOutings, openInKinwall, notThat, choices, placeChoices, openSaved, done)) v.visibility = if (v in views) View.VISIBLE else View.GONE
+    for (v in listOf(eventForm, scheduleBox, card, add, addToCalendar, saveToOutings, openInKinwall, notThat, choices, placeChoices, openSaved, done)) v.visibility = if (v in views) View.VISIBLE else View.GONE
   }
 
   private fun busy(text: String) {
@@ -532,7 +643,7 @@ class ShareActivity : AppCompatActivity() {
     show()
   }
 
-  /** "What is this?" with Restaurant, Book and Event; Cancel closes the sheet. */
+  /** "What is this?" with Restaurant, Book, Event, Schedule and Receipt; Cancel closes the sheet. */
   private fun showChoices() {
     spinner.visibility = View.GONE
     label.text = "What is this?"

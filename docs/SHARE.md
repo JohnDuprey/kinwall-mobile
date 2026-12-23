@@ -114,7 +114,7 @@ A photo or other text is read on the device with ML Kit (`ShareReader.kt`):
   - An event's `Place:` takes the venue named before it on its line, "Riverside Park, 400 River Rd" (`Share.venue`).
 - **Gemini Nano**, where the phone has it (ML Kit GenAI Prompt API, checked with `checkStatus` and never downloaded by the app; 20 s limit), guesses the kind and tidies the words with the iOS prompts.
 
-**Without Gemini Nano**, simple rules guess instead: a day and no phone number guesses an event; prices, or a phone number with an address, a menu; an ISBN a book; otherwise it asks **What is this?**. A menu's first line (when it's words, not a price) becomes its `Name:`, and the lines its name, phone and address came from are left out of the menu (`Share.withHeaders`). The card shows it before anything is saved.
+**Without Gemini Nano**, simple rules guess instead: a TOTAL line (not a subtotal) guesses a receipt; a day and no phone number an event; prices, or a phone number with an address, a menu; an ISBN a book; otherwise it asks **What is this?**. A menu's first line (when it's words, not a price) becomes its `Name:`, and the lines its name, phone and address came from are left out of the menu (`Share.withHeaders`). The card shows it before anything is saved.
 
 **Several photos** go as on iOS: read one at a time ("Reading photo 2 of 3…"), joined with page lines, the first 4,000 characters read by Gemini Nano (a menu's header lines over the words as read, `Share.menuText`), and guessed a menu when nothing else can tell. The card says what's new when the binder already has the restaurant.
 
@@ -125,6 +125,14 @@ A recipe, restaurant or book shows the same card as on iOS (`previewCard`: the p
 An event goes as on iOS (the model's lines, `---`, the words as read) and fills the sheet's own fields: Title, the date, All day, Starts, Ends (the family's usual event length after the start when none was read), Place, Notes and a **Calendar** spinner starting on the family's default calendar, with the platform date and time pickers. The buttons are **Add to calendar**, **Save to Outings** (`Share.Request.outing`) and **Open in Kinwall**.
 
 A book to pick, or **Open in Kinwall**, opens in the app at `family.kinwall.app:/open?to=shared&link=…`. Anything saved shows the line with **Open** and closes after about 3 s unless the sheet is touched.
+
+### Schedules and receipts
+
+As on iOS, with the same prompts and fields ([share-ai-contract.md](share-ai-contract.md)). Gemini Nano can answer **schedule** (a list of `Event:` lines) or **receipt** (`Store:`, `Date:`, `Total:`, `For:`), and **What is this?** offers both.
+
+- **A schedule** (`Share.schedule`) shows each event as a row with a check box, each one checked against Kinwall (`POST /api/share`, kind `event`), and the Calendar spinner. **Add N to calendar** saves the checked rows one at a time and says "Added 5 events", or "Added 4 of 5 events" with what went wrong on the rest, which stay checked to try again. Fewer than two events goes as one event.
+- **A receipt** (`Share.receipt`) shows the store, total, day and what it was for, and **Add to Upkeep** opens the app at Upkeep with a Done filled in (`family.kinwall.app:/open?to=upkeep&receipt=1&cost=…`, see `routeFor` in `src/links.ts`). Nothing is sent to Kinwall from the sheet.
+- **Without Gemini Nano** a receipt, guessed from its TOTAL line or picked by hand, still reads its total (the TOTAL line, never a subtotal), its day (entity extraction, `ShareReader.day`) and its store (the first line with letters) (`Share.receiptFallback`); a schedule goes as a single event. Checked on the emulator (no Gemini Nano): a shared receipt shows its card, and **Add to Upkeep** opens the job picker, then Done with the day, cost and store filled in (with kinwall's receipt link).
 
 ### Signing in and requirements
 
