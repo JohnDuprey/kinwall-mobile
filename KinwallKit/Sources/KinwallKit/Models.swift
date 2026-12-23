@@ -237,6 +237,34 @@ public struct BoardEvent: Codable, Identifiable, Hashable, Sendable {
     public var leaveDate: Date? { leaveAt.flatMap(ISO8601.parse) }
 }
 
+/// One occurrence of an event, for Siri's index: a repeating event's occurrences all share the
+/// series `id`, so the occurrence's start (which has no "|") is added to tell them apart.
+extension EventInstance {
+    public var occurrenceId: String { "\(id)|\(start)" }
+
+    /// The series id and start in an `occurrenceId`; a plain event id has no start.
+    public static func occurrence(_ occurrenceId: String) -> (id: String, start: String?) {
+        guard let bar = occurrenceId.lastIndex(of: "|") else { return (occurrenceId, nil) }
+        return (String(occurrenceId[..<bar]), String(occurrenceId[occurrenceId.index(after: bar)...]))
+    }
+
+    /// The days to ask the server for (GET api/events) to find the occurrence starting at `start`:
+    /// a day either side, so an all-day date in any time zone is inside.
+    public static func window(around start: String) -> (from: Date, to: Date)? {
+        let ymd = DateFormatter()
+        ymd.locale = Locale(identifier: "en_US_POSIX")
+        ymd.timeZone = TimeZone(identifier: "UTC")
+        ymd.dateFormat = "yyyy-MM-dd"
+        guard let at = ISO8601.parse(start) ?? ymd.date(from: String(start.prefix(10))) else { return nil }
+        return (at.addingTimeInterval(-86400), at.addingTimeInterval(2 * 86400))
+    }
+
+    /// The occurrence an `occurrenceId` names among `events`.
+    public static func find(_ occurrenceId: String, in events: [EventInstance]) -> EventInstance? {
+        events.first { $0.occurrenceId == occurrenceId }
+    }
+}
+
 public struct BoardItem: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let listId: String

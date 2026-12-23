@@ -125,8 +125,9 @@ struct KinwallCalendarQuery: EntityStringQuery {
 
 // MARK: - Events
 
-/// An event on the family's Kinwall calendar (one occurrence of a repeating one). Indexed in
-/// Spotlight (SemanticIndex) so Siri and Spotlight can find it by what it's called.
+/// An event on the family's Kinwall calendar (one occurrence of a repeating one, so its id is the
+/// event's id and that occurrence's start: EventInstance.occurrenceId). Indexed in Spotlight
+/// (SemanticIndex) so Siri and Spotlight can find it by what it's called.
 @available(iOS 27.0, *)
 @AppEntity(schema: .calendar.event)
 struct KinwallEvent: IndexedEntity {
@@ -162,10 +163,10 @@ struct KinwallEvent: IndexedEntity {
     }
 
     /// `calendars` and `members` name the event's calendar and people; an unknown one is left out.
-    init?(_ e: EventInstance, calendars: [Share.FamilyCalendar], members: [Member], timeZone: TimeZone) {
-        guard let start = e.allDay ? Self.day(e.start, timeZone) : e.startDate else { return nil }
-        let end = (e.allDay ? e.end.flatMap { Self.day($0, timeZone) }.map { $0.addingTimeInterval(-1) } : e.endDate) ?? start
-        id = e.id
+    init?(_ e: EventInstance, calendars: [Share.FamilyCalendar], members: [Member]) {
+        guard let start = e.allDay ? Self.day(e.start) : e.startDate else { return nil }
+        let end = (e.allDay ? e.end.flatMap { Self.day($0) }.map { $0.addingTimeInterval(-1) } : e.endDate) ?? start
+        id = e.occurrenceId
         title = e.title
         startDate = start
         endDate = max(end, start)
@@ -182,10 +183,11 @@ struct KinwallEvent: IndexedEntity {
         travelTime = e.travelMinutes.flatMap { $0 > 0 ? .seconds($0 * 60) : nil }
     }
 
-    private static func day(_ ymd: String, _ tz: TimeZone) -> Date? {
+    /// An all-day event's date on this phone's calendar, so "Friday" stays Friday wherever the phone is.
+    private static func day(_ ymd: String) -> Date? {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = tz
+        f.timeZone = .current
         f.dateFormat = "yyyy-MM-dd"
         return f.date(from: String(ymd.prefix(10)))
     }
@@ -208,7 +210,14 @@ struct EventContext {
         return EventContext(kinwall: kinwall, calendars: (try? await calendars) ?? [], members: (try? await members) ?? [], timeZone: tz)
     }
 
-    func entity(_ e: EventInstance) -> KinwallEvent? { KinwallEvent(e, calendars: calendars, members: members, timeZone: timeZone) }
+    func entity(_ e: EventInstance) -> KinwallEvent? { KinwallEvent(e, calendars: calendars, members: members) }
+
+    /// The occurrence an entity id names: a repeating event's own occurrence, not the series' first.
+    func occurrence(_ id: String) async -> EventInstance? {
+        let (eventId, start) = EventInstance.occurrence(id)
+        guard let start, let window = EventInstance.window(around: start) else { return try? await kinwall.event(eventId) }
+        return (try? await kinwall.events(from: window.from, to: window.to)).flatMap { EventInstance.find(id, in: $0) }
+    }
 
     /// The events from today through `days` ahead, soonest first.
     func upcoming(days: Int) async throws -> [KinwallEvent] {
@@ -224,7 +233,7 @@ struct KinwallEventQuery: EntityStringQuery {
         guard let context = try await EventContext.load() else { return [] }
         var found: [KinwallEvent] = []
         for id in identifiers {
-            if let e = try? await context.kinwall.event(id), let entity = context.entity(e) { found.append(entity) }
+            if let e = await context.occurrence(id), let entity = context.entity(e) { found.append(entity) }
         }
         return found
     }
@@ -280,7 +289,7 @@ struct CreateKinwallEventIntent {
 /// The family's next four weeks of events and its lists, as App Intents entities in Spotlight's
 /// semantic index, so Siri and Spotlight find them by meaning ("Maya's dentist", "the grocery list").
 /// Refreshed when the app opens or comes back (at most every 10 minutes), and replaced each time
-/// so deleted events go. Signed out or the demo: nothing is indexed. Sign-out clears it with the
+/// so deleted events go; a read that fails keeps the last index. Signed out or the demo: nothing is indexed. Sign-out clears it with the
 /// rest of Kinwall's Spotlight items (modules/kinwall-native Spotlight.swift). Medicines and the
 /// check-in are never indexed.
 @available(iOS 27.0, *)
@@ -291,16 +300,27 @@ enum SemanticIndex {
         if let last, Date.now.timeIntervalSince(last) < 600 { return }
         Task.detached {
             let index = CSSearchableIndex.default()
-            let context = try? await EventContext.load()
+            // A failed read (offline, server down) leaves the last index; the demo (nil) clears it.
+            let loaded: EventContext?
+            do { loaded = try await EventContext.load() } catch { return }
+            guard let context = loaded else {
+                try? await index.deleteAppEntities(ofType: KinwallEvent.self)
+                try? await index.deleteAppEntities(ofType: KinwallReminderList.self)
+                return
+            }
             // Only a family that was read counts toward the 10 minutes, so signing in indexes at once.
-            if context != nil { await MainActor.run { last = .now } }
-            let events = (try? await context?.upcoming(days: 28)) ?? []
-            try? await index.deleteAppEntities(ofType: KinwallEvent.self)
-            if !events.isEmpty { try? await index.indexAppEntities(events) }
-            try? await index.deleteAppEntities(ofType: KinwallReminderList.self)
-            if context != nil, let kinwall = context?.kinwall, await kinwall.features().lists,
-               let lists = try? await kinwall.lists().filter({ !$0.archived }) {
-                try? await index.indexAppEntities(lists.map(KinwallReminderList.init))
+            await MainActor.run { last = .now }
+            if let events = try? await context.upcoming(days: 28) {
+                try? await index.deleteAppEntities(ofType: KinwallEvent.self)
+                if !events.isEmpty { try? await index.indexAppEntities(events) }
+            }
+            if await context.kinwall.features().lists {
+                if let lists = try? await context.kinwall.lists().filter({ !$0.archived }) {
+                    try? await index.deleteAppEntities(ofType: KinwallReminderList.self)
+                    try? await index.indexAppEntities(lists.map(KinwallReminderList.init))
+                }
+            } else {
+                try? await index.deleteAppEntities(ofType: KinwallReminderList.self)
             }
         }
     }
