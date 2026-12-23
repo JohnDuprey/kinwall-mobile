@@ -5,7 +5,8 @@
  * (Siri adds &store=); Siri and the Controls, ?to=lists&list=<id> and ?to=night; Spotlight,
  * ?to=meals&recipe=<id> and ?to=contacts&contact=<id>; a shared contact, ?to=contacts/import; what
  * the share sheet or Add to Kinwall added, ?to=shared&link=<Kinwall's link> (its #/ route, in
- * Calendar, Meals or the library: an event or a book to check, or what was added); anything else → null. */
+ * Calendar, Meals or the library: an event or a book to check, or what was added); a receipt the share
+ * sheet read, ?to=upkeep&receipt=1&cost=…; anything else → null. */
 export function routeFor(link: string, server?: string | null): string | null {
   if (server && /^https:\/\//.test(link)) {
     try {
@@ -51,6 +52,18 @@ export function routeFor(link: string, server?: string | null): string | null {
   // Home (Board/Newscast). Widgets and Live Activities from before Home and Calendar split still say
   // to=calendar and mean Home; events and drafts open in Calendar through to=shared or a reminder's route.
   if(to === 'event') {const event=id(q.get('event')),at=q.get('at');return event ? `calendar?${new URLSearchParams({event,...(at&&Number.isFinite(Date.parse(at))?{at}:{})})}` : null}
+  // A receipt the share sheet read (docs/share-ai-contract.md): Upkeep, with its cost, day, store and
+  // what it was for; the page checks them again and asks which job.
+  if (to === 'upkeep') {
+    if (q.get('receipt') !== '1') return 'upkeep'
+    const keep = new URLSearchParams({ receipt: '1' })
+    const add = (k: string, ok: (v: string) => boolean) => { const v = q.get(k)?.trim(); if (v && ok(v)) keep.set(k, v) }
+    add('cost', (v) => /^\d{1,9}$/.test(v))
+    add('date', (v) => /^\d{4}-\d{2}-\d{2}$/.test(v))
+    add('store', (v) => v.length <= 100)
+    add('for', (v) => v.length <= 100)
+    return `upkeep?${keep}`
+  }
   if (to === 'home' || to === 'calendar') return 'home'
   if (to !== 'chores') return null
   const done = id(q.get('done'))

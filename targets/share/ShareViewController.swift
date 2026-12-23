@@ -35,7 +35,14 @@ final class ShareViewController: UIViewController {
     guard let self, let pages = self.guessedPages else { return }
     Task { @MainActor in await self.pickAgain(pages) }
   })
-  private lazy var choices = choiceStack([("Restaurant", .restaurant, "fork.knife"), ("Book", .book, "book"), ("Event", .event, "calendar")])
+  private lazy var choices = choiceStack([("Restaurant", .restaurant, "fork.knife"), ("Book", .book, "book"), ("Event", .event, "calendar"),
+                                          ("Schedule", .schedule, "list.bullet.rectangle"), ("Receipt", .receipt, "receipt")])
+  /// A receipt's Add to Upkeep (or Open Upkeep without a total): opens the app's Upkeep with it.
+  private var upkeepLink: URL?
+  private lazy var upkeep = UIButton(configuration: .filled(), primaryAction: UIAction { [weak self] _ in
+    guard let self, let link = self.upkeepLink else { return }
+    self.openInApp(link, summary: "Open Kinwall to add it in Upkeep.")
+  })
   /// "Restaurant or place?" for a Maps place: the binder, Contacts, or Outings' places to visit.
   private lazy var placeChoices = choiceStack([("Restaurant", .restaurant, "fork.knife"), ("Place", .place, "mappin.and.ellipse"), ("Place to visit", .outing, "figure.walk")])
   private func choiceStack(_ items: [(String, Share.Kind, String)]) -> UIStackView {
@@ -62,14 +69,14 @@ final class ShareViewController: UIViewController {
     label.font = .preferredFont(forTextStyle: .headline)
     label.textAlignment = .center
     label.numberOfLines = 0
-    for b in [done, notThat] { b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true }
-    for v in [notThat, choices, placeChoices, done] { v.isHidden = true }
+    for b in [done, notThat, upkeep] { b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true }
+    for v in [notThat, choices, placeChoices, upkeep, done] { v.isHidden = true }
     spinner.startAnimating()
     // Any touch keeps a saved result's sheet open (it closes itself otherwise).
     let touch = UITapGestureRecognizer(target: self, action: #selector(touchedSheet))
     touch.cancelsTouchesInView = false
     view.addGestureRecognizer(touch)
-    let stack = UIStackView(arrangedSubviews: [spinner, label, notThat, choices, placeChoices, done])
+    let stack = UIStackView(arrangedSubviews: [spinner, label, upkeep, notThat, choices, placeChoices, done])
     stack.axis = .vertical
     stack.spacing = 16
     stack.translatesAutoresizingMaskIntoConstraints = false
@@ -122,7 +129,6 @@ final class ShareViewController: UIViewController {
   /// Several photos are most likely a menu, so without the model's guess the sheet guesses that. An
   /// event goes to its fields (checkEvent) with the words as read under the model's lines.
   private func sendWords(_ pages: [String]) async {
-    let raw = Share.joinPages(pages)
     let modelGuess = await ShareReader.guess(pages)
     let guess: (kind: Share.Kind, text: String?)? = modelGuess.map { ($0.kind, $0.text) } ?? (pages.count > 1 ? (.restaurant, nil) : nil)
     let kind: Share.Kind
@@ -133,9 +139,80 @@ final class ShareViewController: UIViewController {
     }
     for v in [notThat, choices, done] { v.isHidden = true }
     cancelling(false)
-    if text == nil { busy("Reading it…"); text = await ShareReader.tidied(pages, kind: kind) ?? raw }
-    if kind == .event { return await checkEvent(Share.eventText(text, raw: raw), pages: pages, guessed: guess != nil) }
-    await send(request(kind, text), reading: "Reading it…", guessed: guess != nil ? pages : nil)
+    if text == nil { busy("Reading it…"); text = await ShareReader.tidied(pages, kind: kind) }
+    await go(kind, text, pages: pages, guessed: guess != nil)
+  }
+
+  /// On with words of a kind: `text` is the model's lines for it, nil without the model. A schedule
+  /// under 2 events (or without the model) is an event; a receipt without the model is read from its
+  /// words (docs/share-ai-contract.md).
+  private func go(_ kind: Share.Kind, _ text: String?, pages: [String], guessed: Bool) async {
+    let raw = Share.joinPages(pages)
+    switch kind {
+    case .event: await checkEvent(Share.eventText(text, raw: raw), pages: pages, guessed: guessed)
+    case .schedule:
+      let schedule = text.map(Share.schedule)
+      guard let text, let schedule, schedule.events.count >= 2 else {
+        return await checkEvent(Share.eventText(schedule?.events.first ?? text, raw: raw), pages: pages, guessed: guessed)
+      }
+      await checkSchedule(schedule.events, answer: text, pages: pages, guessed: guessed)
+    case .receipt: showReceipt(text.map(Share.receipt) ?? Share.receiptFromWords(raw), pages: pages, guessed: guessed)
+    default: await send(request(kind, text ?? raw), reading: "Reading it…", guessed: guessed ? pages : nil)
+    }
+  }
+
+  /// A schedule: each event read by Kinwall (one request each, in turn), then listed to check and add
+  /// (ScheduleReview).
+  private func checkSchedule(_ events: [String], answer: String, pages: [String], guessed: Bool) async {
+    busy("Reading the schedule…")
+    async let calendars = Share.calendars()
+    var drafts: [Share.EventDraft] = []
+    for text in events {
+      switch await Share.send(.init(kind: .event, text: text)) {
+      case .failed(let message): return finish(message)
+      case .done(let r): if let e = r.event { drafts.append(e) }
+      }
+    }
+    let addable = await calendars ?? []
+    guard !drafts.isEmpty, !addable.isEmpty else {
+      return finish(drafts.isEmpty ? "Kinwall couldn't read the schedule's dates." : "There's no calendar to add them to.")
+    }
+    spinner.stopAnimating()
+    spinner.isHidden = true
+    label.isHidden = true
+    let context = extensionContext
+    review = embed(ScheduleReview(
+      title: guessed ? Share.guessLine(.schedule, text: answer) + ", \(drafts.count) events" : Share.checkTitle(.schedule),
+      guessed: guessed, drafts: drafts, calendars: addable,
+      save: { event, calendarId in await Share.send(.init(kind: .event, event: event, save: true, calendarId: calendarId)) },
+      finished: { [weak self] added, total, first in
+        self?.closeReview()
+        self?.saved(first, summary: added == total ? "Added \(added) \(added == 1 ? "event" : "events")" : "Added \(added) of \(total) events")
+      },
+      notSchedule: { [weak self] in
+        self?.closeReview()
+        Task { @MainActor in await self?.pickAgain(pages) }
+      },
+      cancel: { context?.completeRequest(returningItems: nil) }))
+  }
+
+  /// A receipt: what it says, with Add to Upkeep, which opens Kinwall's Upkeep with it filled in to
+  /// pick the job and save (nothing is sent from here). No total: Open Upkeep.
+  private func showReceipt(_ r: Share.Receipt, pages: [String], guessed: Bool) {
+    let total = r.cents.map(Share.money)
+    let header = total == nil ? "Couldn't find the total" : guessed ? "Looks like a receipt: " + [r.store, total].compactMap { $0 }.joined(separator: ", ") : Share.checkTitle(.receipt)
+    let day = r.date.flatMap { Share.pickerDate($0) }.map { d -> String in var f = Date.FormatStyle(date: .abbreviated, time: .omitted); f.timeZone = Share.utc; return d.formatted(f) }
+    let details = [guessed && total != nil ? nil : r.store, guessed ? nil : total, day, r.what].compactMap { $0 }
+    finish(([header] + details).joined(separator: "\n"))
+    upkeepLink = Share.upkeepLink(r)
+    upkeep.configuration?.title = total == nil ? "Open Upkeep" : "Add to Upkeep"
+    upkeep.isHidden = false
+    if guessed {
+      guessedPages = pages
+      notThat.configuration?.title = Share.notLabel(.receipt)
+      notThat.isHidden = false
+    }
+    cancelling(true)
   }
 
   /// An event: what Kinwall read, with the calendars to add it to, to fix and add here (EventReview),
@@ -181,15 +258,13 @@ final class ShareViewController: UIViewController {
 
   /// "Not an event?": "What is this?", then on as if picked first.
   private func pickAgain(_ pages: [String]) async {
-    let raw = Share.joinPages(pages)
+    for v in [notThat, upkeep] { v.isHidden = true }
     showChoices()
     let kind = await wait()
     for v in [choices, done] { v.isHidden = true }
     cancelling(false)
     busy("Reading it…")
-    let text = await ShareReader.tidied(pages, kind: kind)
-    if kind == .event { return await checkEvent(Share.eventText(text, raw: raw), pages: pages, guessed: false) }
-    await send(request(kind, text ?? raw), reading: "Reading it…")
+    await go(kind, await ShareReader.tidied(pages, kind: kind), pages: pages, guessed: false)
   }
 
   /// A Maps place: "Restaurant or place?", then its card (a restaurant for the binder, or a contact).
@@ -316,8 +391,8 @@ final class ShareViewController: UIViewController {
   }
 
   /// Saved: Kinwall's line; the sheet closes itself after about 3 s unless it's touched.
-  private func saved(_ r: Share.Result) {
-    finish(r.summary)
+  private func saved(_ r: Share.Result, summary: String? = nil) {
+    finish(summary ?? r.summary)
     savedResult = r
     touched = false
     Task { @MainActor in
@@ -333,11 +408,19 @@ final class ShareViewController: UIViewController {
   /// link waits in the shared Keychain for the app's next start (PendingLink), and the sheet says to open Kinwall.
   private func review(_ r: Share.Result) {
     guard let link = Share.appLink(r.link) else { return finish(r.summary) }
+    openInApp(link, summary: "\(r.summary)\nOpen Kinwall to check it.")
+  }
+
+  /// Opens `link` in the app, or leaves it for the app's next start and says `summary`.
+  private func openInApp(_ link: URL, summary: String) {
     extensionContext?.open(link) { [weak self] opened in
       Task { @MainActor in
         if opened { self?.extensionContext?.completeRequest(returningItems: nil) } else {
           AppSignIn.leaveForApp(link)
-          self?.finish("\(r.summary)\nOpen Kinwall to check it.")
+          self?.upkeep.isHidden = true
+          self?.notThat.isHidden = true
+          self?.cancelling(false)
+          self?.finish(summary)
         }
       }
     }
