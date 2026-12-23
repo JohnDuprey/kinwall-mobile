@@ -66,3 +66,14 @@ export const DEMO_GROCERIES: ListDetail = {
     { id: 'g1', title: 'Blueberries', quantity: '3 pints', done: false },
   ],
 }
+
+// ---- A tap, shown at once (src/widgets.tsx): ticked while it saves, then confirmed or put back ----
+
+export type TapState = 'saving' | 'saved' | 'failed'
+/** The line at the top of the widget while a tap saves, once it has, or when it couldn't (with the
+ * server's own reason when it answered; the iOS widgets say the same, KinwallKit WidgetTapNote). */
+export function tapNote(state: TapState, title: string | undefined, reason?: string): string {
+  if (state === 'saving') return 'Saving…'
+  if (state === 'saved') return title ? `✓ Ticked off ${title}` : '✓ Ticked off'
+  return `${title ?? 'That'} didn't save. ${reason ? `Kinwall said: ${reason}` : "Can't reach Kinwall right now, so try again."}`
+}

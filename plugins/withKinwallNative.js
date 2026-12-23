@@ -5,7 +5,7 @@
 const { withXcodeProjectBeta } = require('@bacons/apple-targets/build/with-bacons-xcode')
 const withTargets = require('@bacons/apple-targets/app.plugin')
 const { PBXBuildFile, PBXFileReference, PBXNativeTarget, XCLocalSwiftPackageReference, XCSwiftPackageProductDependency } = require('@bacons/xcode')
-const { AndroidConfig, withAndroidManifest, withAppDelegate, withDangerousMod, withEntitlementsPlist, withInfoPlist, withMainActivity, withXcodeProject } = require('expo/config-plugins')
+const { AndroidConfig, withAndroidManifest, withAppDelegate, withDangerousMod, withEntitlementsPlist, withInfoPlist, withFinalizedMod, withMainActivity, withXcodeProject } = require('expo/config-plugins')
 const fs = require('fs')
 const path = require('path')
 
@@ -238,5 +238,33 @@ const withShortcuts = (config) =>
     return c
   })
 
+// The Lock Screen (Android 16 QPR1 and later, where every widget is offered unless it opts out):
+// Now & Next, Chores and List may go there, as a person chooses; Take now, a health widget, never
+// does. react-native-android-widget writes each widget's res/xml/widgetprovider_<name>.xml with
+// home_screen only, so this edits them once every other mod has run. not_keyguard is Android 16's
+// (API 36), so it goes in an xml-v36 copy; older Android has no lock-screen widgets for phones.
+const KEYGUARD = new Set(['kinwall', 'chores', 'list'])
+function lockScreenWidgets(name, xml) {
+  const category = /android:widgetCategory="home_screen"/
+  if (!category.test(xml)) throw new Error(`lockScreenWidgets: ${name}'s widgetCategory changed; update the patch`)
+  return KEYGUARD.has(name)
+    ? { xml: xml.replace(category, 'android:widgetCategory="home_screen|keyguard"'), v36: null }
+    : { xml, v36: xml.replace(category, 'android:widgetCategory="home_screen|not_keyguard"') }
+}
+const withLockScreenWidgets = (config) =>
+  withFinalizedMod(config, ['android', (c) => {
+    const res = path.join(c.modRequest.platformProjectRoot, 'app/src/main/res')
+    for (const file of fs.readdirSync(path.join(res, 'xml')).filter((f) => /^widgetprovider_.*\.xml$/.test(f))) {
+      const out = lockScreenWidgets(file.slice('widgetprovider_'.length, -'.xml'.length), fs.readFileSync(path.join(res, 'xml', file), 'utf8'))
+      fs.writeFileSync(path.join(res, 'xml', file), out.xml)
+      if (out.v36) {
+        fs.mkdirSync(path.join(res, 'xml-v36'), { recursive: true })
+        fs.writeFileSync(path.join(res, 'xml-v36', file), out.v36)
+      }
+    }
+    return c
+  }])
+
 // Mods run newest-first, so register ours before apple-targets' and it runs once the targets exist.
-module.exports = (config) => withTargets(withKinwallKit(withLocalOnly(withAppHooks(withSceneLifecycle(withSpacesInPath(withShortcuts(withExactAlarms(withShareIntent(config)))))))), {})
+module.exports = (config) => withTargets(withKinwallKit(withLocalOnly(withAppHooks(withSceneLifecycle(withSpacesInPath(withShortcuts(withExactAlarms(withShareIntent(withLockScreenWidgets(config))))))))), {})
+module.exports.lockScreenWidgets = lockScreenWidgets

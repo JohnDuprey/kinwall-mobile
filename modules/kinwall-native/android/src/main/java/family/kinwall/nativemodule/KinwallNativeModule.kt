@@ -54,6 +54,9 @@ class KinwallNativeModule : Module() {
     }
     OnActivityEntersForeground { padForKeyboard() }
 
+    // The widgets' ticks (src/widgets.tsx): a click when pressed, a double click when it didn't save.
+    Function("haptic") { kind: String -> if (kind == "error") Haptics.error(context) else Haptics.tap(context) }
+
     // A contact shared to the app: MainActivity (plugins/withKinwallNative.js) leaves its vCard here.
     Function("takeSharedContacts") { SharedContacts.take(context) }
 
