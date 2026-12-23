@@ -48,9 +48,10 @@ export function ServerEntry({ onConnect, onDemo }: { onConnect: (url: string) =>
             <Text style={ui.muted}>Enter your family's Kinwall address.</Text>
           </View>
           <View style={wide ? ui.column : ui.screenPart}>
-            <TextInput ref={field} style={ui.input} placeholder="kinwall.example.com or http://192.168.1.20:8080" placeholderTextColor={ui.c.dim} value={address}
+            <TextInput ref={field} style={ui.input} placeholder="kinwall.example.com" accessibilityLabel="Kinwall address" accessibilityHint="For example kinwall.example.com, or http://192.168.1.20:8080 on your home network" placeholderTextColor={ui.c.dim} value={address}
               onChangeText={(t) => { setAddress(t); setProblem(null) }} keyboardAppearance={ui.dark ? 'dark' : 'light'} selectionColor={ui.c.accent}
               autoCapitalize="none" autoCorrect={false} keyboardType="url" textContentType="URL" returnKeyType="go" onSubmitEditing={connect} autoFocus />
+            <Text style={[ui.muted, ui.footnote]}>On your home network? Use its address and port, like http://192.168.1.20:8080.</Text>
             {problem && <Text style={ui.problem}>{problem}</Text>}
             <Pressable style={[ui.button, !address.trim() && ui.disabled]} onPress={connect} disabled={checking || !address.trim()}>
               {checking ? <ActivityIndicator color={ui.c.ink} /> : <Text style={[ui.buttonText, !address.trim() && ui.disabledText]}>Connect</Text>}
