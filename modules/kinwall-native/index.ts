@@ -70,6 +70,9 @@ type KinwallNative = {
   /** Android: lets the web view inside this view use passkeys (WebAuthn for the app, through
    * Credential Manager). False when this phone's WebView can't. */
   webPasskeys?(viewTag: number): Promise<boolean>
+  /** Android 17, once the app targets it: true while reaching the home network still needs the
+   * Nearby devices permission (ACCESS_LOCAL_NETWORK). */
+  localNetworkNeedsAsking?(): boolean
   /** Android: the navigation bar's buttons light (on a dark page) or dark. */
   navigationBar(dark: boolean): void
   addListener(event: 'watchStateChanged', listener: () => void): EventSubscription
