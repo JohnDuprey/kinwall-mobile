@@ -21,6 +21,16 @@ public enum Share {
 
     public enum RecipeKind: String, Codable, CaseIterable, Sendable { case meal, side, dessert, basic }
 
+    /// One of the family's own recipe types (GET /api/recipe-types), listed after the built-in ones.
+    public struct RecipeType: Decodable, Equatable, Hashable, Sendable, Identifiable {
+        public let id: String
+        public let name: String
+        public init(id: String, name: String) { self.id = id; self.name = name }
+    }
+
+    /// The recipe card's Type: a built-in type or one of the family's own (by its id).
+    public enum RecipeChoice: Hashable, Sendable { case kind(RecipeKind), custom(String) }
+
     public struct Request: Encodable, Equatable, Sendable {
         public var kind: Kind?
         public var url: String?
@@ -41,13 +51,16 @@ public enum Share {
         public var token: String?
         /// The type chosen on a recipe's preview card; absent for previews and other shares.
         public private(set) var recipeKind: RecipeKind?
+        /// One of the family's own types chosen there instead; sent only then, so an older Kinwall
+        /// without it never sees it.
+        public private(set) var customTypeId: String?
         public init(kind: Kind? = nil, url: String? = nil, text: String? = nil, name: String? = nil, event: EventDraft? = nil, save: Bool? = nil, calendarId: String? = nil, preview: Bool? = nil, token: String? = nil) {
             self.kind = kind; self.url = url; self.text = text; self.name = name; self.event = event; self.save = save; self.calendarId = calendarId
             self.preview = preview; self.token = token
         }
 
         private enum CodingKeys: String, CodingKey {
-            case kind, url, text, name, phone, address, website, event, save, calendarId, preview, token, recipeKind
+            case kind, url, text, name, phone, address, website, event, save, calendarId, preview, token, recipeKind, customTypeId
         }
         public func encode(to encoder: Encoder) throws {
             var body = encoder.container(keyedBy: CodingKeys.self)
@@ -65,6 +78,7 @@ public enum Share {
             try body.encodeIfPresent(token, forKey: .token)
             if preview != true && (kind == nil || kind == .recipe) {
                 try body.encodeIfPresent(recipeKind, forKey: .recipeKind)
+                try body.encodeIfPresent(customTypeId, forKey: .customTypeId)
             }
         }
 
@@ -82,10 +96,22 @@ public enum Share {
 
         /// The save after `preview`'s card: the same share without preview, with its token.
         public func saving(_ preview: Result, recipeKind: RecipeKind? = nil) -> Request {
+            saving(preview, choice: recipeKind.map(RecipeChoice.kind))
+        }
+
+        /// The save after a recipe's card with the Type chosen there; nil keeps what Kinwall has.
+        public func saving(_ preview: Result, choice: RecipeChoice?) -> Request {
             var r = self
             r.preview = nil
             r.token = preview.preview?.token
-            r.recipeKind = preview.kind == .recipe && preview.preview?.recipe?.kind != nil ? recipeKind : nil
+            let typed = preview.kind == .recipe && preview.preview?.recipe?.kind != nil
+            r.recipeKind = nil
+            r.customTypeId = nil
+            switch typed ? choice : nil {
+            case .kind(let kind): r.recipeKind = kind
+            case .custom(let id): r.customTypeId = id
+            case nil: break
+            }
             return r
         }
     }
@@ -101,11 +127,16 @@ public enum Share {
         public let recipe: Recipe?
         public struct Recipe: Decodable, Equatable, Sendable {
             public let kind: RecipeKind?
-            public init(kind: RecipeKind?) { self.kind = kind }
-            private enum CodingKeys: String, CodingKey { case kind }
+            /// The family's own type of the recipe already saved from this page (newer Kinwall only).
+            public let customTypeId: String?
+            /// What the Type picker starts on: the family's own type, else the built-in one.
+            public var choice: RecipeChoice? { customTypeId.map(RecipeChoice.custom) ?? kind.map(RecipeChoice.kind) }
+            public init(kind: RecipeKind?, customTypeId: String? = nil) { self.kind = kind; self.customTypeId = customTypeId }
+            private enum CodingKeys: String, CodingKey { case kind, customTypeId }
             public init(from decoder: Decoder) throws {
                 let values = try decoder.container(keyedBy: CodingKeys.self)
                 kind = (try values.decodeIfPresent(String.self, forKey: .kind)).flatMap(RecipeKind.init(rawValue:))
+                customTypeId = try? values.decodeIfPresent(String.self, forKey: .customTypeId)
             }
         }
         public init(title: String, imageUrl: String? = nil, lines: [String] = [], already: String? = nil, token: String? = nil, recipe: Recipe? = nil) {
@@ -828,6 +859,13 @@ extension Share {
         guard let (data, status) = try? await AppSignIn.request("api/calendars", timeout: 20), status == 200,
               let all = try? JSONDecoder().decode([FamilyCalendar].self, from: data) else { return nil }
         return addable(all)
+    }
+
+    /// The family's own recipe types, for the recipe card's Type; none when they can't be read (offline,
+    /// an older Kinwall), so the card offers the built-in ones.
+    public static func recipeTypes() async -> [RecipeType] {
+        guard let (data, status) = try? await AppSignIn.request("api/recipe-types", timeout: 20), status == 200 else { return [] }
+        return (try? JSONDecoder().decode([RecipeType].self, from: data)) ?? []
     }
 
     /// How long a new event lasts (GET api/settings defaultEventMinutes): an hour when it can't be read.

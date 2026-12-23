@@ -106,7 +106,7 @@ class ShareActivity : AppCompatActivity() {
   private lateinit var cardAlready: TextView
   private lateinit var recipeTypeLabel: TextView
   private lateinit var recipeTypePicker: Spinner
-  private var selectedRecipeKind: Share.RecipeKind? = null
+  private var selectedRecipe: Share.RecipeChoice? = null
   private lateinit var cardError: TextView
   // A schedule's events to check (checkSchedule), each with its switch, then the calendar.
   private lateinit var scheduleBox: LinearLayout
@@ -441,24 +441,33 @@ class ShareActivity : AppCompatActivity() {
     cardLines.visibility = if (p.lines.isEmpty()) View.GONE else View.VISIBLE
     cardAlready.text = p.already.orEmpty()
     cardAlready.visibility = if (p.already == null) View.GONE else View.VISIBLE
-    selectedRecipeKind = null
+    selectedRecipe = null
     val hasRecipeType = r.kind == Share.Kind.RECIPE && p.recipeKind != null
     recipeTypeLabel.visibility = if (hasRecipeType) View.VISIBLE else View.GONE
     recipeTypePicker.visibility = recipeTypeLabel.visibility
     recipeTypePicker.onItemSelectedListener = null
     if (hasRecipeType) {
-      val types = Share.RecipeKind.entries
-      val labels = listOf(R.string.kinwall_recipe_meal, R.string.kinwall_recipe_side, R.string.kinwall_recipe_dessert, R.string.kinwall_recipe_basic).map { getString(it) }
-      recipeTypePicker.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-      recipeTypePicker.setSelection(types.indexOf(p.recipeKind))
-      recipeTypePicker.contentDescription = getString(R.string.kinwall_recipe_type_value, labels[types.indexOf(p.recipeKind)])
-      recipeTypePicker.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-        override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-          selectedRecipeKind = types[position].takeIf { it != p.recipeKind }
-          recipeTypePicker.contentDescription = getString(R.string.kinwall_recipe_type_value, labels[position])
+      // The built-in types, then the family's own (read now; just the built-in ones offline).
+      val builtIn = Share.RecipeKind.entries.zip(listOf(R.string.kinwall_recipe_meal, R.string.kinwall_recipe_side, R.string.kinwall_recipe_dessert, R.string.kinwall_recipe_basic))
+        .map { (kind, label) -> Share.RecipeChoice.Builtin(kind) to getString(label) }
+      fun fill(family: List<Share.RecipeType>) {
+        val choices = builtIn + family.map { Share.RecipeChoice.Custom(it.id) to it.name }
+        val detected = p.recipeChoice.takeIf { c -> choices.any { it.first == c } } ?: Share.RecipeChoice.Builtin(p.recipeKind!!)
+        val at = choices.indexOfFirst { it.first == (selectedRecipe ?: detected) }.coerceAtLeast(0)
+        recipeTypePicker.onItemSelectedListener = null
+        recipeTypePicker.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices.map { it.second }).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        recipeTypePicker.setSelection(at, false)
+        recipeTypePicker.contentDescription = getString(R.string.kinwall_recipe_type_value, choices[at].second)
+        recipeTypePicker.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+          override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+            selectedRecipe = choices[position].first.takeIf { it != detected }
+            recipeTypePicker.contentDescription = getString(R.string.kinwall_recipe_type_value, choices[position].second)
+          }
+          override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
-        override fun onNothingSelected(parent: AdapterView<*>?) {}
       }
+      fill(emptyList())
+      scope.launch { withContext(Dispatchers.IO) { recipeTypes(this@ShareActivity) }.takeIf { it.isNotEmpty() }?.let { fill(it) } }
     }
     cardImage.visibility = View.GONE
     p.imageUrl?.let { url -> scope.launch { withContext(Dispatchers.IO) { image(url) }?.let { cardImage.setImageBitmap(it); cardImage.visibility = View.VISIBLE } } }
@@ -471,7 +480,7 @@ class ShareActivity : AppCompatActivity() {
           cardError.visibility = View.GONE
           for (v in listOf(add, notThat, done, recipeTypePicker)) v.isEnabled = false
           spinner.visibility = View.VISIBLE
-          val request = save.saving(r, selectedRecipeKind)
+          val request = save.saving(r, selectedRecipe)
           val o = withContext(Dispatchers.IO) { post(this@ShareActivity, request) }
           spinner.visibility = View.GONE
           for (v in listOf(add, notThat, done, recipeTypePicker)) v.isEnabled = true
@@ -695,6 +704,13 @@ class ShareActivity : AppCompatActivity() {
       call(context, "api/calendars", null).let { (code, body) -> if (code == 200) Share.addable(body) else null }
     } catch (e: Exception) {
       null
+    }
+
+    /** The family's own recipe types (Share.recipeTypes), or none when they can't be read. */
+    fun recipeTypes(context: Context): List<Share.RecipeType> = try {
+      call(context, "api/recipe-types", null).let { (code, body) -> if (code == 200) Share.recipeTypes(body) else emptyList() }
+    } catch (e: Exception) {
+      emptyList()
     }
 
     /** How long a new event lasts (Share.eventMinutes): an hour when it can't be read. */
