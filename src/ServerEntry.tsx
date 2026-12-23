@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { isKinwall } from './api'
-import { normalizeServer } from './server'
+import { LOCAL_NETWORK_DENIED, askLocalNetwork, normalizeServer } from './server'
 import { logo, useUi } from './theme'
 
 /** First launch: where is the family's Kinwall? Checks the address answers like a Kinwall server before handing it over. */
@@ -27,7 +27,8 @@ export function ServerEntry({ onConnect, onDemo }: { onConnect: (url: string) =>
     setChecking(true); setProblem(null)
     const host = new URL(url).host.replace(/\.$/, '') // "nnoope." would end the sentence in two periods
     try {
-      if (await isKinwall(url)) onConnect(url)
+      if ((await askLocalNetwork(url)) !== 'granted') setProblem(LOCAL_NETWORK_DENIED(host))
+      else if (await isKinwall(url)) onConnect(url)
       else setProblem(`${host} answered, but it isn't a Kinwall server.`)
     } catch {
       setProblem(`Couldn't reach ${host}. Check the address and your connection.`)

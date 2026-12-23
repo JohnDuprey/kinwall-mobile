@@ -1,6 +1,8 @@
 import * as SecureStore from 'expo-secure-store'
-import { Platform } from 'react-native'
+import { PermissionsAndroid, Platform, type Permission } from 'react-native'
 import { resave } from './keychainResave'
+import { isLocalAddress } from './localNetwork'
+import KinwallNative from '../modules/kinwall-native'
 
 // The household's Kinwall address. Readable after the first unlock: the reminders' background
 // refresh (src/reminders.ts) reads it while the phone is locked, as it does the sign-in and keys.
@@ -45,3 +47,15 @@ export function normalizeServer(raw: string): string | null {
     return u.toString()
   } catch { return null }
 }
+
+/** Android 17, once the app targets it: a server on the home network (src/localNetwork.ts) needs the
+ * Nearby devices permission, for the app and its web view alike; without it the page never loads.
+ * Asks when it's needed: "granted" (or not needed: iOS, older Android, today's target), "denied",
+ * or "blocked" when Android won't ask again and only Settings can allow it. */
+export async function askLocalNetwork(url: string): Promise<'granted' | 'denied' | 'blocked'> {
+  if (Platform.OS !== 'android' || !isLocalAddress(url) || !KinwallNative?.localNetworkNeedsAsking?.()) return 'granted'
+  const answer = await PermissionsAndroid.request('android.permission.ACCESS_LOCAL_NETWORK' as Permission).catch(() => null)
+  return answer === PermissionsAndroid.RESULTS.GRANTED ? 'granted' : answer === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN ? 'blocked' : 'denied'
+}
+export const LOCAL_NETWORK_DENIED = (host: string) =>
+  `Kinwall needs the Nearby devices permission to reach ${host} on your home network. Allow it in Settings → Apps → Kinwall → Permissions, then try again.`

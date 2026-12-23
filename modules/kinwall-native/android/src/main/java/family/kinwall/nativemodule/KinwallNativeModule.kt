@@ -2,7 +2,9 @@ package family.kinwall.nativemodule
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -70,6 +72,13 @@ class KinwallNativeModule : Module() {
 
     // The widgets' ticks (src/widgets.tsx): a click when pressed, a double click when it didn't save.
     Function("haptic") { kind: String -> if (kind == "error") Haptics.error(context) else Haptics.tap(context) }
+
+    // Android 17, once the app targets it (API 37): the home network needs ACCESS_LOCAL_NETWORK
+    // (src/server.ts askLocalNetwork asks for it). True when it hasn't been granted yet.
+    Function("localNetworkNeedsAsking") {
+      Build.VERSION.SDK_INT >= 37 && context.applicationInfo.targetSdkVersion >= 37 &&
+        context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != PackageManager.PERMISSION_GRANTED
+    }
 
     // A contact shared to the app: MainActivity (plugins/withKinwallNative.js) leaves its vCard here.
     Function("takeSharedContacts") { SharedContacts.take(context) }

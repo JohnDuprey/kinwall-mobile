@@ -2,7 +2,7 @@ import * as Linking from 'expo-linking'
 import * as Notifications from 'expo-notifications'
 import * as WebBrowser from 'expo-web-browser'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Platform, StatusBar as SystemBar } from 'react-native'
+import { AppState, Platform, Pressable, ScrollView, StatusBar as SystemBar, Text, View } from 'react-native'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
@@ -10,7 +10,7 @@ import type { Tokens } from './oauth'
 import { DEMO_URL, enterDemo, leaveDemo } from './demo'
 import { refreshReminders, refreshRemindersOnResume, scheduleBackgroundRefresh } from './reminders'
 import { atMostEvery } from './throttle'
-import { clearServer, loadServer, resaveServer, saveServer } from './server'
+import { LOCAL_NETWORK_DENIED, askLocalNetwork, clearServer, loadServer, resaveServer, saveServer } from './server'
 import { ServerEntry } from './ServerEntry'
 import { type Session, freshTokens, loadSession, signOut } from './session'
 import { syncWatch, widgetConnection } from './sharedKey'
@@ -49,6 +49,7 @@ const resumeSync = atMostEvery(60_000, () => { refreshRemindersOnResume(); endSt
 export default function App() {
   const [server, setServer] = useState<string | null | undefined>() // undefined: still loading
   const [session, setSession] = useState<Session>(null)
+  const [lanBlocked, setLanBlocked] = useState(false) // Android 17: a home-network server without Nearby devices
   const [route, setRoute] = useState<string | null>(null) // a tab to show, from a widget link or a reminder
   const url = Linking.useURL()
   const ui = useUi()
@@ -66,14 +67,14 @@ export default function App() {
     }
     leaveDemo()
     let done = false
-    const load = () => { if (!done) loadServer().then(async (s) => { const ses = s ? await launchSession(s) : null; done = true; setSession(ses); setServer(s); resaveServer().catch(() => {}) }).catch(() => {}) }
+    const load = () => { if (!done) loadServer().then(async (s) => { if (s) setLanBlocked((await askLocalNetwork(s)) !== 'granted'); const ses = s ? await launchSession(s) : null; done = true; setSession(ses); setServer(s); resaveServer().catch(() => {}) }).catch(() => {}) }
     load()
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') load() })
     return () => sub.remove()
   }, [])
   // The native screens (address, sign-in) are ready as soon as they're shown; the web view hides
   // the launch screen itself once the page has painted (src/WebShell.tsx).
-  useEffect(() => { if (server === null || (server && !session)) hideSplash() }, [server, session])
+  useEffect(() => { if (server === null || (server && (!session || lanBlocked))) hideSplash() }, [server, session, lanBlocked])
 
   // Widget links: family.kinwall.app:/open?to=chores (or home, lists), plus &done=<chore id>
   // to tap that chore in the web app (it asks "Who did it?" or opens the checklist); and what the
@@ -153,8 +154,32 @@ export default function App() {
       {server === undefined ? null
         : !server ? <SafeAreaView style={ui.root}><ScreenBar dark={ui.dark} /><ServerEntry onConnect={async (u) => { await leaveDemo(); await saveServer(u); setServer(u) }} onDemo={tryDemo} /></SafeAreaView>
         : !session ? <SafeAreaView style={ui.root}><ScreenBar dark={ui.dark} /><SignIn server={server} onSession={setSession} onChangeServer={changeServer} /></SafeAreaView>
+        : lanBlocked ? <SafeAreaView style={ui.root}><ScreenBar dark={ui.dark} /><LocalNetworkNeeded server={server} onAllowed={() => setLanBlocked(false)} onChangeServer={changeServer} /></SafeAreaView>
         : <WebShell url={server} session={session} route={route} onRouteApplied={routeApplied} onTokens={onTokens} onSignedOut={signedOut} onChangeServer={changeServer} />}
     </SafeAreaProvider>
+  )
+}
+
+/** Android 17 (an app that targets it) with the Nearby devices permission refused: a home-network
+ * server can't be reached, and the page would stay blank. Try again asks again, or opens the app's
+ * settings once Android won't ask; coming back with it allowed goes on by itself. */
+function LocalNetworkNeeded({ server, onAllowed, onChangeServer }: { server: string; onAllowed: () => void; onChangeServer: () => void }) {
+  const ui = useUi()
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active' && !KinwallNative?.localNetworkNeedsAsking?.()) onAllowed() })
+    return () => sub.remove()
+  }, [onAllowed])
+  const retry = async () => {
+    const answer = await askLocalNetwork(server)
+    if (answer === 'granted') onAllowed(); else if (answer === 'blocked') Linking.openSettings().catch(() => {})
+  }
+  return (
+    <ScrollView contentContainerStyle={ui.scroll}><View style={ui.screen}>
+      <Text style={ui.title} accessibilityRole="header">Allow Nearby devices</Text>
+      <Text style={ui.muted}>{LOCAL_NETWORK_DENIED(new URL(server).host)}</Text>
+      <Pressable style={ui.button} onPress={retry} accessibilityRole="button"><Text style={ui.buttonText}>Try again</Text></Pressable>
+      <Pressable onPress={onChangeServer} accessibilityRole="button"><Text style={ui.link}>Sign out and change server</Text></Pressable>
+    </View></ScrollView>
   )
 }
 

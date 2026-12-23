@@ -265,6 +265,21 @@ const withLockScreenWidgets = (config) =>
     return c
   }])
 
+// Android 17: an app that targets it needs ACCESS_LOCAL_NETWORK to reach a server on the home
+// network (src/localNetwork.ts), web view included. Below that target Android grants it with INTERNET
+// and asks apps not to declare it, so it's only added once expo-build-properties targets 37.
+function localNetworkPermission(config) {
+  const props = (config.plugins ?? []).find((p) => Array.isArray(p) && p[0] === 'expo-build-properties')?.[1]
+  return Number(props?.android?.targetSdkVersion) >= 37
+}
+const withLocalNetwork = (config) =>
+  !localNetworkPermission(config) ? config : withAndroidManifest(config, (c) => {
+    const perms = (c.modResults.manifest['uses-permission'] ??= [])
+    if (!perms.some((p) => p.$['android:name'] === 'android.permission.ACCESS_LOCAL_NETWORK')) perms.push({ $: { 'android:name': 'android.permission.ACCESS_LOCAL_NETWORK' } })
+    return c
+  })
+
 // Mods run newest-first, so register ours before apple-targets' and it runs once the targets exist.
-module.exports = (config) => withTargets(withKinwallKit(withLocalOnly(withAppHooks(withSceneLifecycle(withSpacesInPath(withShortcuts(withExactAlarms(withShareIntent(withLockScreenWidgets(config))))))))), {})
+module.exports = (config) => withTargets(withKinwallKit(withLocalOnly(withAppHooks(withSceneLifecycle(withSpacesInPath(withShortcuts(withExactAlarms(withShareIntent(withLockScreenWidgets(withLocalNetwork(config)))))))))), {})
 module.exports.lockScreenWidgets = lockScreenWidgets
+module.exports.localNetworkPermission = localNetworkPermission
