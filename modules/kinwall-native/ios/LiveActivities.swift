@@ -36,6 +36,8 @@ import UIKit
     /// A timer that rang stays on the Lock Screen as "Done: Rice" this long, then iOS takes it away,
     /// even if cooking mode is never opened again.
     static let doneFor: TimeInterval = 5 * 60
+    /// A shopping trip the page hasn't touched this long goes stale, and the next stale sweep ends it.
+    nonisolated static let shoppingIdle: TimeInterval = 3 * 60 * 60
 
     private static func close(_ activity: Activity<Attributes>, _ content: ActivityContent<Attributes.ContentState>? = nil, after: Date? = nil) async {
         endedHere.insert(activity.id)
@@ -121,7 +123,7 @@ import UIKit
     }
 
     /// Ones the page can't end because the app wasn't open: a leave-by past its end, a cooking
-    /// timer that rang half an hour ago. Called when the app comes back and from background refresh.
+    /// timer that rang half an hour ago, a shopping trip idle for `shoppingIdle`. Called when the app comes back and from background refresh.
     static func endStale(now: Date = .now) async {
         try? await eventWork.perform { await removeStale(now: now) }
     }
@@ -129,7 +131,7 @@ import UIKit
     private static func removeStale(now: Date) async {
         for activity in Activity<Attributes>.activities where activity.activityState == .active || activity.activityState == .stale {
             let a = activity.attributes, s = activity.content.state
-            let over = (s.event.flatMap { date($0.endsAt) }.map { $0 <= now } ?? false) || (a.endsAt.map { $0 <= now } ?? false) || (a.kind == "cooking" && (s.date.map { $0.addingTimeInterval(30 * 60) <= now } ?? false))
+            let over = (s.event.flatMap { date($0.endsAt) }.map { $0 <= now } ?? false) || (a.endsAt.map { $0 <= now } ?? false) || (a.kind == "cooking" && (s.date.map { $0.addingTimeInterval(30 * 60) <= now } ?? false)) || (a.kind == "shopping" && (activity.content.staleDate.map { $0 <= now } ?? false))
             if over { await close(activity) }
         }
     }
@@ -220,7 +222,7 @@ import UIKit
             return (Attributes(kind: "cooking", name: p.recipe, colors: colors), .init(title: p.timer, detail: p.step, date: p.left == nil ? ends : nil, count: p.more, done: p.done, check: p.left == nil ? check : nil, timerId: p.timerId, timerEnd: p.endsAt, left: p.left, nativeRevision: p.nativeRevision), p.done || p.left != nil ? nil : ends)
         case "shopping":
             let p = try decoder.decode(Shopping.self, from: data)
-            return (Attributes(kind: "shopping", name: p.store, listId: p.listId, colors: colors), .init(title: p.next?.title ?? "", detail: p.next?.aisle, count: p.left, itemId: p.next?.id, queue: p.upcoming), nil)
+            return (Attributes(kind: "shopping", name: p.store, listId: p.listId, colors: colors), .init(title: p.next?.title ?? "", detail: p.next?.aisle, count: p.left, itemId: p.next?.id, queue: p.upcoming), .now.addingTimeInterval(shoppingIdle))
         case "leaveBy":
             let p = try decoder.decode(LeaveBy.self, from: data)
             guard let at = date(p.at) else { return nil }

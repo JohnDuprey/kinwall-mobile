@@ -79,6 +79,19 @@ Built (2026-09-29), in `targets/widgets/LiveActivities.swift`, started by the ap
 | **Leave by / start prep by** | The device's person's next leave-by or start-prep time (a meal's event), from their first transition reminder until the event starts: a varied headline ("Sam, leave for Piano Lesson at 10:55 AM 🚙") and a countdown, then "Leave now" once it's time (stale date). Only on a phone that belongs to someone with transition reminders on and notifications allowed. | Local while the app is open; Apple push (paid) while it's closed |
 | **School bus** | Started by the server (push to start) when a School bus reminder goes out, on grown-ups' phones and the riding kids' own: 🚌 and the kids on top ("Maya and Leo"), the time as the headline ("Bus at 8:30 AM") and a countdown, then "The bus is here." Opens Home. A grown-up's school drop-off or pickup is a leave-by (🚗). An app without this kind shows 📅 with the same countdown. | Live Activities on; the device's leave-by Live Activity switch |
 
+**When each one goes (2026-12-23):** every kind has an end, so none waits out iOS's own limit (8 hours, then up to 4 more on the Lock Screen).
+
+| Activity | Ends |
+|---|---|
+| Cooking timer | Off the Lock Screen 5 minutes after it rings; 30 minutes after its end if the page never said so |
+| Shopping trip | When shopping ends; after 3 hours with no change from the page (or **Got it** on Android) |
+| Leave by / start prep | At the event's start, or 5 minutes after the time if later |
+| School bus | 5 minutes after the bus time (pickup or drop-off) |
+| Medicine due | At the end of its window, or when the dose is marked |
+| Followed event | At its end time |
+
+The app ends them itself when it's open or comes back (`LiveActivities.endStale`). Ones the server started while the app was closed (leave by, the bus, medicine, followed events) are ended by the server at those times with the card's own push token. iOS wakes the app to get that token; until the page signs in, a leave-by or bus card's token is registered with the widgets' key (`endsOnServer`, `src/activityPushPreferences.ts`). Before this, a bus card started with the app closed never got its token to the server and stayed up for hours. Android sets the same ends as notification timeouts (`Countdowns.kt`).
+
 **Colors and branding (2026-12-14):** Lock Screen and banner cards follow the system’s light or dark appearance (`activityBackgroundTint(nil)`) with primary and secondary text. A small Kinwall mark sits at the top right of the shared header for every activity kind: the normal color mark in both appearances, with navy braces in light mode and light braces in dark mode around the blue center. Shopping keeps its item count immediately to the left with an 8-point gap. The mark is decorative, hidden from VoiceOver and never a button; titles still truncate to one line and the action row keeps its position. Its SVG appearance variants live in the widget extension’s asset catalog with vector data preserved and render in their original colors. Kinwall’s blue accents the countdown and main action: deep peacock (`#123857`) in light mode and sky blue (`#6CB4EE`) in dark mode. Watch and CarPlay small cards retain the system appearance. The Dynamic Island is unchanged in compact, minimal and expanded presentations: its icon, countdown and actions already use the available space.
 
 **Medicine from the web page:** after a successful dose save, `doseChanged` carries only

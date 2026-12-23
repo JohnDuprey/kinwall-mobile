@@ -57,6 +57,7 @@ object Countdowns {
   private const val MIN = 60_000L
   /** A timer that rang, or a finished trip, stays this long (iOS ends a rung timer after 30 minutes too). */
   private const val DONE_FOR = 30 * MIN
+  private const val SHOPPING_IDLE = 3 * 60 * MIN // a trip the page hasn't touched this long goes (iOS: LiveActivities.shoppingIdle)
   const val ACTION_ALARM = "family.kinwall.app.COUNTDOWN"
   const val ACTION_GOT_IT = "family.kinwall.app.GOT_IT"
   const val ACTION_EVENT_STOP = "family.kinwall.app.EVENT_STOP"
@@ -88,7 +89,8 @@ object Countdowns {
     if (kind == "shopping") { // same trip: keep its size (the page sends what's left, not a total)
       val prev = prefs(c).getString(kind, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
       val now = JSONObject(json)
-      if (prev != null && prev.optString("listId") == now.optString("listId")) payload = now.put("total", prev.optInt("total")).toString()
+      if (prev != null && prev.optString("listId") == now.optString("listId")) now.put("total", prev.optInt("total"))
+      payload = now.put("seenAt", System.currentTimeMillis()).toString() // when the page last touched the trip
     }
     val edit = prefs(c).edit().putString(kind, payload)
     if (colors != null) edit.putString("colors", colors)
@@ -371,10 +373,12 @@ object Countdowns {
       if (total != p.optInt("total")) prefs(c).edit().putString(kind, p.put("total", total).toString()).apply()
       val next = p.optJSONObject("next")
       val store = p.getString("store")
-      Look(
+      val idle = p.optLong("seenAt", now) + SHOPPING_IDLE
+      if (left > 0 && now >= idle) null
+      else Look(
         title = if (left == 0) "All done at $store" else next?.optString("title")?.ifEmpty { null } ?: "$left left",
         text = listOfNotNull(store, "$left left", next?.optString("aisle")?.takeIf { it.isNotEmpty() && it != "null" }?.let { "next: $it" }).joinToString(" · "),
-        ongoing = left > 0, until = if (left == 0) now + DONE_FOR else null,
+        ongoing = left > 0, until = if (left == 0) now + DONE_FOR else idle,
         link = "lists/${p.getString("listId")}/shop", chip = "$left left",
         publicTitle = "Shopping trip", progress = if (total > 0) (total - left) to total else null, gotIt = next != null,
       )
@@ -566,7 +570,7 @@ object Countdowns {
       if (after) rest.put(e)
       if (e.optString("id") == id) after = true
     }
-    p.put("left", maxOf(0, p.getInt("left") - 1)).put("upcoming", rest).put("next", if (rest.length() > 0) rest.getJSONObject(0) else JSONObject.NULL)
+    p.put("left", maxOf(0, p.getInt("left") - 1)).put("seenAt", System.currentTimeMillis()).put("upcoming", rest).put("next", if (rest.length() > 0) rest.getJSONObject(0) else JSONObject.NULL)
     prefs(c).edit().putString("shopping", p.toString()).apply()
     Haptics.tap(c)
     show(c, "shopping", status = "Ticking off $what…", busy = true)
