@@ -113,7 +113,7 @@ struct SmallActivity: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if context.attributes.kind == "cooking" { CookingTimerButton(context: context, size: 40) }
         }
-        .padding(8)
+        .padding(.horizontal, 14).padding(.vertical, 10) // CarPlay adds no inset of its own; match its Maps and music cards
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
