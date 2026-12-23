@@ -22,5 +22,7 @@ enum Spotlight {
         try await index.indexSearchableItems(searchable)
     }
 
-    static func clear() async throws { try await CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [domain]) }
+    /// Sign-out: everything the app put in Spotlight, the iOS 27 semantic index's events and lists
+    /// (native/ios/CalendarSchema.swift) too.
+    static func clear() async throws { try await CSSearchableIndex.default().deleteAllSearchableItems() }
 }

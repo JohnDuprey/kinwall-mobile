@@ -245,6 +245,7 @@ Start shopping, Night screen, Open Groceries and the Controls open the app, whic
 | **Points** | "How many points does Maya have?" | Later |
 | **What's on** a day | "What's on Kinwall tomorrow?" | Later |
 | **Spotlight** | Recipes, lists and contacts searchable from the Home Screen | Built |
+| **Calendar events for Siri** (iOS 27, Apple Intelligence's Siri) | "Add soccer practice to Kinwall on Saturday at 10", through the Calendar app schema (`createEvent`), and "When is the field trip?" through the semantic index | Built |
 | **Action button** (iPhone 15 Pro and later, Watch Ultra) | Mapped to "Add to Groceries" | Later |
 
 ## Status
@@ -378,6 +379,10 @@ Built 2026-09-29. These show health data.
 ### Spotlight
 
 The family's recipes, lists and contacts, by name with a short line ("Recipe · 35 min · …", "Shopping list · 12 left", "Contact · Grandparent"), never notes, phone numbers, addresses or health entries. `src/spotlight.ts` fetches them with the widgets' key when the app opens or comes back (at most every 10 minutes) and hands them to `modules/kinwall-native/ios/Spotlight.swift`, which replaces the app's items; sign-out clears them. The demo shows a few of the demo family's. Each item's identifier is its app link, so a tap opens its page (`native/ios/AppHooks.swift`). The web app opens Lists on the list (`?list=`); a recipe or contact opens Meals or Contacts until it reads `?recipe=` and `?contact=`. Checked in the Simulator: "Rosa" finds Grandma Rosa and the tap opens Contacts.
+
+### Calendar events for Siri (iOS 27)
+
+`native/ios/CalendarSchema.swift` gives Siri the family's events in Apple's Calendar app schema: `KinwallEvent` (`calendar.event`), its calendars and people (pets left out), and `CreateKinwallEventIntent` (`calendar.createEvent`), which adds an event through `POST api/events` (KinwallKit `NewEvent`: a timed event with no end gets the family's usual length, an all-day one ends the day after its last day, and a repeat Kinwall can't keep, like hourly, is added once and Siri says so). It needs an unlocked iPhone. The app indexes the next four weeks of events and the open lists for Siri and Spotlight's semantic search (`IndexedEntity`) when it opens or comes back, at most every 10 minutes; sign-out clears them with the rest of Spotlight. It's all behind `#if compiler(>=6.4)` and iOS 27, so older Xcodes and iPhones build and run as before, and the demo indexes nothing. The build validates the schemas; in the Simulator the system skipped the app's donations ("no set exists"), so asking Siri and finding events in Spotlight is still to check on an iPhone with Apple Intelligence.
 
 ### Still to check on real devices
 
