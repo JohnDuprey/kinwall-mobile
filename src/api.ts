@@ -85,12 +85,12 @@ export const features = (c: Connection) => settings(c).then((s) => s.features ??
 export const members = (c: Connection) => api<{ id: string; name: string; avatar?: string | null; kind?: 'person' | 'pet' }[]>(c.baseURL, c.key, 'GET', 'api/members')
 /** memberId: who gets the points for an Anyone chore; the key's own person otherwise. Left out
  * when null: the server's memberId is optional, not nullable, and answers null with a 400. */
-export const completeChore = (c: Connection, id: string, date: string, memberId: string | null) =>
-  api<unknown>(c.baseURL, c.key, 'POST', `api/chores/${encodeURIComponent(id)}/complete`, memberId ? { date, memberId } : { date })
+export const completeChore = (c: Connection, id: string, date: string, memberId: string | null, signal?: AbortSignal) =>
+  api<unknown>(c.baseURL, c.key, 'POST', `api/chores/${encodeURIComponent(id)}/complete`, memberId ? { date, memberId } : { date }, signal)
 export const lists = (c: Connection) => api<FamilyList[]>(c.baseURL, c.key, 'GET', 'api/lists')
 export const list = (c: Connection, id: string) => api<ListDetail>(c.baseURL, c.key, 'GET', `api/lists/${encodeURIComponent(id)}`)
-export const setItemDone = (c: Connection, listId: string, itemId: string, done: boolean) =>
-  api<unknown>(c.baseURL, c.key, 'PATCH', `api/lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`, { done })
+export const setItemDone = (c: Connection, listId: string, itemId: string, done: boolean, signal?: AbortSignal) =>
+  api<unknown>(c.baseURL, c.key, 'PATCH', `api/lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`, { done }, signal)
 /** The doses due now (names only where the server shares them; the widget shows only the count). */
 export const dueDoses = (c: Connection) => api<{ doses: unknown[] }>(c.baseURL, c.key, 'GET', 'api/medications/due')
 /** An everyday-access key for widgets or the watch; the plaintext comes back once. */

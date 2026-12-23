@@ -32,11 +32,13 @@ class ReminderActions : NotificationsService() {
     if (action !in listOf("snooze", "taken", "done")) return super.onReceiveNotificationResponse(context, intent)
     val request = response.notification.notificationRequest
     val data = request.content.body ?: JSONObject()
+    // Pressed: a buzz, and the reminder goes at once. Not saved: it comes back saying so, with a double buzz.
+    Haptics.tap(context)
     getPresentationDelegate(context).dismissNotifications(listOf(request.identifier))
     val saved = perform(context, action, data)
     when {
       action == "snooze" -> again(context, request, 10 * 60_000L, null)
-      !saved -> again(context, request, 1_000L, "Didn't save. Try again, or open Kinwall.")
+      !saved -> { Haptics.error(context); again(context, request, 1_000L, "Didn't save. Try again, or open Kinwall.") }
       else -> Widgets.reload(context)
     }
   }

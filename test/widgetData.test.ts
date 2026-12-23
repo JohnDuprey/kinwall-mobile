@@ -1,7 +1,7 @@
 // node --test test/ (npm test). The Android widgets' rows and taps.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { type FamilyList, choreRows, choreTap, isTicked, medicinesOn, pickGroceries, takeNowText } from '../src/widgetData.ts'
+import { type FamilyList, choreRows, choreTap, isTicked, medicinesOn, pickGroceries, takeNowText, tapNote } from '../src/widgetData.ts'
 import type { ChoreDay } from '../src/reminderPlans.ts'
 
 const list = (id: string, name: string, kind: FamilyList['kind'], archived = false, catalog?: FamilyList['catalog']): FamilyList => ({ id, name, kind, catalog, archived, openCount: 0 })
@@ -63,4 +63,13 @@ test('medicinesOn: medication reminders and the Health tracker both on; missing 
   assert.equal(medicinesOn({ medications: true, features: { chores: false } }), true)
   assert.equal(medicinesOn({ medications: false }), false)
   assert.equal(medicinesOn({ medications: true, features: { trackersHealth: false } }), false)
+})
+
+test('tapNote: saving, then what was ticked off, or a way out when it failed', () => {
+  assert.equal(tapNote('saving', 'Milk'), 'Saving…')
+  assert.equal(tapNote('saved', 'Milk'), '✓ Ticked off Milk')
+  assert.equal(tapNote('saved', undefined), '✓ Ticked off')
+  assert.equal(tapNote('failed', 'Milk'), "Milk didn't save. Can't reach Kinwall right now, so try again.")
+  assert.equal(tapNote('failed', 'Milk', 'Not allowed'), "Milk didn't save. Kinwall said: Not allowed")
+  assert.equal(tapNote('failed', undefined), "That didn't save. Can't reach Kinwall right now, so try again.")
 })

@@ -22,6 +22,9 @@ abstract class KinwallTile(private val link: String) : TileService() {
 
   @SuppressLint("StartActivityAndCollapseDeprecated")
   override fun onClick() {
+    // Lit while it opens (behind the unlock prompt when the phone is locked), so the press shows;
+    // back to off the next time Quick Settings opens.
+    qsTile?.apply { state = Tile.STATE_ACTIVE; updateTile() }
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val open = {
       if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))

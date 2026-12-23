@@ -64,6 +64,9 @@ type KinwallNative = {
   addTile?(name: string): Promise<number>
   /** Android: a Google Meet video call to a phone number (src/links.ts meetCall), or Meet's Play Store page without it. */
   videoCall?(number: string): void
+  /** Android: a short tap on the phone ("tap") or a double buzz ("error"), as touch feedback, so
+   * it follows the phone's touch vibration setting. For the widgets' ticks. */
+  haptic?(kind: 'tap' | 'error'): void
   /** Android: the navigation bar's buttons light (on a dark page) or dark. */
   navigationBar(dark: boolean): void
   addListener(event: 'watchStateChanged', listener: () => void): EventSubscription

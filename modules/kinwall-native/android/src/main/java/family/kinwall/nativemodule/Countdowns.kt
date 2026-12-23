@@ -300,9 +300,11 @@ object Countdowns {
     val publicTitle: String, val progress: Pair<Int, Int>? = null, val gotIt: Boolean = false, val dose: Boolean = false,
   )
 
-  /** `alert`: its own alarm (a timer that's up, a leave-by time that came) sounds again; other redraws are quiet. */
+  /** `alert`: its own alarm (a timer that's up, a leave-by time that came) sounds again; other redraws are quiet.
+   * `status`: what a button just did ("Saving…", "✓ Got milk"), ahead of the usual line until the next
+   * redraw; `busy`: no buttons while it saves, so a second press can't send it twice. */
   @SuppressLint("MissingPermission") // without POST_NOTIFICATIONS, notify() quietly does nothing
-  fun show(c: Context, kind: String, alert: Boolean = false) {
+  fun show(c: Context, kind: String, alert: Boolean = false, status: String? = null, busy: Boolean = false) {
     if (kind == "event") { armEvents(c); return }
     val json = prefs(c).getString(kind, null) ?: return
     val loud = alert && !(kind == "cooking" && json.contains("\"alarms\"")) // a timer's own ring (ring()) sounds instead
@@ -330,18 +332,20 @@ object Countdowns {
     // The Lock Screen shows this instead when the phone hides sensitive content there.
     val public = base(look.publicTitle).build()
     val b = base(look.title)
-      .setContentText(look.text)
+      .setContentText(status?.let { "$it · ${look.text}" } ?: look.text)
       .setOnlyAlertOnce(!loud)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setPublicVersion(public)
       .setContentIntent(open)
       .setAutoCancel(!look.ongoing)
     look.until?.let { b.setTimeoutAfter(maxOf(1L, it - now)) }
-    if (look.gotIt) {
+    if (busy) {} // saving: no buttons
+    else if (look.gotIt) {
       val got = PendingIntent.getBroadcast(c, 0, Intent(c, CountdownReceiver::class.java).setAction(ACTION_GOT_IT), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
       b.addAction(0, "Got it", got)
     }
-    if (look.dose) {
+    if (busy) {}
+    else if (look.dose) {
       fun mark(action: String, code: Int) = PendingIntent.getBroadcast(c, code, Intent(c, CountdownReceiver::class.java).setAction(ACTION_DOSE).putExtra("action", action), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
       b.addAction(0, "Taken", mark("taken", 1))
       b.addAction(0, "Snooze 10 min", mark("snooze", 2))
@@ -486,11 +490,30 @@ object Countdowns {
   // ---- Taken and Snooze ----
 
   /** Marks the dose with the widgets' key, which belongs to the device's person (the server lets a
-   * person's own phone mark only theirs). Taken ends it; Snooze keeps it, saying when it's back,
-   * and comes back by itself then. The demo just does it; signed out or offline, nothing changes. */
+   * person's own phone mark only theirs). Pressed, it buzzes and says Saving… at once, without its
+   * buttons. Taken ends it, with "Marked as taken" for a few seconds; Snooze keeps it, saying when
+   * it's back, and comes back by itself then. The demo just does it; signed out or offline, it says
+   * so, buzzes twice, and its buttons come back. */
   fun dose(c: Context, action: String) {
     val p = JSONObject(prefs(c).getString("medication", null) ?: return)
-    markDose(c, p.getString("medicationId"), p.getString("date"), p.getString("time"), action)
+    Haptics.tap(c)
+    show(c, "medication", status = if (action == "taken") "Saving…" else "Snoozing…", busy = true)
+    if (markDose(c, p.getString("medicationId"), p.getString("date"), p.getString("time"), action)) {
+      if (action == "taken") confirmed(c, "medication", "💊 Marked as taken")
+      return
+    }
+    Haptics.error(c)
+    show(c, "medication", status = "Didn't save. Try again, or open Kinwall.")
+  }
+
+  /** A quiet line in a done countdown's place for a few seconds, so a press that ended it shows it worked. */
+  @SuppressLint("MissingPermission")
+  private fun confirmed(c: Context, kind: String, title: String) {
+    val n = NotificationCompat.Builder(c, CHANNELS.getValue(kind))
+      .setSmallIcon(R.drawable.kinwall_countdown).setContentTitle(title).setColor(accent(c))
+      .setGroup(GROUP + kind).setSilent(true).setAutoCancel(true).setTimeoutAfter(4_000)
+      .build()
+    try { NotificationManagerCompat.from(c).notify(IDS.getValue(kind), n) } catch (e: SecurityException) {}
   }
 
   /** Taken or snooze for one dose (also from a medicine reminder's buttons, ReminderActions.kt):
@@ -524,14 +547,17 @@ object Countdowns {
 
   /** Ticks the trip's next item with the widgets' own key (src/sharedKey.ts), then moves on to the
    * one after it that the page sent (up to five; the page sends a fresh list when it's next open).
-   * The demo's sample list just moves on. Signed out or offline, nothing changes: Open is the way in. */
+   * It moves on as soon as it's pressed, with a buzz and "Ticking off …", then "✓ Got …" once saved.
+   * The demo's sample list just moves on. Signed out or offline, the item comes back, saying it
+   * didn't save, with a double buzz: Open is the way in. */
   fun gotIt(c: Context) {
-    val p = JSONObject(prefs(c).getString("shopping", null) ?: return)
+    val before = prefs(c).getString("shopping", null) ?: return
+    val p = JSONObject(before)
     val next = p.optJSONObject("next") ?: return
     val id = next.getString("id")
+    val what = next.optString("title").ifEmpty { "it" }
     // A combined trip carries the other list's items with their own listId (web/src/liveActivity.ts).
     val listId = next.optString("listId").ifEmpty { p.getString("listId") }
-    if (!send(c, "PATCH", "api/lists/${Uri.encode(listId)}/items/${Uri.encode(id)}", JSONObject().put("done", true))) return
     val upcoming = p.optJSONArray("upcoming") ?: JSONArray()
     val rest = JSONArray()
     var after = false
@@ -542,7 +568,15 @@ object Countdowns {
     }
     p.put("left", maxOf(0, p.getInt("left") - 1)).put("upcoming", rest).put("next", if (rest.length() > 0) rest.getJSONObject(0) else JSONObject.NULL)
     prefs(c).edit().putString("shopping", p.toString()).apply()
-    show(c, "shopping")
+    Haptics.tap(c)
+    show(c, "shopping", status = "Ticking off $what…", busy = true)
+    if (!send(c, "PATCH", "api/lists/${Uri.encode(listId)}/items/${Uri.encode(id)}", JSONObject().put("done", true))) {
+      prefs(c).edit().putString("shopping", before).apply()
+      Haptics.error(c)
+      show(c, "shopping", status = "$what didn't save. Try again.")
+      return
+    }
+    show(c, "shopping", status = "✓ Got $what")
   }
 }
 

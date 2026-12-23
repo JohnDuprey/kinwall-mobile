@@ -3,6 +3,8 @@
        countdowns as Live Updates (the status bar chip and the top of the Lock Screen). -->
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+  <!-- Haptics.kt: a tap on the phone when a widget, Live Update or reminder button is pressed. -->
+  <uses-permission android:name="android.permission.VIBRATE" />
   <application>
     <!-- The reminders' Snooze, Taken and Done (ReminderActions.kt): expo-notifications hands its
          events to the highest-priority receiver for them; its own has -1. -->

@@ -7,11 +7,11 @@ import {
   FlexWidget, ListWidget, TextWidget, registerWidgetConfigurationScreen, registerWidgetTaskHandler,
   type WidgetConfigurationScreenProps, type WidgetRepresentation, type WidgetTaskHandlerProps,
 } from 'react-native-android-widget'
-import { type Board, type Connection, board, choresOn, completeChore, dueDoses, features, list, settings, lists, me, members, nowAndNext, setItemDone } from './api'
+import { ApiError, type Board, type Connection, board, choresOn, completeChore, dueDoses, features, list, settings, lists, me, members, nowAndNext, setItemDone } from './api'
 import { type WidgetPalette, widgetPalette } from './appearance'
 import { savedAppearance, useUi } from './theme'
 import { widgetConnection } from './sharedKey'
-import { DEMO_CHORES, DEMO_GROCERIES, DEMO_PEOPLE, type ListDetail, choreRows, choreTap, isTicked, medicinesOn, pickGroceries, takeNowText } from './widgetData'
+import { DEMO_CHORES, DEMO_GROCERIES, DEMO_PEOPLE, type ListDetail, choreRows, choreTap, isTicked, medicinesOn, pickGroceries, takeNowText, tapNote } from './widgetData'
 import type { ChoreDay } from './reminderPlans'
 import KinwallNative from '../modules/kinwall-native'
 
@@ -21,8 +21,10 @@ import KinwallNative from '../modules/kinwall-native'
 // list; tap to tick, Add opens the app) and Take now (how many medicines are due, never which).
 // Colors: the family's (src/appearance.ts widgetPalette), light and dark, so Android picks the one
 // that matches its dark theme. Taps open the app through the same links the iOS widgets use.
-// Home Screen only: the library declares every widget `home_screen`, never `keyguard`, so none of
-// them (Take now above all) can go on the Lock Screen or the Android 16 hub.
+// A tick shows at once: the row ticks and the widget says Saving… with a tap on the phone before the
+// server answers, then ✓ Ticked off, or the row comes back with what went wrong (and a double buzz).
+// Lock Screen: Now & Next, Chores and List may go there (Android 16 QPR1 and later); Take now never
+// does (plugins/withKinwallNative.js withLockScreenWidgets).
 
 type Name = 'Kinwall' | 'Chores' | 'List' | 'TakeNow'
 const link = (to: string) => ({ uri: `family.kinwall.app:/open?to=${to}` })
@@ -48,6 +50,8 @@ function Frame({ p, children, to }: { p: WidgetPalette; children: React.ReactNod
 }
 const Label = ({ p, text }: { p: WidgetPalette; text: string }) => <TextWidget text={text} style={{ fontSize: 11, fontWeight: '900', color: p.accent }} />
 const Note = ({ p, text }: { p: WidgetPalette; text: string }) => <TextWidget text={text} style={{ fontSize: 13, color: p.dim }} />
+/** Saving… and ✓ Ticked off, after a tap. */
+const Status = ({ p, text }: { p: WidgetPalette; text: string }) => <TextWidget text={text} style={{ fontSize: 13, fontWeight: 'bold', color: p.accent }} />
 
 function NowAndNext({ p, b, problem }: { p: WidgetPalette; b: Board | null; problem?: string }) {
   const { now, next } = b ? nowAndNext(b) : {}
@@ -72,25 +76,28 @@ function NowAndNext({ p, b, problem }: { p: WidgetPalette; b: Board | null; prob
 }
 
 type ChoresData = { date: string; person: string | null; names: Record<string, string>; chores: ChoreDay[]; demo?: boolean }
-function Chores({ p, d, problem }: { p: WidgetPalette; d: ChoresData | null; problem?: string }) {
+/** `ticking`: the chore a tap is saving, ticked in its place until the server answers. */
+function Chores({ p, d, problem, status, ticking }: { p: WidgetPalette; d: ChoresData | null; problem?: string; status?: string; ticking?: string }) {
   const rows = d ? choreRows(d.chores, d.person) : []
-  const left = rows.filter((c) => !isTicked(c)).length
+  const ticked = (c: ChoreDay) => isTicked(c) || c.id === ticking
+  const left = rows.filter((c) => !ticked(c)).length
   const title = d?.person ? `${d.names[d.person] ?? 'My'} chores` : 'Chores'
   return (
     <Frame p={p} to="chores">
       <Label p={p} text={d ? `${title.toUpperCase()} · ${left === 0 ? 'ALL DONE 🎉' : `${left} LEFT`}` : 'CHORES'} />
-      {problem ? <Note p={p} text={problem} /> : null}
+      {status ? <Status p={p} text={status} /> : problem ? <Note p={p} text={problem} /> : null}
       {d ? (
         <ListWidget style={{ height: 'match_parent', width: 'match_parent', marginTop: 6 }}>
           {rows.map((c) => {
             const tap = choreTap(c, d.person)
-            const click = d.demo || !tap.tick ? { clickAction: 'OPEN_URI', clickActionData: link(d.demo ? 'chores' : tap.tick ? 'chores' : tap.open) }
-              : { clickAction: 'CHORE', clickActionData: { id: c.id, date: d.date, memberId: tap.memberId } }
+            const click = c.id === ticking ? {} // saving: a second tap would tick it twice
+              : d.demo || !tap.tick ? { clickAction: 'OPEN_URI', clickActionData: link(d.demo ? 'chores' : tap.tick ? 'chores' : tap.open) }
+              : { clickAction: 'CHORE', clickActionData: { id: c.id, date: d.date, memberId: tap.memberId, title: c.title } }
             const who = !d.person && c.memberId ? ` · ${d.names[c.memberId] ?? ''}` : !d.person ? ' · Anyone' : ''
             return (
               <FlexWidget key={c.id} style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', backgroundColor: p.card, borderRadius: 10, padding: 8, marginBottom: 4 }} {...click}>
-                <TextWidget text={isTicked(c) ? '✅' : (c.emoji ?? '⬜️')} style={{ fontSize: 16, marginRight: 8 }} />
-                <TextWidget text={`${c.title}${who}`} style={{ fontSize: 14, color: isTicked(c) ? p.dim : p.fg }} maxLines={1} truncate="END" />
+                <TextWidget text={ticked(c) ? '✅' : (c.emoji ?? '⬜️')} style={{ fontSize: 16, marginRight: 8 }} />
+                <TextWidget text={`${c.title}${who}`} style={{ fontSize: 14, color: ticked(c) ? p.dim : p.fg }} maxLines={1} truncate="END" />
               </FlexWidget>
             )
           })}
@@ -100,8 +107,10 @@ function Chores({ p, d, problem }: { p: WidgetPalette; d: ChoresData | null; pro
   )
 }
 
-function List({ p, d, problem, demo, off }: { p: WidgetPalette; d: ListDetail | null; problem?: string; demo?: boolean; off?: boolean }) {
-  const open = d?.items.filter((i) => !i.done) ?? []
+/** `ticking`: the item a tap is saving, shown ticked in its place until the server answers. */
+function List({ p, d, problem, status, ticking, demo, off }: { p: WidgetPalette; d: ListDetail | null; problem?: string; status?: string; ticking?: string; demo?: boolean; off?: boolean }) {
+  const shown = d?.items.filter((i) => !i.done || i.id === ticking) ?? []
+  const open = shown.filter((i) => !i.done && i.id !== ticking)
   const to = d ? `lists&list=${d.list.id}` : 'lists'
   return (
     <Frame p={p} to={to}>
@@ -117,14 +126,14 @@ function List({ p, d, problem, demo, off }: { p: WidgetPalette; d: ListDetail | 
           </FlexWidget>
         )}
       </FlexWidget>
-      {problem ? <Note p={p} text={problem} /> : null}
+      {status ? <Status p={p} text={status} /> : problem ? <Note p={p} text={problem} /> : null}
       {d ? (
         <ListWidget style={{ height: 'match_parent', width: 'match_parent', marginTop: 8 }}>
-          {open.map((i) => (
+          {shown.map((i) => (
             <FlexWidget key={i.id} style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', backgroundColor: p.card, borderRadius: 10, padding: 8, marginBottom: 4 }}
-              {...(demo ? { clickAction: 'OPEN_URI', clickActionData: link(to) } : { clickAction: 'ITEM', clickActionData: { listId: d.list.id, id: i.id } })}>
-              <TextWidget text="⬜️" style={{ fontSize: 16, marginRight: 8 }} />
-              <TextWidget text={i.quantity ? `${i.title} · ${i.quantity}` : i.title} style={{ fontSize: 14, color: p.fg }} maxLines={1} truncate="END" />
+              {...(i.id === ticking ? {} : demo ? { clickAction: 'OPEN_URI', clickActionData: link(to) } : { clickAction: 'ITEM', clickActionData: { listId: d.list.id, id: i.id, title: i.title } })}>
+              <TextWidget text={i.id === ticking ? '✅' : '⬜️'} style={{ fontSize: 16, marginRight: 8 }} />
+              <TextWidget text={i.quantity ? `${i.title} · ${i.quantity}` : i.title} style={{ fontSize: 14, color: i.id === ticking ? p.dim : p.fg }} maxLines={1} truncate="END" />
             </FlexWidget>
           ))}
         </ListWidget>
@@ -174,8 +183,8 @@ const LISTS_OFF = 'Lists are turned off in Kinwall'
 const MEDICINE_OFF = 'Medicine is turned off in Kinwall'
 const ownPerson = (c: Connection) => me(c).then((m) => (m.owner && m.owner !== 'shared' ? m.owner : null)).catch(() => null)
 
-/** Fetches once; draws with either palette. */
-async function draw(name: Name, id: number, problem?: string): Promise<(p: WidgetPalette) => React.JSX.Element> {
+/** Fetches once; draws with either palette. `status`: ✓ Ticked off, after a tap saved. */
+async function draw(name: Name, id: number, status?: string): Promise<(p: WidgetPalette) => React.JSX.Element> {
   const c = await widgetConnection()
   const demo = !c && !!(await KinwallNative?.keychainGet(DEMO_FLAG, true).catch(() => null))
   switch (name) {
@@ -189,7 +198,9 @@ async function draw(name: Name, id: number, problem?: string): Promise<(p: Widge
       const set = loadConfig(id)
       const person = set.member !== undefined ? set.member : await ownPerson(c)
       const names = Object.fromEntries(b.chores.filter((x) => x.memberId).map((x) => [x.memberId!, x.name ?? '']))
-      return (p) => <Chores p={p} d={{ date: b.today, person, names, chores }} problem={problem} />
+      const d = { date: b.today, person, names, chores }
+      remember(id, { name: 'Chores', d })
+      return (p) => <Chores p={p} d={d} status={status} />
     }
     case 'List': {
       if (demo) return (p) => <List p={p} d={DEMO_GROCERIES} problem="Demo" demo />
@@ -197,7 +208,8 @@ async function draw(name: Name, id: number, problem?: string): Promise<(p: Widge
       if ((await features(c)).lists === false) return (p) => <List p={p} d={null} problem={LISTS_OFF} off />
       const chosen = loadConfig(id).list ?? (await lists(c).then(pickGroceries).catch(() => null))?.id
       const d = chosen ? await list(c, chosen).catch(() => null) : null
-      return (p) => <List p={p} d={d} problem={d ? problem : OFFLINE} />
+      if (d) remember(id, { name: 'List', d })
+      return (p) => <List p={p} d={d} problem={d ? undefined : OFFLINE} status={d ? status : undefined} />
     }
     case 'TakeNow': {
       if (demo) return (p) => <TakeNow p={p} due={1} />
@@ -218,22 +230,61 @@ async function draw(name: Name, id: number, problem?: string): Promise<(p: Widge
 }
 
 /** Light and dark, so the widget follows Android's dark theme (or the family's fixed choice). */
-async function render(name: Name, id: number, problem?: string): Promise<WidgetRepresentation> {
+const both = (widget: (p: WidgetPalette) => React.JSX.Element): WidgetRepresentation => {
   const a = savedAppearance()
-  const widget = await draw(name, id, problem)
   return { light: widget(widgetPalette(a, false)), dark: widget(widgetPalette(a, true)) }
 }
+const render = async (name: Name, id: number, status?: string) => both(await draw(name, id, status))
 
-/** A tick from a widget: saved with the widgets' key, then every widget redraws (the Kinwall one
- * counts chores too). Offline or refused, the row stays and the widget says so. */
-async function click(props: WidgetTaskHandlerProps): Promise<string | undefined> {
+// ---- A tap that ticks, shown at once ----
+
+/** What the Chores and List widgets drew last, so a tap can redraw them before the server answers:
+ * kept here, and saved for a tap that starts the app's process again. */
+type Shown = { name: 'Chores'; d: ChoresData } | { name: 'List'; d: ListDetail }
+const shownKey = (id: number) => `widget.${id}.shown`
+const shownNow = new Map<number, Shown>()
+function remember(id: number, s: Shown) {
+  shownNow.set(id, s)
+  SecureStore.setItemAsync(shownKey(id), JSON.stringify(s)).catch(() => {})
+}
+function recall(id: number): Shown | null {
+  try { return shownNow.get(id) ?? JSON.parse(SecureStore.getItem(shownKey(id)) ?? 'null') } catch { return null }
+}
+const paint = (s: Shown, extra: { problem?: string; status?: string; ticking?: string }) =>
+  both((p) => (s.name === 'Chores' ? <Chores p={p} d={s.d} {...extra} /> : <List p={p} d={s.d} {...extra} />))
+
+/** A tick from a widget, saved with the widgets' key in at most 10 s. Offline, refused or too slow:
+ * what to say. */
+async function save(props: WidgetTaskHandlerProps): Promise<string | undefined> {
   const d = (props.clickActionData ?? {}) as Record<string, string | null>
   const c = await widgetConnection()
   if (!c) return SIGNED_OUT
-  const saved = props.clickAction === 'CHORE' ? await completeChore(c, d.id!, d.date!, d.memberId ?? null).then(() => true, () => false)
-    : props.clickAction === 'ITEM' ? await setItemDone(c, d.listId!, d.id!, true).then(() => true, () => false)
-    : true
-  return saved ? undefined : "Didn't save. Try again, or open Kinwall."
+  const stop = new AbortController()
+  const timer = setTimeout(() => stop.abort(), 10_000)
+  return (props.clickAction === 'CHORE' ? completeChore(c, d.id!, d.date!, d.memberId ?? null, stop.signal) : setItemDone(c, d.listId!, d.id!, true, stop.signal))
+    .then(() => undefined, (e: unknown) => tapNote('failed', d.title ?? undefined, e instanceof ApiError ? e.message : undefined))
+    .finally(() => clearTimeout(timer))
+}
+
+/** The row ticks with Saving… and a tap on the phone straight away; then ✓ Ticked off with the
+ * server's fresh rows for a few seconds before every widget redraws (Now & Next counts chores too),
+ * or the rows as they were with what went wrong and a double buzz. */
+async function tap(props: WidgetTaskHandlerProps) {
+  const { widgetName, widgetId } = props.widgetInfo
+  const d = (props.clickActionData ?? {}) as Record<string, string | null>
+  const before = recall(widgetId)
+  const title = d.title ?? undefined
+  KinwallNative?.haptic?.('tap')
+  if (before) props.renderWidget(paint(before, { ticking: d.id!, status: tapNote('saving', title) }))
+  const problem = await save(props)
+  if (problem) {
+    KinwallNative?.haptic?.('error')
+    props.renderWidget(before ? paint(before, { problem }) : await render(widgetName as Name, widgetId))
+    return
+  }
+  props.renderWidget(await render(widgetName as Name, widgetId, tapNote('saved', title)))
+  await new Promise((r) => setTimeout(r, 4_000))
+  KinwallNative?.reloadWidgets()
 }
 
 /** Every widget redraws (modules/kinwall-native/android Widgets.kt sends Android's own update). */
@@ -242,10 +293,13 @@ export const reloadWidgets = () => { KinwallNative?.reloadWidgets() }
 export function registerWidgets() {
   registerWidgetTaskHandler(async (props: WidgetTaskHandlerProps) => {
     const { widgetName, widgetId } = props.widgetInfo
-    if (props.widgetAction === 'WIDGET_DELETED') { SecureStore.deleteItemAsync(configKey(widgetId)).catch(() => {}); return }
-    const problem = props.widgetAction === 'WIDGET_CLICK' ? await click(props) : undefined
-    props.renderWidget(await render(widgetName as Name, widgetId, problem))
-    if (props.widgetAction === 'WIDGET_CLICK' && !problem) KinwallNative?.reloadWidgets()
+    if (props.widgetAction === 'WIDGET_DELETED') {
+      shownNow.delete(widgetId)
+      for (const key of [configKey(widgetId), shownKey(widgetId)]) SecureStore.deleteItemAsync(key).catch(() => {})
+      return
+    }
+    if (props.widgetAction === 'WIDGET_CLICK' && (props.clickAction === 'CHORE' || props.clickAction === 'ITEM')) return tap(props)
+    props.renderWidget(await render(widgetName as Name, widgetId))
   })
   registerWidgetConfigurationScreen(Configure)
 }
