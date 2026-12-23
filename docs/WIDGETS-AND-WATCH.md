@@ -61,11 +61,11 @@ Built 2026-09-29 in `targets/widgets/Controls.swift` (iOS 18 and later; on iOS 1
 Every tap in a widget, Live Activity or the Watch shows at once that it landed, and says so when it doesn't save:
 
 - **Chores, List, Take now and Daily check-in widgets:** each button is a `Toggle(isOn:intent:)`, which the system flips the moment it's tapped, before the intent runs, so the chore's tick, the item's check, **Taken** or the picked answer show at once (`TickToggleStyle`); counts dim while it saves (`invalidatableContent`) and symbols change with an animation. The intent then leaves a line under the rows (KinwallKit `WidgetTapNote`): "Ticked off Practice piano." for about 8 seconds, or, when it didn't save, "Practice piano didn't save. Kinwall said: …" (or "Can't reach Kinwall right now, so try again.") for 5 minutes, with the row back as Kinwall has it (the timeline reloads; offline, Chores and List keep their last read rows, `lastRead`). Widgets can't play haptics. Android's widgets give the same lines (see Widgets under Android).
-- **Live Activities:** **Got it** and the medicine's **Taken** that don't save keep the activity and put the failure line in its title, so the button can be tapped again.
+- **Live Activities:** the intent updates the activity before it saves, so a tap shows at once, as Android's Live Updates do: **Got it** moves to the next item with "Ticking off Dish soap…", then "✓ Got Dish soap"; **Taken** says "Saving…", then ends with "💊 Marked as taken" for a few seconds; **Snooze** says "Snoozing…" and **Stop showing** "Saving…". The buttons are hidden while it saves (`busy`), so a second tap can't send it twice. When it doesn't save, the activity goes back to how it was, buttons and all, with the failure line ("Dish soap didn't save. Can't reach Kinwall right now, so try again.") in place of the line under the state. The line (`status` in the content state) stays until the next update; the server's pushes never send it.
 - **Watch:** My chores and Take now play a haptic, tick the chore (or take the dose off the list) at once with a spinner while it saves, and on a failure put it back, play the failure haptic and show the reason in red at the top. Lists already queue ticks offline.
 - **Controls** only open the app, so the system's own press is their feedback.
 
-`scripts/widget-shots/run.sh` draws `Chores-tapped`, `Chores-failed` and `List-failed` to check these lines at every size.
+`scripts/widget-shots/run.sh` draws `Chores-tapped`, `Chores-failed`, `List-failed` and the `LAshoppingSaving`, `LAshoppingGot`, `LAshoppingFailed`, `LAmedicationSaving` and `LAmedicationTaken` Live Activities to check these lines at every size.
 
 ### Live Activities
 

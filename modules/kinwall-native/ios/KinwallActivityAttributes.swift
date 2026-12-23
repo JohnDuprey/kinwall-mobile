@@ -35,11 +35,17 @@ public struct KinwallActivityAttributes: ActivityAttributes {
         public var timerEnd: Double?
         public var left: Double?
         public var nativeRevision: String?
+        /// What a button just did, in place of the line under the state until the next update
+        /// ("Ticking off Milk…", "✓ Got Milk", or why it didn't save); never sent by the server.
+        public var status: String?
+        /// A button's save is running: no buttons, so it can't be sent twice.
+        public var busy: Bool?
 
-        public init(title: String, detail: String? = nil, date: Date? = nil, count: Int = 0, done: Bool = false, itemId: String? = nil, queue: [Entry]? = nil, check: Date? = nil, event: Event? = nil, timerId: Double? = nil, timerEnd: Double? = nil, left: Double? = nil, nativeRevision: String? = nil) {
+        public init(title: String, detail: String? = nil, date: Date? = nil, count: Int = 0, done: Bool = false, itemId: String? = nil, queue: [Entry]? = nil, check: Date? = nil, event: Event? = nil, timerId: Double? = nil, timerEnd: Double? = nil, left: Double? = nil, nativeRevision: String? = nil, status: String? = nil, busy: Bool? = nil) {
             self.title = title; self.detail = detail; self.date = date; self.count = count; self.done = done; self.itemId = itemId; self.queue = queue
             self.check = check; self.event = event
             self.timerId = timerId; self.timerEnd = timerEnd; self.left = left; self.nativeRevision = nativeRevision
+            self.status = status; self.busy = busy
         }
     }
 

@@ -23,6 +23,13 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
         return "\(what) didn't save. Can't reach Kinwall right now, so try again."
     }
 
+    /// A Live Activity button's lines, the moment it's tapped and once it has saved (as Android's
+    /// Live Updates say them).
+    public static func ticking(_ what: String) -> String { "Ticking off \(what)…" }
+    public static func got(_ what: String) -> String { "✓ Got \(what)" }
+    public static let saving = "Saving…"
+    public static let taken = "💊 Marked as taken"
+
     private static let key = "kinwall.widgetTapNotes"
 
     /// Keeps this note, replacing the widget's last one.

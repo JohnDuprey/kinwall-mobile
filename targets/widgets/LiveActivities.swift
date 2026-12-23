@@ -67,16 +67,18 @@ struct IslandBottom: View {
                     if context.attributes.kind != "medication", !context.headline.localizedCaseInsensitiveContains(context.attributes.name) {
                         Text(context.attributes.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    if context.attributes.kind == "shopping" { ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary) }
+                    if let status = context.s.status { Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                    else if context.attributes.kind == "shopping" { ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary) }
                     else if let line = context.stepLine { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
-                    if context.attributes.kind == "medication" { Text(context.medicationLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                    else if context.attributes.kind == "medication" { Text(context.medicationLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if context.attributes.kind == "cooking" { CookingTimerButton(context: context) }
             }
-            if context.attributes.kind == "event" { EventStopButton(context: context) }
-            if context.attributes.kind == "shopping" { ShoppingButtons(context: context) }
-            if context.attributes.kind == "medication" { DoseButtons(context: context) }
+            if context.s.busy == true {} // a tap is saving: no buttons, so it can't be sent twice
+            else if context.attributes.kind == "event" { EventStopButton(context: context) }
+            else if context.attributes.kind == "shopping" { ShoppingButtons(context: context) }
+            else if context.attributes.kind == "medication" { DoseButtons(context: context) }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
     }
@@ -106,7 +108,7 @@ struct SmallActivity: View {
                     Text(context.subject).font(.footnote.weight(.semibold)).lineLimit(1)
                 }
                 ActivityState(context: context).font(.title2.weight(.semibold)).minimumScaleFactor(0.7)
-                if let detail = context.detailLine { Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                if let detail = context.s.status ?? context.detailLine { Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if context.attributes.kind == "cooking" { CookingTimerButton(context: context, size: 40) }
@@ -327,11 +329,13 @@ struct LockScreenActivity: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     ActivityState(context: context).font(.system(size: 34, weight: .bold, design: .rounded))
-                    if context.attributes.kind == "shopping" { ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary) }
+                    // A tap's "Ticking off Milk…", "✓ Got Milk" or why it didn't save, in place of the usual line.
+                    if let status = context.s.status { Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
+                    else if context.attributes.kind == "shopping" { ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary) }
                     else if let detail = context.detailLine { Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                RoundActions(context: context)
+                if context.s.busy != true { RoundActions(context: context) }
             }
         }
         .padding(16)
