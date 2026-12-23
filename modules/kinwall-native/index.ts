@@ -67,6 +67,9 @@ type KinwallNative = {
   /** Android: a short tap on the phone ("tap") or a double buzz ("error"), as touch feedback, so
    * it follows the phone's touch vibration setting. For the widgets' ticks. */
   haptic?(kind: 'tap' | 'error'): void
+  /** Android: lets the web view inside this view use passkeys (WebAuthn for the app, through
+   * Credential Manager). False when this phone's WebView can't. */
+  webPasskeys?(viewTag: number): Promise<boolean>
   /** Android: the navigation bar's buttons light (on a dark page) or dark. */
   navigationBar(dark: boolean): void
   addListener(event: 'watchStateChanged', listener: () => void): EventSubscription

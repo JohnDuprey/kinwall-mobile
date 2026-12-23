@@ -1,7 +1,7 @@
 // node --test test/ (npm test). The app's family.kinwall.app:/open links: widgets, Live Activities, shares.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groceriesRoute, routeFor, importContactsScript, meetCall, notificationRoute } from '../src/links.ts'
+import { groceriesRoute, routeFor, importContactsScript, meetCall, notificationRoute, webPasskeys } from '../src/links.ts'
 
 test('server notifications: every notification destination opens with its selection intact', () => {
   const server = 'https://our-family.kinwall.family'
@@ -163,4 +163,16 @@ test("a receipt from the share sheet opens Upkeep with what it read (docs/share-
   assert.equal(routeFor('family.kinwall.app:/open?to=upkeep'), 'upkeep')
   assert.equal(routeFor('family.kinwall.app:/open?to=upkeep&receipt=1&cost=12.50&date=May%209&job=x'), 'upkeep?receipt=1', 'only the receipt fields, each in its shape')
   assert.equal(routeFor(`family.kinwall.app:/open?to=upkeep&receipt=1&store=${'x'.repeat(101)}`), 'upkeep?receipt=1')
+})
+
+test('passkeys in the Android web view: only https kinwall.family addresses, which name the app in assetlinks.json', () => {
+  assert.equal(webPasskeys('https://ourfamily.kinwall.family/'), true)
+  assert.equal(webPasskeys('https://kinwall.family/'), true)
+  assert.equal(webPasskeys('https://demo.kinwall.family'), true)
+  assert.equal(webPasskeys('http://ourfamily.kinwall.family/'), false)
+  assert.equal(webPasskeys('https://kinwall.family.example.com/'), false)
+  assert.equal(webPasskeys('https://evilkinwall.family/'), false)
+  assert.equal(webPasskeys('http://192.168.1.20:8080/'), false)
+  assert.equal(webPasskeys('https://kinwall.example.org/'), false)
+  assert.equal(webPasskeys('not a url'), false)
 })

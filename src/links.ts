@@ -117,3 +117,14 @@ function pairingRoute(query: URLSearchParams): string | null {
   const code = codes[0]
   return codes.length === 1 && code !== undefined && /^\d{6}$/.test(code) ? `pair?code=${code}` : null
 }
+
+/** Android: passkeys in the web view (WebView's WebAuthn "for the app", Credential Manager) work
+ * only on sites whose /.well-known/assetlinks.json names this app, which kinwall.family and its
+ * family addresses do. Anywhere else (a self-hosted server) they stay off, so the page keeps using
+ * the system browser's sign-in instead of a passkey prompt that would fail. */
+export function webPasskeys(server: string): boolean {
+  try {
+    const u = new URL(server)
+    return u.protocol === 'https:' && (u.hostname === 'kinwall.family' || u.hostname.endsWith('.kinwall.family'))
+  } catch { return false }
+}

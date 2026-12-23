@@ -23,6 +23,7 @@ dependencies {
   // Nano is part of Android on the phones that have it (AICore). The last two need Android 8, so
   // the app's manifest overrides their minSdk and the code checks the version first.
   implementation 'androidx.appcompat:appcompat:1.7.1'
+  implementation 'androidx.webkit:webkit:1.14.0' // passkeys in the web view (setWebAuthenticationSupport, 1.12+); react-native-webview's own version
   implementation 'androidx.core:core-ktx:1.17.0' // Countdowns.kt's ProgressStyle; appcompat alone would settle for 1.13
   implementation 'androidx.exifinterface:exifinterface:1.4.2'
   implementation 'com.google.mlkit:barcode-scanning:17.3.0'

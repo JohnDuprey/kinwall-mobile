@@ -26,7 +26,7 @@ import * as Speech from 'expo-speech'
 import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio'
 import { backAction, bridgeMessage, sameDocument, sameOrigin } from './bridge'
 import { printAvailable, routePrint } from './printing'
-import { importContactsScript, meetCall } from './links'
+import { importContactsScript, meetCall, webPasskeys } from './links'
 import { barcodeScript, scanFacing } from './barcode'
 import { Scanner } from './Scanner'
 import { type LoadProblem, createLoadRecovery, createPageProbe, createReconnect, loadProblem, outdatedWebView } from './loadRecovery'
@@ -522,7 +522,7 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly // the default, and required: the nonce is in here
         onMessage={onMessage}
         // Android sends a load start for a #/ route change, often with no end: only a real load counts.
-        onLoadStart={(e) => { const was = pageUrl.current; track(e.nativeEvent.url); if (sameDocument(was, e.nativeEvent.url)) return; setLoading(true); clearTimeout(loadCheck.current); pageProbe.cancel() }}
+        onLoadStart={(e) => { if (Platform.OS === 'android' && webPasskeys(url)) KinwallNative?.webPasskeys?.(findNodeHandle(printHost.current) ?? -1).catch(() => {}); const was = pageUrl.current; track(e.nativeEvent.url); if (sameDocument(was, e.nativeEvent.url)) return; setLoading(true); clearTimeout(loadCheck.current); pageProbe.cancel() }}
         // Android can emit onLoad just before onError. Only a healthy page's
         // appearance/alive message resets retries, not native load events.
         onLoad={(e) => { pageUrl.current = e.nativeEvent.url; hideSplash(); setLoading(false); syncPushPage(); syncKey(); if (pending.current) { go(pending.current); pending.current = null }; clearTimeout(loadCheck.current); loadCheck.current = setTimeout(probe, 15_000) }}
