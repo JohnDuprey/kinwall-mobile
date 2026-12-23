@@ -32,6 +32,12 @@ import Testing
         #expect(WidgetTapNote.failure(APIError.unreachable, doing: "Milk") == "Milk didn't save. Can't reach Kinwall right now, so try again.")
         #expect(WidgetTapNote.failure(URLError(.notConnectedToInternet), doing: "Milk") == "Milk didn't save. Can't reach Kinwall right now, so try again.")
     }
+
+    @Test func liveActivityButtonsSayWhatTheyreDoing() {
+        #expect(WidgetTapNote.ticking("Dish soap") == "Ticking off Dish soap…")
+        #expect(WidgetTapNote.got("Dish soap") == "✓ Got Dish soap")
+        #expect(WidgetTapNote.saving == "Saving…" && WidgetTapNote.taken == "💊 Marked as taken")
+    }
 }
 
 @Suite struct OptimisticChoreTests {

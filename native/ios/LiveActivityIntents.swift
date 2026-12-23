@@ -25,15 +25,11 @@ struct GotItIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         let mine = Activity<KinwallActivityAttributes>.activities.filter { $0.attributes.kind == "shopping" && $0.content.state.itemId == itemId } // listId may be the other list's
-        if let connection = try? SharedKeychain.widgetStore.load() {
-            do { try await KinwallClient(connection).setDone(true, item: itemId, in: listId) } catch {
-                // It stays on this item, saying so; Got it tries again.
-                for activity in mine { await sayFailed(activity, WidgetTapNote.failure(error, doing: activity.content.state.title.isEmpty ? "Got it" : activity.content.state.title)) }
-                return .result()
-            }
-        } else if (try? SharedKeychain.demoStore.load()) == nil {
-            throw GotItError.signedOut
-        } // the demo: its sample list just moves on
+        let connection = try? SharedKeychain.widgetStore.load()
+        if connection == nil, (try? SharedKeychain.demoStore.load()) == nil { throw GotItError.signedOut } // the demo: its sample list just moves on
+        // It moves on to the next item at once, without its buttons while it saves (docs/WIDGETS-AND-WATCH.md, Tap feedback).
+        let before = mine.map { $0.content.state }
+        let what = before.first.map { $0.title.isEmpty ? "it" : $0.title } ?? "it"
         for activity in mine {
             var s = activity.content.state
             let rest = Array((s.queue ?? []).drop { $0.id != itemId }.dropFirst())
@@ -42,6 +38,21 @@ struct GotItIntent: LiveActivityIntent {
             s.title = rest.first?.title ?? ""
             s.detail = rest.first?.aisle
             s.queue = rest
+            s.status = WidgetTapNote.ticking(what)
+            s.busy = true
+            await activity.update(ActivityContent(state: s, staleDate: nil))
+        }
+        if let connection {
+            do { try await KinwallClient(connection).setDone(true, item: itemId, in: listId) } catch {
+                // The item comes back, saying so; Got it tries again.
+                for (activity, s) in zip(mine, before) { await sayFailed(activity, s, WidgetTapNote.failure(error, doing: what == "it" ? "Got it" : what)) }
+                return .result()
+            }
+        }
+        for activity in mine {
+            var s = activity.content.state
+            s.status = WidgetTapNote.got(what)
+            s.busy = nil
             await activity.update(ActivityContent(state: s, staleDate: nil))
         }
         return .result()
@@ -49,10 +60,20 @@ struct GotItIntent: LiveActivityIntent {
 }
 
 /// A Live Activity button's save failed (docs/WIDGETS-AND-WATCH.md, Tap feedback): the activity
-/// stays, its headline says what didn't save and why, and its buttons are there to try again.
-func sayFailed(_ activity: Activity<KinwallActivityAttributes>, _ line: String) async {
+/// goes back to how it was before the tap, says what didn't save and why, and its buttons are
+/// there to try again.
+func sayFailed(_ activity: Activity<KinwallActivityAttributes>, _ before: KinwallActivityAttributes.ContentState, _ line: String) async {
+    var s = before
+    s.status = line
+    s.busy = nil
+    await activity.update(ActivityContent(state: s, staleDate: nil))
+}
+
+/// A Live Activity button was tapped: it says so at once, without its buttons while it saves.
+func saySaving(_ activity: Activity<KinwallActivityAttributes>, _ line: String) async {
     var s = activity.content.state
-    s.title = line
+    s.status = line
+    s.busy = true
     await activity.update(ActivityContent(state: s, staleDate: nil))
 }
 
@@ -78,18 +99,25 @@ struct MarkDoseActivityIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         let mine = Activity<KinwallActivityAttributes>.activities.filter { $0.attributes.dose == .init(medicationId: medicationId, date: date, time: time) }
-        if let connection = try? SharedKeychain.widgetStore.load() {
+        let connection = try? SharedKeychain.widgetStore.load()
+        if connection == nil, (try? SharedKeychain.demoStore.load()) == nil { throw GotItError.signedOut } // the demo: nothing to save
+        let before = mine.map { $0.content.state }
+        for activity in mine { await saySaving(activity, action == "snooze" ? "Snoozing…" : WidgetTapNote.saving) }
+        if let connection {
             let dose = DueDose(medicationId: medicationId, memberId: "", date: date, time: time, dueAt: "", name: nil, dose: nil)
             do { try await KinwallClient(connection).mark(dose, action == "snooze" ? .snooze : .taken) } catch {
-                // It stays, saying so, with Taken and Snooze there to try again.
-                for activity in mine { await sayFailed(activity, WidgetTapNote.failure(error, doing: action == "snooze" ? "Snooze" : "Taken")) }
+                // It comes back, saying so, with Taken and Snooze there to try again.
+                for (activity, s) in zip(mine, before) { await sayFailed(activity, s, WidgetTapNote.failure(error, doing: action == "snooze" ? "Snooze" : "Taken")) }
                 return .result()
             }
-        } else if (try? SharedKeychain.demoStore.load()) == nil {
-            throw GotItError.signedOut
-        } // the demo: nothing to save
-        // Either way it goes: Taken is done, and after a snooze the web app starts it again when it's due.
-        for activity in mine { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
+        // Either way it goes: Taken says so for a few seconds, and after a snooze the web app starts it again when it's due.
+        for activity in mine {
+            if action == "snooze" { await activity.end(nil, dismissalPolicy: .immediate); continue }
+            var s = activity.content.state
+            s.status = WidgetTapNote.taken
+            await activity.end(ActivityContent(state: s, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(4)))
+        }
         return .result()
     }
 }
@@ -122,7 +150,10 @@ struct StopEventActivityIntent: LiveActivityIntent {
     init() {}
     init(eventId: String, occurrenceStart: String) { self.eventId = eventId; self.occurrenceStart = occurrenceStart }
     func perform() async throws -> some IntentResult {
+        let mine = Activity<KinwallActivityAttributes>.activities.filter { $0.content.state.event?.eventId == eventId && ($0.content.state.event?.occurrenceStart ?? "") == occurrenceStart }
         if let connection = try? SharedKeychain.widgetStore.load() {
+            let before = mine.map { $0.content.state }
+            for activity in mine { await saySaving(activity, WidgetTapNote.saving) }
             let url = URL(string: "api/events/\(eventId)/follow", relativeTo: connection.baseURL)!
             var request = URLRequest(url: url)
             request.timeoutInterval = 10
@@ -132,12 +163,15 @@ struct StopEventActivityIntent: LiveActivityIntent {
             var body: [String: Any] = ["enabled": false, "scope": "occurrence"]
             if !occurrenceStart.isEmpty { body["occurrenceStart"] = occurrenceStart }
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (_, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw GotItError.signedOut }
+            do {
+                let (_, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw APIError.notSaved }
+            } catch {
+                for (activity, s) in zip(mine, before) { await sayFailed(activity, s, WidgetTapNote.failure(error, doing: "Stop showing")) }
+                return .result()
+            }
         } else { throw GotItError.signedOut }
-        for activity in Activity<KinwallActivityAttributes>.activities where activity.content.state.event?.eventId == eventId && (activity.content.state.event?.occurrenceStart ?? "") == occurrenceStart {
-            await activity.end(nil, dismissalPolicy: .immediate)
-        }
+        for activity in mine { await activity.end(nil, dismissalPolicy: .immediate) }
         return .result()
     }
 }
