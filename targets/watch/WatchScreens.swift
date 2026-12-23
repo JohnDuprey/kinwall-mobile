@@ -88,10 +88,13 @@ struct ChoresView: View {
     @State private var day = ""
     @State private var phase = WatchLoadPhase.loading
     @State private var off = false // the family turned chores off
+    @State private var saving: Set<String> = [] // ticks sent, not answered yet
+    @State private var saveError: String?
 
     var body: some View {
         NavigationStack {
             List {
+                if let saveError { Label(saveError, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
                 if off {
                     Text("Chores are turned off in Kinwall.").foregroundStyle(.secondary)
                 } else if phase == .loading && members.isEmpty { // a reload keeps the list on screen
@@ -170,18 +173,31 @@ struct ChoresView: View {
             Button { Task { await toggle(chore) } } label: {
                 HStack {
                     Image(systemName: chore.isTicked ? "checkmark.circle.fill" : "circle").foregroundStyle(chore.isTicked ? .green : .secondary)
+                        .contentTransition(.symbolEffect(.replace))
                     Text("\(chore.emoji ?? "⭐") \(chore.title)").lineLimit(2).strikethrough(chore.isTicked)
+                    if saving.contains(chore.id) { Spacer(); ProgressView().frame(width: 16) }
                 }
             }
+            .disabled(saving.contains(chore.id))
         }
     }
 
+    /// Ticks at once (with a haptic), then saves; if Kinwall says no, the tick goes back and the reason shows.
     private func toggle(_ chore: ChoreDay) async {
-        WKHaptic.play(chore.isTicked ? .click : .success)
+        let on = !chore.isTicked
+        WKHaptic.play(on ? .success : .click)
+        saveError = nil
+        saving.insert(chore.id)
+        withAnimation { chores = chores.map { $0.id == chore.id ? $0.ticked(on) : $0 } }
         do {
-            if chore.isTicked { try await client.uncomplete(chore: chore.id, on: day) }
-            else { try await client.complete(chore: chore.id, on: day, by: chore.memberId ?? personId) } // Anyone chores count for this Watch's person
-        } catch { WKHaptic.play(.failure) }
+            if on { try await client.complete(chore: chore.id, on: day, by: chore.memberId ?? personId) } // Anyone chores count for this Watch's person
+            else { try await client.uncomplete(chore: chore.id, on: day) }
+        } catch {
+            WKHaptic.play(.failure)
+            withAnimation { chores = chores.map { $0.id == chore.id ? chore : $0 } }
+            saveError = WidgetTapNote.failure(error, doing: chore.title)
+        }
+        saving.remove(chore.id)
         await load()
     }
 
@@ -362,10 +378,13 @@ struct MedsView: View {
     @State private var due: DueDoses?
     @State private var members: [Member] = []
     @State private var off = false // medicines off (reminders off, or the Health tracker off)
+    @State private var saving: String? // the dose being marked
+    @State private var saveError: String?
 
     var body: some View {
         NavigationStack {
             List {
+                if let saveError { Label(saveError, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
                 if off {
                     Text("Medicine is turned off in Kinwall.").foregroundStyle(.secondary)
                 } else if let due {
@@ -375,11 +394,15 @@ struct MedsView: View {
                             Text(members.first { $0.id == d.memberId }.map { "\($0.avatar ?? "") \($0.name)" } ?? "Someone").font(.headline)
                             Text([d.name, d.dose].compactMap { $0 }.joined(separator: " ").isEmpty ? "Medicine" : [d.name, d.dose].compactMap { $0 }.joined(separator: " "))
                                 .font(.caption).foregroundStyle(.secondary)
-                            HStack {
-                                Button("Taken") { Task { await mark(d, .taken) } }.tint(.green)
-                                Button("Snooze") { Task { await mark(d, .snooze) } }
+                            if saving == d.id {
+                                ProgressView().frame(maxWidth: .infinity)
+                            } else {
+                                HStack {
+                                    Button("Taken") { Task { await mark(d, .taken) } }.tint(.green)
+                                    Button("Snooze") { Task { await mark(d, .snooze) } }
+                                }
+                                .buttonStyle(.bordered).font(.footnote)
                             }
-                            .buttonStyle(.bordered).font(.footnote)
                         }
                     }
                 } else {
@@ -391,8 +414,20 @@ struct MedsView: View {
         .whenShown(.medicines) { await load() }
     }
 
+    /// The row shows it's saving, then goes once Kinwall has it; if not, it stays with the reason.
     private func mark(_ d: DueDose, _ action: KinwallClient.DoseAction) async {
-        do { try await client.mark(d, action); WKHaptic.play(.success) } catch { WKHaptic.play(.failure) }
+        WKHaptic.play(.click)
+        saveError = nil
+        saving = d.id
+        do {
+            try await client.mark(d, action)
+            WKHaptic.play(.success)
+            withAnimation { due = due.map { DueDoses(names: $0.names, doses: $0.doses.filter { $0.id != d.id }) } }
+        } catch {
+            WKHaptic.play(.failure)
+            saveError = WidgetTapNote.failure(error, doing: action == .snooze ? "Snooze" : "Taken")
+        }
+        saving = nil
         await load()
         WidgetCenter.shared.reloadAllTimelines()
     }

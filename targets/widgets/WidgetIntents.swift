@@ -85,13 +85,17 @@ struct ToggleChoreIntent: AppIntent {
     @Parameter(title: "Date") var date: String
     @Parameter(title: "Done") var done: Bool
     @Parameter(title: "Credit") var creditTo: String?
+    @Parameter(title: "Title") var title: String?
     init() {}
-    init(choreId: String, date: String, done: Bool, creditTo: String?) {
-        self.choreId = choreId; self.date = date; self.done = done; self.creditTo = creditTo
+    init(choreId: String, date: String, done: Bool, creditTo: String?, title: String) {
+        self.choreId = choreId; self.date = date; self.done = done; self.creditTo = creditTo; self.title = title
     }
     func perform() async throws -> some IntentResult {
-        let client = try widgetClient()
-        if done { try await client.complete(chore: choreId, on: date, by: creditTo) } else { try await client.uncomplete(chore: choreId, on: date) }
+        let name = title ?? "That chore"
+        await noting("Chores", name, done: done ? "Ticked off \(name)." : "\(name) isn't ticked anymore.") {
+            let client = try widgetClient()
+            if done { try await client.complete(chore: choreId, on: date, by: creditTo) } else { try await client.uncomplete(chore: choreId, on: date) }
+        }
         return .result()
     }
 }
@@ -104,11 +108,71 @@ struct ToggleItemIntent: AppIntent {
     @Parameter(title: "List") var listId: String
     @Parameter(title: "Item") var itemId: String
     @Parameter(title: "Done") var done: Bool
+    @Parameter(title: "Title") var title: String?
     init() {}
-    init(listId: String, itemId: String, done: Bool) { self.listId = listId; self.itemId = itemId; self.done = done }
+    init(listId: String, itemId: String, done: Bool, title: String) { self.listId = listId; self.itemId = itemId; self.done = done; self.title = title }
     func perform() async throws -> some IntentResult {
-        try await widgetClient().setDone(done, item: itemId, in: listId)
+        let name = title ?? "That item"
+        await noting("List", name, done: "Ticked off \(name).") { try await widgetClient().setDone(done, item: itemId, in: listId) }
         return .result()
     }
 }
 
+// MARK: - Tap feedback
+
+/// A widget tap's save (docs/WIDGETS-AND-WATCH.md, Tap feedback). The tap's Toggle shows the tick
+/// at once and iOS dims what's waiting (invalidatableContent) while this runs; then the widget
+/// redraws from Kinwall with a short "done" line, or, when the save failed, with the tick taken
+/// back (Kinwall's own state) and the reason under it. Never throws: the reason is the answer.
+func noting(_ kind: String, _ what: String, done: String, _ save: () async throws -> Void) async {
+    do {
+        try await save()
+        WidgetTapNote.save(WidgetTapNote(kind: kind, line: done, failed: false))
+    } catch {
+        WidgetTapNote.save(WidgetTapNote(kind: kind, line: WidgetTapNote.failure(error, doing: what), failed: true))
+    }
+}
+
+/// The widget's entry now, with its tap note while there is one, then again without it once the
+/// note's time is up, so a "done" line goes away by itself.
+func withNote<Entry: NotedEntry>(_ kind: String, _ entry: Entry) -> [Entry] {
+    guard let note = WidgetTapNote.current(kind) else { return [entry] }
+    var now = entry, later = entry
+    now.note = note
+    later.date = note.shownUntil
+    return [now, later]
+}
+
+/// An entry of a widget with tap actions.
+protocol NotedEntry: TimelineEntry {
+    var date: Date { get set }
+    var note: WidgetTapNote? { get set }
+}
+
+/// The line under a widget after a tap: a check and what was done, or a warning and why it didn't
+/// save. Words and an icon, so color isn't the only signal.
+struct TapNoteLine: View {
+    let note: WidgetTapNote
+    var body: some View {
+        Label(note.line, systemImage: note.failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+            .font(.caption2.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+            .foregroundStyle(note.failed ? Color.red : Color.green)
+            .transition(.push(from: .bottom))
+    }
+}
+
+/// A Toggle whose look comes from its state: iOS flips `isOn` the moment it's tapped, before the
+/// intent runs, so the row shows the tick at once.
+struct TickToggleStyle<Label: View>: ToggleStyle {
+    @ViewBuilder let label: (Bool) -> Label
+    func makeBody(configuration: Configuration) -> some View { label(configuration.isOn) }
+}
+
+
+/// `fresh` when Kinwall answered (and kept), else the last answer for `key`: offline, a tap that
+/// didn't save still shows the rows, back as they were, under its line.
+func lastRead<T: Codable>(_ key: String, _ fresh: T?) -> T? {
+    let defaults = UserDefaults.standard, key = "kinwall.lastRead.\(key)"
+    if let fresh { defaults.set(try? JSONEncoder().encode(fresh), forKey: key); return fresh }
+    return defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+}

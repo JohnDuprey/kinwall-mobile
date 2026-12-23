@@ -56,6 +56,17 @@ The milestones these belong to (M3 widgets, M4 Watch, M5 Siri) are in [PLAN.md](
 
 Built 2026-09-29 in `targets/widgets/Controls.swift` (iOS 18 and later; on iOS 17 they aren't offered). Each runs an open-the-app intent from `native/ios/OpenIntents.swift`, compiled into the app and the widget extension, so iOS runs it in the app. They work from Control Center, the Lock Screen's control slots and the Action button. Checked in the Simulator: all three are offered under Kinwall in Control Center, and Night screen opens the night clock. A one-line quick-add without opening the app would need Kinwall's own small add screen; the web app's list is the add screen for now.
 
+### Tap feedback
+
+Every tap in a widget, Live Activity or the Watch shows at once that it landed, and says so when it doesn't save:
+
+- **Chores, List, Take now and Daily check-in widgets:** each button is a `Toggle(isOn:intent:)`, which the system flips the moment it's tapped, before the intent runs, so the chore's tick, the item's check, **Taken** or the picked answer show at once (`TickToggleStyle`); counts dim while it saves (`invalidatableContent`) and symbols change with an animation. The intent then leaves a line under the rows (KinwallKit `WidgetTapNote`): "Ticked off Practice piano." for about 8 seconds, or, when it didn't save, "Practice piano didn't save. Kinwall said: …" (or "Can't reach Kinwall right now, so try again.") for 5 minutes, with the row back as Kinwall has it (the timeline reloads; offline, Chores and List keep their last read rows, `lastRead`). Widgets can't play haptics. Android's widgets give the same lines (see Widgets under Android).
+- **Live Activities:** **Got it** and the medicine's **Taken** that don't save keep the activity and put the failure line in its title, so the button can be tapped again.
+- **Watch:** My chores and Take now play a haptic, tick the chore (or take the dose off the list) at once with a spinner while it saves, and on a failure put it back, play the failure haptic and show the reason in red at the top. Lists already queue ticks offline.
+- **Controls** only open the app, so the system's own press is their feedback.
+
+`scripts/widget-shots/run.sh` draws `Chores-tapped`, `Chores-failed` and `List-failed` to check these lines at every size.
+
 ### Live Activities
 
 Built (2026-09-29), in `targets/widgets/LiveActivities.swift`, started by the app from the web app's messages (`modules/kinwall-native/ios/LiveActivities.swift`; the web app decides what they say, `web/src/liveActivity.ts` in kinwall). One `KinwallActivityAttributes` type for every kind (`modules/kinwall-native/ios/KinwallActivityAttributes.swift`, compiled into the widget extension too). No Kinwall setting: iPhone **Settings → Kinwall → Live Activities** turns them off, and the web app's Notifications section says which.

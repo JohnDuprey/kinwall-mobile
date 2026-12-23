@@ -66,12 +66,14 @@ struct FocusHidden: ViewModifier {
 
 // MARK: - Daily check-in
 
-struct CheckInEntry: TimelineEntry {
-    let date: Date
+struct CheckInEntry: NotedEntry {
+    var date: Date
     let owner: Owner
     let check: TempCheck?
     /// The Kinwall Focus filter's "Hide health widgets" (FocusHidden).
     var hidden = FocusSettings.current()?.hideHealth == true
+    /// What the last answer came to (WidgetTapNote).
+    var note: WidgetTapNote?
     var demo: Bool { if case .demo = owner { true } else { false } }
     var person: String? { if case .person(_, let id) = owner { id } else if demo { DemoFamily.checkInPerson } else { nil } }
 }
@@ -90,7 +92,7 @@ struct CheckInProvider: TimelineProvider {
             let now = Date.now
             let m = Calendar.current.component(.minute, from: now), sec = Calendar.current.component(.second, from: now)
             let half = now.addingTimeInterval(Double(((m < 30 ? 30 : 60) - m) * 60 - sec))
-            completion(Timeline(entries: [await load()], policy: .after(max(half, now.addingTimeInterval(5 * 60)))))
+            completion(Timeline(entries: withNote("CheckIn", await load()), policy: .after(max(half, now.addingTimeInterval(5 * 60)))))
         }
     }
     private func load() async -> CheckInEntry {
@@ -149,6 +151,7 @@ struct CheckInView: View {
                         .multilineTextAlignment(.center).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            .overlay(alignment: .bottomLeading) { if let note = entry.note, note.failed { TapNoteLine(note: note).padding(6).background(.background, in: Capsule()) } }
             .padding(.bottom, entry.demo ? 12 : 0) // clear of the Demo badge
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if entry.check == nil, entry.person != nil {
@@ -166,16 +169,22 @@ struct CheckInView: View {
     private func row(_ answers: [(emoji: String, label: String, intent: TempCheckAnswerIntent)]) -> some View {
         HStack(spacing: 6) {
             ForEach(answers, id: \.label) { a in
-                let label = VStack(spacing: 2) {
-                    if !a.emoji.isEmpty { Text(a.emoji).font(.title2) }
-                    Text(a.label).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                // Picked shows at once (a Toggle's state), until the next question comes up.
+                let label = { (picked: Bool) in
+                    VStack(spacing: 2) {
+                        if picked { Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.white).transition(.scale) }
+                        else if !a.emoji.isEmpty { Text(a.emoji).font(.title2) }
+                        Text(a.label).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(picked ? Color.white : Color.primary)
+                    }
+                    // The buttons take the height the question leaves, up to a comfortable tap.
+                    .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 80)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(picked ? Color.green : Color.secondary.opacity(0.12)))
+                    .accessibilityAddTraits(picked ? .isSelected : [])
                 }
-                // The buttons take the height the question leaves, up to a comfortable tap.
-                .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 80).background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.12)))
                 if entry.demo {
-                    Link(destination: URL(string: "family.kinwall.app:/open?to=checkin&member=\(DemoFamily.checkInPerson)")!) { label }
+                    Link(destination: URL(string: "family.kinwall.app:/open?to=checkin&member=\(DemoFamily.checkInPerson)")!) { label(false) }
                 } else {
-                    Button(intent: a.intent) { label }.buttonStyle(.plain)
+                    Toggle(isOn: false, intent: a.intent) { Text(a.label) }.toggleStyle(TickToggleStyle(label: label))
                 }
             }
         }
@@ -201,7 +210,7 @@ struct TempCheckAnswerIntent: AppIntent {
         case "followup": answer.followup = .init(outcome: value)
         default: answer.drained = value
         }
-        try await widgetClient().answer(member, answer)
+        await noting("CheckIn", "Your answer", done: "Saved.") { try await widgetClient().answer(member, answer) }
         WidgetCenter.shared.reloadTimelines(ofKind: "Battery") // the battery reads sleep, feelings and drained
         return .result()
     }

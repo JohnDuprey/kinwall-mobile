@@ -24,12 +24,17 @@ struct GotItIntent: LiveActivityIntent {
     init(listId: String, itemId: String) { self.listId = listId; self.itemId = itemId }
 
     func perform() async throws -> some IntentResult {
+        let mine = Activity<KinwallActivityAttributes>.activities.filter { $0.attributes.kind == "shopping" && $0.content.state.itemId == itemId } // listId may be the other list's
         if let connection = try? SharedKeychain.widgetStore.load() {
-            try await KinwallClient(connection).setDone(true, item: itemId, in: listId)
+            do { try await KinwallClient(connection).setDone(true, item: itemId, in: listId) } catch {
+                // It stays on this item, saying so; Got it tries again.
+                for activity in mine { await sayFailed(activity, WidgetTapNote.failure(error, doing: activity.content.state.title.isEmpty ? "Got it" : activity.content.state.title)) }
+                return .result()
+            }
         } else if (try? SharedKeychain.demoStore.load()) == nil {
             throw GotItError.signedOut
         } // the demo: its sample list just moves on
-        for activity in Activity<KinwallActivityAttributes>.activities where activity.attributes.kind == "shopping" && activity.content.state.itemId == itemId { // listId may be the other list's
+        for activity in mine {
             var s = activity.content.state
             let rest = Array((s.queue ?? []).drop { $0.id != itemId }.dropFirst())
             s.count = max(0, s.count - 1)
@@ -41,6 +46,14 @@ struct GotItIntent: LiveActivityIntent {
         }
         return .result()
     }
+}
+
+/// A Live Activity button's save failed (docs/WIDGETS-AND-WATCH.md, Tap feedback): the activity
+/// stays, its headline says what didn't save and why, and its buttons are there to try again.
+func sayFailed(_ activity: Activity<KinwallActivityAttributes>, _ line: String) async {
+    var s = activity.content.state
+    s.title = line
+    await activity.update(ActivityContent(state: s, staleDate: nil))
 }
 
 enum GotItError: Error, CustomLocalizedStringResourceConvertible {
@@ -64,16 +77,19 @@ struct MarkDoseActivityIntent: LiveActivityIntent {
     init(medicationId: String, date: String, time: String, action: String) { self.medicationId = medicationId; self.date = date; self.time = time; self.action = action }
 
     func perform() async throws -> some IntentResult {
+        let mine = Activity<KinwallActivityAttributes>.activities.filter { $0.attributes.dose == .init(medicationId: medicationId, date: date, time: time) }
         if let connection = try? SharedKeychain.widgetStore.load() {
             let dose = DueDose(medicationId: medicationId, memberId: "", date: date, time: time, dueAt: "", name: nil, dose: nil)
-            try await KinwallClient(connection).mark(dose, action == "snooze" ? .snooze : .taken)
+            do { try await KinwallClient(connection).mark(dose, action == "snooze" ? .snooze : .taken) } catch {
+                // It stays, saying so, with Taken and Snooze there to try again.
+                for activity in mine { await sayFailed(activity, WidgetTapNote.failure(error, doing: action == "snooze" ? "Snooze" : "Taken")) }
+                return .result()
+            }
         } else if (try? SharedKeychain.demoStore.load()) == nil {
             throw GotItError.signedOut
         } // the demo: nothing to save
         // Either way it goes: Taken is done, and after a snooze the web app starts it again when it's due.
-        for activity in Activity<KinwallActivityAttributes>.activities where activity.attributes.dose == .init(medicationId: medicationId, date: date, time: time) {
-            await activity.end(nil, dismissalPolicy: .immediate)
-        }
+        for activity in mine { await activity.end(nil, dismissalPolicy: .immediate) }
         return .result()
     }
 }

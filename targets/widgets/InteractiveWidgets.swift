@@ -8,8 +8,8 @@ import KinwallKit
 
 // MARK: - Chores widget
 
-struct ChoresEntry: TimelineEntry {
-    let date: Date
+struct ChoresEntry: NotedEntry {
+    var date: Date
     let day: String
     let chores: [ChoreDay]
     let member: MemberEntity?
@@ -17,6 +17,8 @@ struct ChoresEntry: TimelineEntry {
     var demo = false
     /// The family turned chores off.
     var off = false
+    /// What the last tap came to (WidgetTapNote).
+    var note: WidgetTapNote?
     /// Smart Stack: a little while any are left (chores have no time of day to rise toward).
     var relevance: TimelineEntryRelevance? { TimelineEntryRelevance(score: off ? 0 : Float(chores.filter { !$0.isTicked }.count)) }
 }
@@ -25,7 +27,7 @@ struct ChoresProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> ChoresEntry { ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false) }
     func snapshot(for configuration: ChoresConfig, in context: Context) async -> ChoresEntry { await entry(configuration) }
     func timeline(for configuration: ChoresConfig, in context: Context) async -> Timeline<ChoresEntry> {
-        Timeline(entries: [await entry(configuration)], policy: .after(.now.addingTimeInterval(30 * 60)))
+        Timeline(entries: withNote("Chores", await entry(configuration)), policy: .after(.now.addingTimeInterval(30 * 60)))
     }
     private func entry(_ config: ChoresConfig) async -> ChoresEntry {
         let client = try? widgetClient()
@@ -35,7 +37,7 @@ struct ChoresProvider: AppIntentTimelineProvider {
         if settings?.on.chores == false { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false, off: true) }
         let tz = settings?.timezone
         let day = HouseholdDate.key(timezone: tz)
-        let all = demo ? Demo.chores : ((try? await client?.chores(on: day)) ?? [])
+        let all = demo ? Demo.chores : (lastRead("Chores.\(day)", try? await client?.chores(on: day)) ?? [])
         let mine: [ChoreDay]
         let member: MemberEntity?
         var person: Member?
@@ -77,14 +79,16 @@ struct ChoresView: View {
                     Spacer()
                     if !entry.chores.isEmpty {
                         Text(left == 0 ? "All done 🎉" : "\(left) left").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .invalidatableContent() // dimmed while a tap is saving
                     }
                 }
                 if entry.chores.isEmpty {
                     EmptyNote(icon: "checkmark.seal", text: "No chores today")
                 } else {
-                    TwoColumns(items: Array(entry.chores.prefix(limit)), split: family == .systemMedium) { row($0) }
+                    TwoColumns(items: Array(entry.chores.prefix(limit - (entry.note == nil ? 0 : 1))), split: family == .systemMedium) { row($0) }
                     Spacer(minLength: 0)
                 }
+                if let note = entry.note { TapNoteLine(note: note) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -94,26 +98,35 @@ struct ChoresView: View {
     /// width (and two lines).
     private var compact: Bool { family == .systemSmall || (family == .systemMedium && entry.chores.count > 3) }
 
-    @ViewBuilder private func row(_ chore: ChoreDay) -> some View {
-        let label = HStack(spacing: compact ? 6 : 8) {
+    /// A chore's row, ticked or not: drawn from the Toggle's state, so a tap shows the tick at once.
+    @ViewBuilder private func label(_ chore: ChoreDay, ticked: Bool) -> some View {
+        HStack(spacing: compact ? 6 : 8) {
             if compact {
                 ZStack {
-                    Circle().strokeBorder(chore.isTicked ? Color.green : Color.secondary.opacity(0.5), lineWidth: 1.5)
-                        .background(Circle().fill(chore.isTicked ? Color.green : Color.clear))
-                    if chore.isTicked { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white) }
+                    Circle().strokeBorder(ticked ? Color.green : Color.secondary.opacity(0.5), lineWidth: 1.5)
+                        .background(Circle().fill(ticked ? Color.green : Color.clear))
+                    if ticked { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white).transition(.scale.combined(with: .opacity)) }
                     else { Text(chore.emoji ?? "⭐").font(.footnote) }
                 }
                 .frame(width: 26, height: 26)
                 Text(chore.title).font(.footnote.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.leading)
-                    .strikethrough(chore.isTicked).foregroundStyle(chore.isTicked ? .secondary : .primary)
+                    .strikethrough(ticked).foregroundStyle(ticked ? .secondary : .primary)
             } else {
-                Image(systemName: chore.isTicked ? "checkmark.circle.fill" : "circle")
-                    .font(.title3).foregroundStyle(chore.isTicked ? .green : .secondary)
+                Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
+                    .font(.title3).foregroundStyle(ticked ? .green : .secondary)
+                    .contentTransition(.symbolEffect(.replace))
                 Text("\(chore.emoji ?? "⭐") \(chore.title)").font(.subheadline.weight(.semibold)).lineLimit(1)
-                    .strikethrough(chore.isTicked).foregroundStyle(chore.isTicked ? .secondary : .primary)
+                    .strikethrough(ticked).foregroundStyle(ticked ? .secondary : .primary)
             }
             Spacer(minLength: 0)
         }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(ticked ? .isSelected : [])
+    }
+
+    @ViewBuilder private func row(_ chore: ChoreDay) -> some View {
+        let label = label(chore, ticked: chore.isTicked)
         // A person's widget credits them for Anyone chores. Without a person, an Anyone chore opens the
         // app to ask "Who did it?", and an unfinished checklist has to be finished there first.
         let person = entry.member?.isAnyone == false ? entry.member?.id : nil
@@ -123,28 +136,30 @@ struct ChoresView: View {
         } else if needsApp {
             Link(destination: URL(string: "family.kinwall.app:/open?to=chores&done=\(chore.id)")!) { label }
         } else {
-            Button(intent: ToggleChoreIntent(choreId: chore.id, date: entry.day, done: !chore.isTicked, creditTo: chore.memberId ?? person)) { label }
-                .buttonStyle(.plain)
+            Toggle(isOn: chore.isTicked, intent: ToggleChoreIntent(choreId: chore.id, date: entry.day, done: !chore.isTicked, creditTo: chore.memberId ?? person, title: chore.title)) { Text(chore.title) }
+                .toggleStyle(TickToggleStyle { self.label(chore, ticked: $0) })
         }
     }
 }
 
 // MARK: - List widget
 
-struct ListEntry: TimelineEntry {
-    let date: Date
+struct ListEntry: NotedEntry {
+    var date: Date
     let list: ListDetail?
     let signedOut: Bool
     var demo = false
     /// The family turned lists off.
     var off = false
+    /// What the last tap came to (WidgetTapNote).
+    var note: WidgetTapNote?
 }
 
 struct ListProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> ListEntry { ListEntry(date: .now, list: nil, signedOut: false) }
     func snapshot(for configuration: ListConfig, in context: Context) async -> ListEntry { await entry(configuration) }
     func timeline(for configuration: ListConfig, in context: Context) async -> Timeline<ListEntry> {
-        Timeline(entries: [await entry(configuration)], policy: .after(.now.addingTimeInterval(30 * 60)))
+        Timeline(entries: withNote("List", await entry(configuration)), policy: .after(.now.addingTimeInterval(30 * 60)))
     }
     private func entry(_ config: ListConfig) async -> ListEntry {
         guard let client = try? widgetClient() else {
@@ -153,7 +168,7 @@ struct ListProvider: AppIntentTimelineProvider {
         if await !client.features().lists { return ListEntry(date: .now, list: nil, signedOut: false, off: true) }
         var id = config.list
         if id == nil { id = (try? await FamilyList.groceries(in: client.lists()))?.id } // default: Groceries
-        guard let id, let detail = try? await client.list(id) else { return ListEntry(date: .now, list: nil, signedOut: false) }
+        guard let id, let detail = lastRead("List.\(id)", try? await client.list(id)) else { return ListEntry(date: .now, list: nil, signedOut: false) }
         return ListEntry(date: .now, list: detail, signedOut: false)
     }
 }
@@ -176,30 +191,40 @@ struct ListWidgetView: View {
     var body: some View {
         if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
             let open = list.items.filter { !$0.done }
-            let limit = family == .systemLarge ? 9 : 6
+            let limit = (family == .systemLarge ? 9 : 6) - (entry.note == nil ? 0 : 1)
             VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 6) {
                 HStack {
                     Text("\(list.list.emoji ?? "") \(list.list.name)".uppercased()).font(.caption.weight(.heavy)).foregroundStyle(Palette.accent).lineLimit(1)
                     Spacer()
                     Text(open.isEmpty ? "All done 🎉" : "\(open.count) left").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .invalidatableContent() // dimmed while a tap is saving
                 }
                 if open.isEmpty { EmptyNote(icon: "checkmark.circle", text: "Nothing left on \(list.list.name)") }
                 TwoColumns(items: Array(open.prefix(limit)), split: family == .systemMedium) { item in
-                    let label = HStack(spacing: 8) {
-                        Image(systemName: "circle").font(.title3).foregroundStyle(.secondary)
-                        Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1).layoutPriority(1)
-                        if let q = item.quantity, !q.isEmpty { Text(q).font(.caption).foregroundStyle(.secondary).lineLimit(1) } // gives way to the title
-                        Spacer(minLength: 0)
+                    // Drawn from the Toggle's state, so a tap ticks it at once; the redraw then drops it.
+                    let label = { (ticked: Bool) in
+                        HStack(spacing: 8) {
+                            Image(systemName: ticked ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(ticked ? .green : .secondary)
+                                .contentTransition(.symbolEffect(.replace))
+                            Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1).layoutPriority(1)
+                                .strikethrough(ticked).foregroundStyle(ticked ? .secondary : .primary)
+                            if let q = item.quantity, !q.isEmpty { Text(q).font(.caption).foregroundStyle(.secondary).lineLimit(1) } // gives way to the title
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(ticked ? .isSelected : [])
                     }
                     if entry.demo {
-                        Link(destination: URL(string: "family.kinwall.app:/open?to=lists")!) { label } // sample data: ticking happens in the demo itself
+                        Link(destination: URL(string: "family.kinwall.app:/open?to=lists")!) { label(false) } // sample data: ticking happens in the demo itself
                     } else {
-                        Button(intent: ToggleItemIntent(listId: list.list.id, itemId: item.id, done: true)) { label }
-                            .buttonStyle(.plain)
+                        Toggle(isOn: false, intent: ToggleItemIntent(listId: list.list.id, itemId: item.id, done: true, title: item.title)) { Text(item.title) }
+                            .toggleStyle(TickToggleStyle(label: label))
                     }
                 }
                 if open.count > limit { Text("+\(open.count - limit) more").font(.caption).foregroundStyle(.secondary) }
                 if !open.isEmpty { Spacer(minLength: 0) }
+                if let note = entry.note { TapNoteLine(note: note) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
