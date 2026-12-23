@@ -15,7 +15,10 @@ object Share {
    * restaurant, or an event's or a place's page as an outing). A Maps place is a restaurant, a place
    * (a contact of kind place) or a place to visit (an outing), picked in "Restaurant or place?".
    * OUTING: an event's "Save to Outings", or a Maps place to visit. */
-  enum class Kind { RECIPE, RESTAURANT, BOOK, EVENT, PLACE, OUTING; val wire get() = name.lowercase() }
+  /** What Kinwall's POST /api/share takes, plus the sheet's own SCHEDULE and RECEIPT
+   * (docs/share-ai-contract.md), which are never sent as a kind: a schedule goes as its events, a
+   * receipt opens Upkeep. */
+  enum class Kind { RECIPE, RESTAURANT, BOOK, EVENT, PLACE, OUTING, SCHEDULE, RECEIPT; val wire get() = name.lowercase() }
   enum class RecipeKind { MEAL, SIDE, DESSERT, BASIC;
     val wire get() = name.lowercase()
     companion object { fun from(wire: String?) = entries.firstOrNull { it.wire == wire } }
@@ -64,7 +67,7 @@ object Share {
   }
 
   /** The card's title: "Check the recipe", like the event form's "Check the event". */
-  fun checkTitle(kind: Kind) = "Check the " + when (kind) { Kind.RECIPE -> "recipe"; Kind.RESTAURANT -> "restaurant"; Kind.BOOK -> "book"; Kind.EVENT -> "event"; Kind.PLACE -> "place"; Kind.OUTING -> "outing" }
+  fun checkTitle(kind: Kind) = "Check the " + when (kind) { Kind.RECIPE -> "recipe"; Kind.RESTAURANT -> "restaurant"; Kind.BOOK -> "book"; Kind.EVENT -> "event"; Kind.PLACE -> "place"; Kind.OUTING -> "outing"; Kind.SCHEDULE -> "schedule"; Kind.RECEIPT -> "receipt" }
 
   /** An event as Kinwall read it (or as the person changed it): a YYYY-MM-DD date and HH:MM times on
    * the household's clock; no time is all day. */
@@ -238,7 +241,7 @@ object Share {
         first(found, Type.URL)?.let { lines += "Website: $it" }
       }
       Kind.BOOK -> first(found, Type.ISBN)?.let { lines += "ISBN: $it" }
-      Kind.RECIPE, Kind.PLACE, Kind.OUTING -> {}
+      Kind.RECIPE, Kind.PLACE, Kind.OUTING, Kind.SCHEDULE, Kind.RECEIPT -> {}
     }
     return lines.joinToString("\n")
   }
@@ -283,13 +286,15 @@ object Share {
   private val PRICE = Regex("""(?<![\d.])\$?\d{1,3}\.\d{2}(?![\d])""")
   /** Without the model, what the found things say it is; null when they don't make it clear
    * (the sheet asks "What is this?"). A day and no phone number is an event; prices or a phone
-   * number with an address or website (and no day) is a menu; an ISBN is a book. */
+   * number with an address or website (and no day) is a menu; an ISBN is a book; a TOTAL line
+   * (not a subtotal) is a receipt, even with a day on it. */
   fun guessKind(found: List<Found>, raw: String): Kind? {
     val has = { t: Type -> found.any { it.type == t } }
     val phone = useful(found).any { it.type == Type.PHONE }
     val day = day(found) != null
     return when {
       has(Type.ISBN) -> Kind.BOOK
+      receiptFallback(raw, null).cents != null -> Kind.RECEIPT
       PRICE.findAll(raw).count() >= 3 && !day -> Kind.RESTAURANT
       day && !phone -> Kind.EVENT
       phone && !day && (has(Type.ADDRESS) || has(Type.URL)) -> Kind.RESTAURANT
@@ -323,6 +328,16 @@ object Share {
       Tickets: when tickets go on sale or the last day to buy them or sign up, like On sale Friday, May 1 at 10 AM or Register by May 3
       Ages: the ages it's for, like 7-10 or 21+
       """.trimIndent()
+    Kind.SCHEDULE -> """
+      Title: the team's, class's or schedule's name, like U10 Soccer or Swim lessons
+      Event: one line for each game, practice, class or date on it: date | time | what | place, like Saturday, May 9, 2026 | 10:00 AM - 11:00 AM | Game vs Hawks | Riverside Field 2
+      """.trimIndent()
+    Kind.RECEIPT -> """
+      Store: the store's or business's name
+      Date: the date on the receipt as YYYY-MM-DD, like 2026-05-09
+      Total: the total paid as a number, like 42.17
+      For: what it was for in a few words, like Furnace filter or Oil change
+      """.trimIndent()
     Kind.RECIPE, Kind.PLACE, Kind.OUTING -> null
   }
   private const val LEAVE_OUT = "Answer in exactly this format and nothing else, and leave out any line you can't find:"
@@ -333,6 +348,8 @@ object Share {
       Kind.RESTAURANT -> "a photo of a restaurant menu"
       Kind.BOOK -> "a photo of a book's cover or back"
       Kind.EVENT -> "a flyer, an invitation or a screenshot"
+      Kind.SCHEDULE -> "a team, class or activity schedule"
+      Kind.RECEIPT -> "a store receipt or a bill"
       Kind.RECIPE, Kind.PLACE, Kind.OUTING -> return null
     }
     return format(kind)?.let { "This is text from $what. $LEAVE_OUT\n$it\n\n${text.take(6000)}" }
@@ -340,7 +357,7 @@ object Share {
 
   /** Says what the text is and rewrites it in the same answer (`guess`). */
   fun guessPrompt(text: String) = """
-    |This is text from a photo or a share. Decide whether it is a restaurant's menu, a book (its cover or back), or an event (a flyer, an invitation or a screenshot with a date). On the first line write "Kind: restaurant", "Kind: book" or "Kind: event", or "Kind: unsure" when it's none of these or you can't tell. Then, for that kind, ${LEAVE_OUT.replaceFirstChar { it.lowercase() }}
+    |This is text from a photo or a share. Decide whether it is a restaurant's menu, a book (its cover or back), an event (a flyer, an invitation or a screenshot with a date), a schedule (a list of several games, practices, classes or dates), or a receipt (a store receipt or a bill with a total). On the first line write "Kind: restaurant", "Kind: book", "Kind: event", "Kind: schedule" or "Kind: receipt", or "Kind: unsure" when it's none of these or you can't tell. Then, for that kind, ${LEAVE_OUT.replaceFirstChar { it.lowercase() }}
     |
     |For a restaurant:
     |${format(Kind.RESTAURANT)}
@@ -350,6 +367,12 @@ object Share {
     |
     |For an event:
     |${format(Kind.EVENT)}
+    |
+    |For a schedule:
+    |${format(Kind.SCHEDULE)}
+    |
+    |For a receipt:
+    |${format(Kind.RECEIPT)}
     |
     |${text.take(6000)}
     """.trimMargin()
@@ -427,13 +450,57 @@ object Share {
       Kind.BOOK -> "a book" to value("title")
       Kind.PLACE -> "a place" to null
       Kind.OUTING -> "an outing" to value("title")
+      Kind.SCHEDULE -> "a schedule" to value("title")
+      Kind.RECEIPT -> "a receipt" to value("store")
       Kind.RESTAURANT, Kind.RECIPE -> "a menu" to listOfNotNull(value("name"), if (pages > 1) "$pages pages" else null).joinToString(", ").takeIf { it.isNotEmpty() }
     }
     return "Looks like $what" + (detail?.let { ": $it" } ?: "")
   }
 
   /** The small button under a guess: "Not an event?". */
-  fun notLabel(kind: Kind) = when (kind) { Kind.EVENT -> "Not an event?"; Kind.BOOK -> "Not a book?"; Kind.PLACE -> "Not a place?"; Kind.OUTING -> "Not an outing?"; else -> "Not a menu?" }
+  fun notLabel(kind: Kind) = when (kind) { Kind.EVENT -> "Not an event?"; Kind.BOOK -> "Not a book?"; Kind.PLACE -> "Not a place?"; Kind.OUTING -> "Not an outing?"; Kind.SCHEDULE -> "Not a schedule?"; Kind.RECEIPT -> "Not a receipt?"; else -> "Not a menu?" }
+
+  // --- A schedule and a receipt (docs/share-ai-contract.md, the same rules as KinwallKit Share.swift) ---
+
+  /** A schedule as the model wrote it: its title, and each event as the lines Kinwall reads for one
+   * event (Title, Date, Time, Place), at most 20, in order; an Event line without a date is dropped. */
+  data class Schedule(val title: String?, val events: List<String>)
+  fun schedule(answer: String): Schedule {
+    val text = answer.replace("**", "")
+    val title = value("title", text)
+    val events = text.lines().mapNotNull { line ->
+      val parts = line.split(':', limit = 2)
+      if (parts.size != 2 || parts[0].trim().lowercase() != "event") return@mapNotNull null
+      val (date, time, what, place) = parts[1].split('|').map { it.trim() } + List(4) { "" }
+      if (date.isEmpty()) return@mapNotNull null
+      val name = listOfNotNull(title, what.ifEmpty { null }).joinToString(": ").ifEmpty { "Event" }
+      listOfNotNull("Title: $name", "Date: $date", time.ifEmpty { null }?.let { "Time: $it" }, place.ifEmpty { null }?.let { "Place: $it" }).joinToString("\n")
+    }
+    return Schedule(title, events.take(20))
+  }
+
+  /** A receipt: its total in cents, its day (YYYY-MM-DD), the store and what it was for, each only
+   * when it's sound. `link` opens Upkeep with them (src/links.ts routeFor, to=upkeep). */
+  data class Receipt(val cents: Int?, val date: String?, val store: String?, val what: String?) {
+    fun link() = "family.kinwall.app:/open?to=upkeep&receipt=1" + listOfNotNull(cents?.let { "cost" to "$it" }, date?.let { "date" to it }, store?.let { "store" to it }, what?.let { "for" to it })
+      .joinToString("") { (k, v) -> "&$k=" + URLEncoder.encode(v, "UTF-8") }
+  }
+  fun receipt(answer: String): Receipt {
+    val text = answer.replace("**", "")
+    val cents = value("total", text)?.replace(Regex("""[$,\s]"""), "")?.toBigDecimalOrNull()?.movePointRight(2)?.setScale(0, java.math.RoundingMode.HALF_UP)?.toLong()
+    return Receipt(cents?.takeIf { it in 1..100_000_000 }?.toInt(), value("date", text)?.takeIf(::realDay), value("store", text)?.take(100), value("for", text)?.take(100))
+  }
+  /** Without the model: the last TOTAL line (not SUBTOTAL), the first line with a letter as the store, and `date` (the phone's own date finder's). */
+  fun receiptFallback(raw: String, date: String?): Receipt {
+    val total = Regex("""\btotal\b[^0-9]*\$?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)[.,]([0-9]{2})\b""", RegexOption.IGNORE_CASE)
+    val cents = raw.lines().filter { !it.contains("subtotal", ignoreCase = true) }.mapNotNull { total.find(it) }.lastOrNull()
+      ?.let { (it.groupValues[1].replace(",", "") + it.groupValues[2]).toLongOrNull() }?.takeIf { it in 1..100_000_000 }?.toInt()
+    return Receipt(cents, date?.takeIf(::realDay), raw.lines().map { it.trim() }.firstOrNull { l -> l.any(Char::isLetter) }?.take(100), null)
+  }
+  private fun realDay(s: String) = Regex("""\d{4}-\d{2}-\d{2}""").matches(s) &&
+    runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false; timeZone = TimeZone.getTimeZone("UTC") }.parse(s) }.isSuccess
+  /** "$42.17", "$42". */
+  fun money(cents: Int) = if (cents % 100 == 0) "$${cents / 100}" else "$%d.%02d".format(cents / 100, cents % 100)
 
   /** An EAN-13 that's an ISBN (978/979), off a back cover's barcode. */
   fun isbnBarcode(value: String?) = value?.takeIf { it.length == 13 && it.all(Char::isDigit) && (it.startsWith("978") || it.startsWith("979")) }

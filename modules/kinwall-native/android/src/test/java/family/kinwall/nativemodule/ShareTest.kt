@@ -120,6 +120,8 @@ class ShareTest {
     assertEquals(Kind.RESTAURANT, Share.guessKind(emptyList(), "Cheese 12.99\nPepperoni 14.99\nGarlic knots \$6.50"))
     assertNull("opening hours aren't a day", Share.guessKind(listOf(Found(Type.DATE_TIME, "11am", tenAm, 4)), "Open 11am"))
     assertNull(Share.guessKind(emptyList(), "just some words"))
+    assertEquals("a TOTAL line is a receipt, even with a day", Kind.RECEIPT, Share.guessKind(listOf(day), "Ace Hardware\nSUBTOTAL 25.48\nTOTAL 27.07\n12/20/2026"))
+    assertNull("a subtotal alone isn't", Share.guessKind(emptyList(), "SUBTOTAL 25.48"))
   }
 
   @Test fun modelAnswers() {
@@ -370,5 +372,35 @@ class ShareTest {
   @Test fun turnedDownWithNothingNewerMeansSignIn() {
     assertNull(Share.freshTokens(tokens("r1", 2), now, { tokens("r1", 2) }, { null }, { true }))
     assertNull(Share.freshTokens(tokens("r1", 2), now, { null }, { null }, { true }))
+  }
+
+  // docs/share-ai-contract.md section 6: the same cases as the iOS tests.
+  @Test fun scheduleAndReceiptContract() {
+    val prompt = Share.guessPrompt("words")
+    assertTrue(prompt.contains("a schedule (a list of several games, practices, classes or dates), or a receipt (a store receipt or a bill with a total)"))
+    assertTrue(prompt.contains("For a schedule:\nTitle: the team's, class's or schedule's name, like U10 Soccer or Swim lessons\nEvent: one line for each game, practice, class or date on it: date | time | what | place"))
+    assertTrue(prompt.contains("For a receipt:\nStore: the store's or business's name\nDate: the date on the receipt as YYYY-MM-DD, like 2026-05-09\nTotal: the total paid as a number, like 42.17"))
+    val guessed = Share.guess("Kind: schedule\nTitle: U10 Soccer\nEvent: Saturday, May 9, 2026 | 10:00 AM - 11:00 AM | Game vs Hawks | Riverside Field 2\nEvent: | 5 PM | Snack duty\nEvent: Tuesday, May 12, 2026 | 5:30 PM - 6:30 PM | Practice")
+    assertEquals(Kind.SCHEDULE, guessed?.first)
+    val s = Share.schedule(guessed!!.second)
+    assertEquals("U10 Soccer", s.title)
+    assertEquals(listOf("U10 Soccer: Game vs Hawks", "U10 Soccer: Practice"), s.events.map { it.lines().first().removePrefix("Title: ") })
+    assertEquals("Title: U10 Soccer: Game vs Hawks\nDate: Saturday, May 9, 2026\nTime: 10:00 AM - 11:00 AM\nPlace: Riverside Field 2", s.events[0])
+    assertEquals(listOf("Title: Event", "Date: May 1"), Share.schedule("Event: May 1").events.single().lines())
+    assertEquals(20, Share.schedule((1..25).joinToString("\n") { "Event: May $it" }).events.size)
+
+    assertEquals(Kind.RECEIPT, Share.guess("Kind: receipt\nStore: Hardware Barn\nTotal: 42.17")?.first)
+    assertEquals(123450, Share.receipt("Total: $1,234.50").cents)
+    assertNull(Share.receipt("Date: 2026-02-30").date)
+    assertEquals("2026-05-09", Share.receipt("Date: 2026-05-09").date)
+    assertNull(Share.receipt("Total: 0").cents)
+    val r = Share.receipt("**Store:** Hardware Barn\nDate: 2026-05-09\nTotal: 42.17\nFor: Furnace filter")
+    assertEquals(Share.Receipt(4217, "2026-05-09", "Hardware Barn", "Furnace filter"), r)
+    assertEquals("family.kinwall.app:/open?to=upkeep&receipt=1&cost=4217&date=2026-05-09&store=Hardware+Barn&for=Furnace+filter", r.link())
+    assertEquals("family.kinwall.app:/open?to=upkeep&receipt=1", Share.Receipt(null, null, null, null).link())
+
+    val fallback = Share.receiptFallback("HARDWARE BARN\n123 Main St\nSUBTOTAL 39.00\nTAX 3.17\nTOTAL $42.17\nThank you", "2026-05-09")
+    assertEquals(Share.Receipt(4217, "2026-05-09", "HARDWARE BARN", null), fallback)
+    assertNull(Share.receiptFallback("SUBTOTAL 39.00", null).cents)
   }
 }
