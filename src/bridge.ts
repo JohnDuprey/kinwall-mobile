@@ -27,7 +27,16 @@ export function sameDocument(from: string | null, to: string): boolean {
 }
 
 /** Android's Back (src/WebShell.tsx): the page heard 'kinwall:back' and closed a sheet or dialog
- * (`handled`), else back through its history, else leave the app. */
-export function backAction(handled: boolean, canGoBack: boolean): 'done' | 'goBack' | 'exit' {
-  return handled ? 'done' : canGoBack ? 'goBack' : 'exit'
+ * (`handled`), else back through its history, else Home, else leave the app. A page a widget,
+ * shortcut or notification opened has no history the WebView goes back to (the app sets its route
+ * by script, and Chromium skips entries made without a tap), so Back from there goes Home first. */
+export function backAction(handled: boolean, canGoBack: boolean, url: string | null = null): 'done' | 'goBack' | 'home' | 'exit' {
+  if (handled) return 'done'
+  if (canGoBack) return 'goBack'
+  return url && !isHome(url) ? 'home' : 'exit'
+}
+
+function isHome(url: string): boolean {
+  const route = url.split('#')[1]?.replace(/^\//, '').split('?')[0] ?? ''
+  return route === '' || route === 'home'
 }

@@ -29,7 +29,8 @@ import { printAvailable, routePrint } from './printing'
 import { importContactsScript, meetCall } from './links'
 import { barcodeScript, scanFacing } from './barcode'
 import { Scanner } from './Scanner'
-import { createLoadRecovery, createPageProbe } from './loadRecovery'
+import { type LoadProblem, createLoadRecovery, createPageProbe, createReconnect, loadProblem, outdatedWebView } from './loadRecovery'
+import { isKinwall as isKinwallServer } from './api'
 import { authorizeRoutine, refreshRoutine, setRoutineConnection, setupRoutine, syncRoutine } from './routineController'
 import { routineRequest } from './routineMode'
 import { readChoreNudgeAnyone, saveChoreNudgeAnyone, choreNudgeAnyoneMessage, choreNudgeAnyoneScript } from './choreNudgeAnyone'
@@ -70,6 +71,7 @@ ${frame ? `try { var r = document.documentElement; r.setAttribute('data-theme', 
   var nonce = ${JSON.stringify(NONCE)};
   var post = function (m) { var o = {}; for (var k in m) o[k] = m[k]; o.nonce = nonce; window.ReactNativeWebView.postMessage(JSON.stringify(o)) };
   var kinwall = { postMessage: post };
+  ${Platform.OS === 'android' ? "post({ type: 'webView', agent: navigator.userAgent });" : ''}
   // Our handler goes on WebKit's messageHandlers object, which loses added properties when its
   // wrapper is garbage-collected: holding references keeps it (window.webkit can't be replaced).
   try {
@@ -100,8 +102,9 @@ type Props = {
 
 /** The Kinwall web app, full screen. Tells the page it's inside the app, keeps other sites in
  * the browser, follows the page's theme color, and hands the paired key to the widgets, Watch and Siri. */
-const REJECTED = "Kinwall didn't accept this phone's sign-in. Try again, or sign out and sign in again."
-const UNFINISHED = "Kinwall didn't finish loading."
+const REJECTED: LoadProblem = { title: "Couldn't sign in", message: "Kinwall didn't accept this device's sign-in. Try again, or sign out and sign in again.", detail: '', reconnect: false }
+const WEBVIEW_PAGE = 'https://play.google.com/store/apps/details?id=com.google.android.webview'
+const UNFINISHED: LoadProblem = { title: "Kinwall didn't load", message: "Kinwall didn't finish loading.", detail: '', reconnect: false }
 
 export function WebShell({ url, session, route, onRouteApplied, onTokens, onSignedOut, onChangeServer }: Props) {
   const web = useRef<WebView>(null)
@@ -116,7 +119,7 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
   const [look, setLook] = useState(() => (session.mode === 'demo' ? null : savedAppearance()))
   const frame = frameColors(look, systemDark)
   const [theme, setTheme] = useState<string | null>(null)
-  const [failed, setFailed] = useState<string | null>(null)
+  const [failed, setFailed] = useState<LoadProblem | null>(null)
   const [loading, setLoading] = useState(true)
   const [startsPairing, setStartsPairing] = useState<boolean | null>(null)
   const [scanning, setScanning] = useState<'front' | 'back' | null>(null) // the camera the scanner opens with
@@ -165,14 +168,22 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
   restartRef.current = restart
   const [pageProbe] = useState(() => createPageProbe({
     active: () => AppState.currentState === 'active',
-    restart: () => restartRef.current(),
+    restart: () => restartRef.current(), fail: () => setFailed(UNFINISHED),
     schedule: (run, delay) => setTimeout(run, delay), cancel: clearTimeout,
     send: (id) => web.current?.injectJavaScript(`try { var r = document.getElementById('root'); window.webkit.messageHandlers.kinwall.postMessage({ type: 'alive', probe: ${id}, blank: !!r && !r.firstElementChild }) } catch (e) {} true;`),
   }))
   const [loadRecovery] = useState(() => createLoadRecovery({
     platform: Platform.OS,
     active: () => AppState.currentState === 'active',
-    restart: () => restartRef.current(), fail: setFailed,
+    restart: () => restartRef.current(), fail: (e) => setFailed(loadProblem(Platform.OS, e, new URL(url).host)),
+    schedule: (run, delay) => setTimeout(run, delay), cancel: clearTimeout,
+  }))
+  // On the error screen after a connection failure, the app asks the server every few seconds and
+  // reloads once it answers: coming back online (or the home server waking up) needs no tap.
+  const [reconnect] = useState(() => createReconnect({
+    active: () => AppState.currentState === 'active',
+    check: () => isKinwallServer(url),
+    back: () => loadRecovery.retry(),
     schedule: (run, delay) => setTimeout(run, delay), cancel: clearTimeout,
   }))
   const probe = () => { if (web.current) pageProbe.start() }
@@ -180,17 +191,19 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'active') { clearTimeout(loadCheck.current); pageProbe.cancel(); return }
       loadRecovery.resume()
+      reconnect.resume()
       if (!loading && !failed) probe()
     })
     return () => sub.remove()
   }, [loading, failed, pageProbe, loadRecovery])
-  useEffect(() => () => { clearTimeout(loadCheck.current); pageProbe.cancel(); loadRecovery.dispose() }, [pageProbe, loadRecovery])
+  useEffect(() => () => { clearTimeout(loadCheck.current); pageProbe.cancel(); loadRecovery.dispose(); reconnect.stop() }, [pageProbe, loadRecovery, reconnect])
   useEffect(() => {
-    if (!failed) return
+    if (!failed) { reconnect.stop(); return }
     clearTimeout(loadCheck.current)
     pageProbe.cancel()
     loadRecovery.cancel()
-  }, [failed, pageProbe, loadRecovery])
+    if (failed.reconnect) reconnect.start()
+  }, [failed, pageProbe, loadRecovery, reconnect])
   // A refreshed key reaches the page through the bridge script, so reload only once it has the new one.
   const reloadOnToken = useRef(false)
   const lastRejected = useRef(0)
@@ -285,14 +298,17 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
   }, [route, loading, onRouteApplied])
 
   // Android: Back asks the page first (a cancelable 'kinwall:back' on window, which web/src closes
-  // an open sheet or dialog with), then goes back in the web app's history, else leaves. The page
+  // an open sheet or dialog with), then goes back in the web app's history, else Home (a page a
+  // link opened has no history the WebView will go back to: src/bridge.ts), else leaves. The page
   // answers with a 'back' message (onMessage); an older page without the listener answers
   // handled: false. No answer (a page still starting, or stuck) falls back after a moment.
   const backTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const back = (handled: boolean) => {
     clearTimeout(backTimer.current); backTimer.current = undefined
-    const a = backAction(handled, canGoBack.current)
+    // pageUrl, not here: Android's message events carry the page's URL without its #/route
+    const a = backAction(handled, canGoBack.current, pageUrl.current)
     if (a === 'goBack') web.current?.goBack()
+    else if (a === 'home') go('home')
     else if (a === 'exit') BackHandler.exitApp()
   }
   const backRef = useRef(back)
@@ -329,7 +345,7 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
   const syncKey = () => web.current?.injectJavaScript(`try { window.webkit.messageHandlers.kinwall.postMessage({ type: 'key', key: localStorage.getItem('kinwall.apiKey') }) } catch (e) {} true;`)
 
   const onMessage = async (e: WebViewMessageEvent) => {
-    const m = bridgeMessage(e.nativeEvent.data, NONCE, e.nativeEvent.url, url) as { type?: string; reason?: string; color?: string; key?: string | null; on?: boolean; kind?: unknown; payload?: unknown; preferences?: unknown; schedule?: unknown; channel?: unknown; tile?: unknown; facing?: unknown; blank?: boolean; probe?: unknown; handled?: unknown; id?: unknown; text?: unknown; rate?: unknown; lang?: unknown } | null
+    const m = bridgeMessage(e.nativeEvent.data, NONCE, e.nativeEvent.url, url) as { type?: string; reason?: string; color?: string; key?: string | null; on?: boolean; kind?: unknown; payload?: unknown; preferences?: unknown; schedule?: unknown; channel?: unknown; tile?: unknown; facing?: unknown; blank?: boolean; probe?: unknown; handled?: unknown; agent?: unknown; id?: unknown; text?: unknown; rate?: unknown; lang?: unknown } | null
     if (!m || (m.type === 'alive' && !pageProbe.answer(m.probe))) return
     here.current = e.nativeEvent.url
     switch (m.type) {
@@ -351,6 +367,11 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
         else if (blankRestarts.current++ < 2) restart()
         else { blankRestarts.current = 0; setFailed(UNFINISHED) }
         break
+      case 'webView': { // Android: a WebView too old for the web app draws nothing, so say what to update
+        const old = typeof m.agent === 'string' ? outdatedWebView(m.agent) : null
+        if (old) setFailed(old)
+        break
+      }
       case 'back': if (backTimer.current) back(m.handled === true); break // Android's Back, answered (above)
       case 'theme': if (m.color) setTheme(m.color); break
       case 'choreNudgeAnyone': {
@@ -479,10 +500,15 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
     [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: onChangeServer }])
   const view = failed ? (
     <View style={ui.root}><View style={ui.screen}>
-      <Text style={ui.title}>{failed === REJECTED ? "Couldn't sign in" : failed === UNFINISHED ? "Kinwall didn't load" : "Can't reach Kinwall"}</Text>
-      <Text style={ui.muted}>{failed}</Text>
-      <Pressable style={ui.button} onPress={() => { blankRestarts.current = 0; loadRecovery.retry() }}><Text style={ui.buttonText}>Try again</Text></Pressable>
+      <Text style={ui.title} accessibilityRole="header">{failed.title}</Text>
+      <Text style={ui.muted}>{failed.message}</Text>
+      {failed.update ? (
+        <Pressable style={ui.button} accessibilityRole="button" onPress={() => Linking.openURL(failed.update!).catch(() => Linking.openURL(WEBVIEW_PAGE).catch(() => {}))}><Text style={ui.buttonText}>Update Android System WebView</Text></Pressable>
+      ) : (
+        <Pressable style={ui.button} accessibilityRole="button" onPress={() => { blankRestarts.current = 0; loadRecovery.retry() }}><Text style={ui.buttonText}>Try again</Text></Pressable>
+      )}
       <Pressable onPress={changeServer} accessibilityRole="button"><Text style={ui.link}>{session.mode === 'demo' ? 'Change server' : 'Sign out and change server'}</Text></Pressable>
+      {!!failed.detail && <Text style={[ui.muted, ui.footnote]} selectable>{failed.detail}</Text>}
     </View></View>
   ) : startsPairing === null ? null : (
     <View ref={printHost} collapsable={false} style={styles.web}>

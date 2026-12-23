@@ -7,6 +7,12 @@
 # Each signed workflow skips until its secrets are set.
 # Repo setting needed: Settings -> Actions -> General -> "Allow GitHub Actions to create and
 # approve pull requests".
+# Checks on the release PR: GitHub holds workflow runs on a PR opened with GITHUB_TOKEN at "Action
+# required" (github-actions[bot] counts as a first-time contributor), so the release PR's checks
+# never run on their own. Add a RELEASE_PLEASE_TOKEN secret (a fine-grained token or GitHub App
+# token with Contents and Pull requests write on this repo) and the PR is opened as that account,
+# whose checks run. Without the secret it falls back to GITHUB_TOKEN as before. Nothing here
+# listens for release or tag events, so a release made with that token starts no extra workflows.
 name: Release
 on:
   push:
@@ -24,6 +30,8 @@ jobs:
     steps:
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
   builds:
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
