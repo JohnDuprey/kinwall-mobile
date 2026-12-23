@@ -85,6 +85,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts # no dependency has an install script; this keeps it that way
+      - run: npx patch-package # patches/: fixes to dependencies (README, Build)
       - run: CI=1 npx expo prebuild --platform ios --clean --no-install
       # A dispatched source SHA may be a feature commit. Never save its Pods or CocoaPods files
       # into a default-branch cache that later signed builds could restore.

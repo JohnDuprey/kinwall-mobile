@@ -1,0 +1,15 @@
+diff --git a/node_modules/expo-background-task/android/src/main/java/expo/modules/backgroundtask/BackgroundTaskScheduler.kt b/node_modules/expo-background-task/android/src/main/java/expo/modules/backgroundtask/BackgroundTaskScheduler.kt
+index 74c5719..6965400 100644
+--- a/node_modules/expo-background-task/android/src/main/java/expo/modules/backgroundtask/BackgroundTaskScheduler.kt
++++ b/node_modules/expo-background-task/android/src/main/java/expo/modules/backgroundtask/BackgroundTaskScheduler.kt
+@@ -150,6 +150,10 @@ object BackgroundTaskScheduler {
+         repeatIntervalTimeUnit = TimeUnit.MINUTES,
+         repeatInterval = intervalMinutes
+       )
++        // Kinwall patch: the worker reads appScopeKey from its input data (BackgroundTaskWork), so
++        // without this every run on Android 7 and 7.1 fails with MissingAppScopeKey.
++        .setInputData(data)
++        .setConstraints(constraints)
+ 
+       // Create work request
+       val workRequest = builder.build()

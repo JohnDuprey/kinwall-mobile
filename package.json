@@ -8,7 +8,8 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",
@@ -38,6 +39,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "patch-package": "8.0.1",
     "typescript": "~6.0.3"
   },
   "overrides": {
@@ -49,6 +51,15 @@
     },
     "@expo/plist": {
       "@xmldom/xmldom": "^0.8.15"
+    }
+  },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-background-task"
+        ]
+      }
     }
   }
 }
