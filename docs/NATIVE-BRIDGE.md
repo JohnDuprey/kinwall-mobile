@@ -66,7 +66,15 @@ Updated iPhone, iPad and Android builds expose `window.kinwallNative.print = tru
 
 ## Recovering a connection
 
-A temporary page-load failure retries automatically twice (after one and three seconds) before showing **Can't reach Kinwall**. If the app is in the background, the retry waits until it opens again. **Try again** starts a fresh page at the last Kinwall address.
+A temporary page-load failure retries automatically twice (after one and three seconds) before showing the error screen. If the app is in the background, the retry waits until it opens again. **Try again** starts a fresh page at the last Kinwall address.
+
+The error screen says what went wrong in plain words (`loadProblem` in `src/loadRecovery.ts`), with the system's own message in small print for support:
+
+- **You're offline**: the device has no connection (including a cold launch in airplane mode). Kinwall opens by itself once the device is back online.
+- **Can't reach Kinwall**: the server didn't answer (timed out, address not found, refused). Kinwall keeps trying and opens once it does.
+- **Can't open Kinwall securely**: the server's certificate isn't trusted. No automatic retry.
+
+For the first two, the app asks the server's `api/health` every 3, 5, 10, 20 and then 30 seconds while it's open (`createReconnect`), and loads the page as soon as it answers. In the background it stops asking and checks again on return.
 
 - Certificate errors appear immediately.
 - Only a page that renders successfully resets the retry count.

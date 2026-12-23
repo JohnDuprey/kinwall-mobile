@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createLoadRecovery } from '../src/loadRecovery.ts'
+import { createLoadRecovery, outdatedWebView } from '../src/loadRecovery.ts'
 
 function setup(platform = 'ios') {
   let foreground = true
@@ -12,7 +12,7 @@ function setup(platform = 'ios') {
     platform,
     active: () => foreground,
     restart: () => { restarts++ },
-    fail: (message) => errors.push(message),
+    fail: (error) => errors.push(error.description),
     schedule: (run) => { timers.set(++next, run); return next },
     cancel: (id) => { timers.delete(id) },
   })
@@ -128,4 +128,87 @@ test('page probes ignore old replies and timers after a page replacement', async
   probe.start()
   timers[3]!()
   assert.equal(restarts, 1)
+})
+
+test('loadProblem: offline and unreachable read as plain words and reconnect by themselves', async () => {
+  const { loadProblem } = await import('../src/loadRecovery.ts')
+  const offline = loadProblem('android', { code: -2, description: 'net::ERR_INTERNET_DISCONNECTED' }, 'kinwall.example.com')
+  assert.equal(offline.title, "You're offline")
+  assert.equal(offline.reconnect, true)
+  assert.doesNotMatch(offline.message, /net::|ERR_/)
+  assert.equal(loadProblem('ios', { domain: 'NSURLErrorDomain', code: -1009, description: 'The Internet connection appears to be offline.' }, 'h').title, "You're offline")
+  const down = loadProblem('ios', { domain: 'NSURLErrorDomain', code: -1004, description: 'Could not connect to the server.' }, 'kinwall.example.com')
+  assert.equal(down.title, "Can't reach Kinwall")
+  assert.match(down.message, /kinwall\.example\.com/)
+  assert.equal(down.reconnect, true)
+  const refused = loadProblem('android', { code: -6, description: 'net::ERR_CONNECTION_REFUSED' }, 'h')
+  assert.equal(refused.title, "Can't reach Kinwall")
+  assert.equal(refused.reconnect, true)
+  assert.doesNotMatch(refused.message, /net::/)
+})
+
+test('loadProblem: a certificate problem says so and waits for the person', async () => {
+  const { loadProblem } = await import('../src/loadRecovery.ts')
+  for (const [platform, error] of [
+    ['ios', { domain: 'NSURLErrorDomain', code: -1202, description: 'Untrusted certificate' }],
+    ['android', { code: -11, description: 'SSL handshake failed' }],
+  ] as const) {
+    const p = loadProblem(platform, error, 'kinwall.example.com')
+    assert.match(p.message, /certificate/)
+    assert.equal(p.reconnect, false)
+  }
+  const other = loadProblem('ios', { domain: 'WebKitErrorDomain', code: 102, description: 'Frame load interrupted' }, 'h')
+  assert.equal(other.reconnect, false)
+  assert.equal(other.detail, 'Frame load interrupted') // kept for support, shown small
+})
+
+test('reconnect: checks the server with growing gaps, only while the app is open, and stops once it answers', async () => {
+  const { createReconnect } = await import('../src/loadRecovery.ts')
+  const delays: number[] = []
+  const timers: (() => void)[] = []
+  let answers = false, active = true, back = 0, checks = 0
+  const r = createReconnect({
+    active: () => active,
+    check: async () => { checks++; return answers },
+    back: () => { back++ },
+    schedule: (run, delay) => { delays.push(delay); timers.push(run); return timers.length },
+    cancel: () => {},
+  })
+  r.start()
+  const tick = async () => { await timers.at(-1)!(); await new Promise(res => setImmediate(res)) }
+  await tick(); await tick(); await tick()
+  assert.equal(checks, 3)
+  assert.deepEqual(delays.slice(0, 4), [3000, 5000, 10000, 20000])
+  active = false
+  await tick()
+  assert.equal(checks, 3) // in the background it waits
+  active = true
+  answers = true
+  r.resume()
+  await new Promise(res => setImmediate(res))
+  assert.equal(back, 1)
+  const after = timers.length
+  await new Promise(res => setImmediate(res))
+  assert.equal(timers.length, after) // done: nothing more scheduled
+  r.stop()
+})
+
+test('page probes that never get an answer give up after three restarts', async () => {
+  const { createPageProbe } = await import('../src/loadRecovery.ts')
+  const timers: (() => void)[] = []
+  let restarts = 0, failed = 0
+  const probe = createPageProbe({ active: () => true, restart: () => { restarts++ }, fail: () => { failed++ }, send: () => {}, schedule: (run) => { timers.push(run); return timers.length }, cancel: () => {} })
+  for (let i = 0; i < 4; i++) { probe.start(); timers.at(-1)!() }
+  assert.equal(restarts, 3)
+  assert.equal(failed, 1)
+})
+
+test('outdatedWebView: Android 7 WebViews get the update screen, current ones and iOS do not', () => {
+  const old = outdatedWebView('Mozilla/5.0 (Linux; Android 7.0; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/51.0.2704.90 Mobile Safari/537.36')
+  assert.equal(old?.title, 'Update Android System WebView')
+  assert.match(old!.message, /version 51/)
+  assert.equal(old?.update, 'market://details?id=com.google.android.webview')
+  assert.equal(outdatedWebView('Mozilla/5.0 (Linux; Android 16; wv) AppleWebKit/537.36 Chrome/138.0.7204.63 Mobile Safari/537.36'), null)
+  assert.equal(outdatedWebView('Mozilla/5.0 (Linux; Android 9; wv) Chrome/66.0.3359.158 Mobile Safari/537.36'), null)
+  assert.equal(outdatedWebView('Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'), null)
 })
