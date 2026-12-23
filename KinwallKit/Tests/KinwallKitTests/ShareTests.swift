@@ -106,7 +106,7 @@ import Testing
         #expect(Share.guess("Kind: unsure") == nil)
         #expect(Share.guess("Kind: event") == nil) // nothing to send
         #expect(Share.guess("Title: Wool") == nil)
-        #expect(Share.guessPrompt(text: "flyer").hasSuffix("Ages: the ages it's for, like 7-10 or 21+\n\nflyer"))
+        #expect(Share.guessPrompt(text: "flyer").hasSuffix("For: what it was for in a few words, like Furnace filter or Oil change\n\nflyer"))
         // The Outings lines come through with the event's (Kinwall reads them for Save to Outings).
         let fair = Share.guess("Kind: event\nTitle: Fall Fest\nDate: Oct 17\nCost: $15\nEnds: Oct 18\nTickets: Register by Oct 10\nAges: 7-10")
         #expect(fair?.kind == .event && fair?.text.hasSuffix("Cost: $15\nEnds: Oct 18\nTickets: Register by Oct 10\nAges: 7-10") == true)

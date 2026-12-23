@@ -45,7 +45,7 @@ A photo or text is read on the device (`native/ios/ShareReader.swift`, compiled 
 
 **Menus:** the model gives only the `Name:`, `Cuisine:`, `Phone:`, `Address:` and `Website:` lines, sent over all the words as read (`Share.menuText`). Rewriting a whole menu took the model over 20 s a part and lost sections, while the server reads a photo's words well.
 
-**When there's no guess:** with no model, an unsure guess, or one slower than 20 s, the sheet asks **What is this?** (Restaurant, Book, Event) and sends the words as read.
+**When there's no guess:** with no model, an unsure guess, or one slower than 20 s, the sheet asks **What is this?** (Restaurant, Book, Event, Schedule, Receipt) and sends the words as read.
 
 ### Preview cards
 
@@ -65,6 +65,14 @@ An event is sent as the model's lines, a `---` line, then the words as read, so 
 - **Save to Outings** sends it as `kind: outing` with the event as checked and the words it was read from (`Share.Request.outing`), so the server also reads the cost, ticket dates and ages (the event prompt's `Cost:`, `Ends:`, `Tickets:` and `Ages:` lines, or the words).
 - The ✕ at the top right closes the sheet without adding anything.
 - With no calendar the phone can add to, the event goes to the app to check instead.
+
+### Schedules and receipts
+
+The model also guesses a **schedule** (a team's games, a class's dates) and a **receipt**, with the prompt, reading rules and requests in [share-ai-contract.md](share-ai-contract.md), which Android follows word for word. Neither kind is ever sent to the server as `kind`.
+
+- **A schedule** (`Share.schedule`): each dated `Event:` line, up to 20, is read by the server as its own event (`POST api/share`, `kind: event`, one at a time) and listed to check (`targets/share/ScheduleReview.swift`): each row's title and when, with a switch, on by default, and the **Calendar** picker. **Add 3 to calendar** saves the switched-on rows; one that fails stays with the server's reason under it, and the sheet ends with "Added 3 events" (or "Added 2 of 3 events"). Under two events, or with no model, it's the event form.
+- **A receipt** (`Share.receipt`): "Looks like a receipt: Hardware Barn, $42.17" with **Add to Upkeep**, which opens the app on Upkeep with the cost (in cents), day, store and what it was for (`family.kinwall.app:/open?to=upkeep&receipt=1&…`, `src/links.ts`). Nothing is sent from the sheet; the web app picks the job and saves. Without a total it says "Couldn't find the total" and offers **Open Upkeep**. With no model, a receipt picked by hand is read from its words (`Share.receiptFromWords`): the last `Total` line (never a subtotal), the first date, and the first line with a letter as the store.
+- Until the web app reads the receipt's parameters, Upkeep just opens.
 
 ### Opening the app to check something
 

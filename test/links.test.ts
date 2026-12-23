@@ -155,3 +155,12 @@ test('new chore pushes open Chores for the current family on APNs and FCM', () =
   assert.equal(notificationRoute(data.url, 'https://other.example', data.server), null)
   assert.equal(notificationRoute('https://untrusted.example/#/chores', data.server, data.server), null)
 })
+
+test("a receipt from the share sheet opens Upkeep with what it read (docs/share-ai-contract.md); the page checks the values", () => {
+  assert.equal(routeFor('family.kinwall.app:/open?to=upkeep&receipt=1&cost=4217&date=2026-05-09&store=Hardware%20Barn&for=Furnace%20filter'),
+    'upkeep?receipt=1&cost=4217&date=2026-05-09&store=Hardware+Barn&for=Furnace+filter')
+  assert.equal(routeFor('family.kinwall.app:/open?to=upkeep&receipt=1'), 'upkeep?receipt=1')
+  assert.equal(routeFor('family.kinwall.app:/open?to=upkeep'), 'upkeep')
+  assert.equal(routeFor('family.kinwall.app:/open?to=upkeep&receipt=1&cost=12.50&date=May%209&job=x'), 'upkeep?receipt=1', 'only the receipt fields, each in its shape')
+  assert.equal(routeFor(`family.kinwall.app:/open?to=upkeep&receipt=1&store=${'x'.repeat(101)}`), 'upkeep?receipt=1')
+})

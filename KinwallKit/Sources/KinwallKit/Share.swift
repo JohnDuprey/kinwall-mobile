@@ -14,8 +14,10 @@ public enum Share {
     /// What a photo or some text is. A link goes without one: the server reads the page (a recipe, a
     /// restaurant, or an event's or a place's page as an outing). A Maps place is a restaurant, a place
     /// (a contact of kind place) or a place to visit (an outing), picked in "Restaurant or place?".
-    /// outing: an event's "Save to Outings", or a Maps place to visit.
-    public enum Kind: String, Codable, CaseIterable, Sendable { case recipe, restaurant, book, event, place, outing }
+    /// outing: an event's "Save to Outings", or a Maps place to visit. schedule and receipt are the
+    /// sheet's own (docs/share-ai-contract.md) and never sent: a schedule goes as events, a receipt
+    /// opens Upkeep.
+    public enum Kind: String, Codable, CaseIterable, Sendable { case recipe, restaurant, book, event, place, outing, schedule, receipt }
 
     public enum RecipeKind: String, Codable, CaseIterable, Sendable { case meal, side, dessert, basic }
 
@@ -114,7 +116,7 @@ public enum Share {
 
     /// The card's title: "Check the recipe", like the event form's "Check the event".
     public static func checkTitle(_ kind: Kind) -> String {
-        switch kind { case .recipe: "Check the recipe"; case .restaurant: "Check the restaurant"; case .book: "Check the book"; case .event: "Check the event"; case .place: "Check the place"; case .outing: "Check the outing" }
+        switch kind { case .recipe: "Check the recipe"; case .restaurant: "Check the restaurant"; case .book: "Check the book"; case .event: "Check the event"; case .place: "Check the place"; case .outing: "Check the outing"; case .schedule: "Check the schedule"; case .receipt: "Check the receipt" }
     }
 
     /// An event as Kinwall read it (or as the person changed it): a YYYY-MM-DD date and HH:MM times on
@@ -216,6 +218,7 @@ public enum Share {
     /// needs its kind. Nil when there's nothing to send, or text with no kind yet ("What is this?" first).
     public static func request(kind: Kind?, url: URL? = nil, text: String? = nil, name: String? = nil) -> Request? {
         let text = text?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let kind = kind == .schedule || kind == .receipt ? nil : kind // the sheet's own, never sent
         if let link = url ?? text.flatMap(onlyLink) {
             return Request(kind: kind, url: link.absoluteString, text: nil, name: name?.nilIfEmpty)
         }
@@ -336,6 +339,16 @@ public enum Share {
             Tickets: when tickets go on sale or the last day to buy them or sign up, like On sale Friday, May 1 at 10 AM or Register by May 3
             Ages: the ages it's for, like 7-10 or 21+
             """
+        case .schedule: """
+            Title: the team's, class's or schedule's name, like U10 Soccer or Swim lessons
+            Event: one line for each game, practice, class or date on it: date | time | what | place, like Saturday, May 9, 2026 | 10:00 AM - 11:00 AM | Game vs Hawks | Riverside Field 2
+            """
+        case .receipt: """
+            Store: the store's or business's name
+            Date: the date on the receipt as YYYY-MM-DD, like 2026-05-09
+            Total: the total paid as a number, like 42.17
+            For: what it was for in a few words, like Furnace filter or Oil change
+            """
         case .recipe, .place, .outing: nil
         }
     }
@@ -348,6 +361,8 @@ public enum Share {
         case .restaurant: "a photo of a restaurant menu"
         case .book: "a photo of a book's cover or back"
         case .event: "a flyer, an invitation or a screenshot"
+        case .schedule: "a team, class or activity schedule"
+        case .receipt: "a store receipt or a bill"
         case .recipe, .place, .outing: ""
         }
         return format(kind).map { "This is text from \(what). \(leaveOut)\n\($0)\n\n\(text)" }
@@ -356,7 +371,7 @@ public enum Share {
     /// For Apple Intelligence: says what the text is and rewrites it in the same answer (`guess`).
     public static func guessPrompt(text: String) -> String {
         """
-        This is text from a photo or a share. Decide whether it is a restaurant's menu, a book (its cover or back), or an event (a flyer, an invitation or a screenshot with a date). On the first line write "Kind: restaurant", "Kind: book" or "Kind: event", or "Kind: unsure" when it's none of these or you can't tell. Then, for that kind, \(leaveOut.prefix(1).lowercased() + leaveOut.dropFirst())
+        This is text from a photo or a share. Decide whether it is a restaurant's menu, a book (its cover or back), an event (a flyer, an invitation or a screenshot with a date), a schedule (a list of several games, practices, classes or dates), or a receipt (a store receipt or a bill with a total). On the first line write "Kind: restaurant", "Kind: book", "Kind: event", "Kind: schedule" or "Kind: receipt", or "Kind: unsure" when it's none of these or you can't tell. Then, for that kind, \(leaveOut.prefix(1).lowercased() + leaveOut.dropFirst())
 
         For a restaurant:
         \(format(.restaurant)!)
@@ -367,7 +382,13 @@ public enum Share {
         For an event:
         \(format(.event)!)
 
-        \(text)
+        For a schedule:
+        \(format(.schedule)!)
+
+        For a receipt:
+        \(format(.receipt)!)
+
+        \(text.prefix(6000))
         """
     }
 
@@ -454,13 +475,105 @@ public enum Share {
         case .place: ("a place", nil)
         case .outing: ("an outing", value("title"))
         case .restaurant, .recipe: ("a menu", [value("name"), pages > 1 ? "\(pages) pages" : nil].compactMap { $0 }.joined(separator: ", ").nilIfEmpty)
+        case .schedule: ("a schedule", value("title"))
+        case .receipt: ("a receipt", value("store"))
         }
         return "Looks like \(what)" + (detail.map { ": \($0)" } ?? "")
     }
 
     /// The small button under a guess: "Not an event?".
     public static func notLabel(_ kind: Kind) -> String {
-        switch kind { case .event: "Not an event?"; case .book: "Not a book?"; case .place: "Not a place?"; case .outing: "Not an outing?"; case .restaurant, .recipe: "Not a menu?" }
+        switch kind { case .event: "Not an event?"; case .book: "Not a book?"; case .place: "Not a place?"; case .outing: "Not an outing?"; case .restaurant, .recipe: "Not a menu?"; case .schedule: "Not a schedule?"; case .receipt: "Not a receipt?" }
+    }
+
+    // MARK: Schedules and receipts (docs/share-ai-contract.md)
+
+    /// The answer's lines without the model's bold marks.
+    static func answerLines(_ answer: String) -> [String] {
+        answer.replacingOccurrences(of: "**", with: "").split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    /// A schedule's events, each as the lines Kinwall reads for one event, at most 20, in order. A line
+    /// without a date is dropped. Under 2 events the sheet goes on with a single event.
+    public static func schedule(_ answer: String) -> (title: String?, events: [String]) {
+        let lines = answerLines(answer)
+        let title = value("title", in: lines.joined(separator: "\n"))
+        var events: [String] = []
+        for line in lines {
+            let parts = line.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2, parts[0].trimmingCharacters(in: .whitespaces).lowercased() == "event" else { continue }
+            let p = parts[1].split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces).nilIfEmpty }
+            func part(_ i: Int) -> String? { i < p.count ? p[i] : nil }
+            guard let date = part(0) else { continue }
+            let name = [title, part(2)].compactMap { $0 }.joined(separator: ": ").nilIfEmpty ?? "Event"
+            events.append(["Title: \(name)", "Date: \(date)", part(1).map { "Time: \($0)" }, part(3).map { "Place: \($0)" }].compactMap { $0 }.joined(separator: "\n"))
+            if events.count == 20 { break }
+        }
+        return (title, events)
+    }
+
+    /// What a receipt says: its total in cents, its day (YYYY-MM-DD), the store and what it was for.
+    public struct Receipt: Equatable, Sendable {
+        public var cents: Int?, date: String?, store: String?, what: String?
+        public init(cents: Int? = nil, date: String? = nil, store: String? = nil, what: String? = nil) {
+            self.cents = cents; self.date = date; self.store = store; self.what = what
+        }
+    }
+
+    /// The model's receipt lines.
+    public static func receipt(_ answer: String) -> Receipt {
+        let text = answerLines(answer).joined(separator: "\n")
+        return Receipt(cents: value("total", in: text).flatMap(cents), date: value("date", in: text).flatMap(realDate),
+                       store: value("store", in: text).map { String($0.prefix(100)) }, what: value("for", in: text).map { String($0.prefix(100)) })
+    }
+
+    /// "$1,234.50" → 123450; nil unless 0 < cents ≤ 100,000,000.
+    static func cents(_ total: String) -> Int? {
+        guard let d = Double(total.filter { !"$, ".contains($0) }), d.isFinite else { return nil }
+        let c = (d * 100).rounded()
+        return c > 0 && c <= 100_000_000 ? Int(c) : nil
+    }
+
+    /// A real YYYY-MM-DD day (not 2026-02-30), else nil.
+    static func realDate(_ s: String) -> String? {
+        guard s.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return nil }
+        let f = formatter("yyyy-MM-dd")
+        f.isLenient = false
+        return f.date(from: s).map(f.string(from:)) == s ? s : nil
+    }
+
+    /// A receipt picked by hand with no model, from the words as read: the last "total" line's amount
+    /// (not a subtotal), the first date in it, and the first line with a letter as the store.
+    public static func receiptFromWords(_ raw: String) -> Receipt {
+        let lines = raw.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        let total = try! NSRegularExpression(pattern: #"\btotal\b[^0-9]*\$?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)[.,]([0-9]{2})\b"#, options: .caseInsensitive)
+        let cents = lines.reversed().lazy.compactMap { line -> Int? in
+            let ns = line as NSString
+            guard let m = total.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { return nil }
+            return Int(ns.substring(with: m.range(at: 1)).replacingOccurrences(of: ",", with: "") + ns.substring(with: m.range(at: 2)))
+        }.first.flatMap { $0 > 0 && $0 <= 100_000_000 ? $0 : nil }
+        var date: String?
+        #if canImport(Darwin)
+        if let found = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
+            .firstMatch(in: raw, range: NSRange(location: 0, length: (raw as NSString).length))?.date {
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+            date = f.string(from: found)
+        }
+        #endif
+        let store = lines.first { $0.contains(where: \.isLetter) }.map { String($0.prefix(100)) }
+        return Receipt(cents: cents, date: date, store: store)
+    }
+
+    /// "$42" or "$42.17".
+    public static func money(_ cents: Int) -> String { cents % 100 == 0 ? "$\(cents / 100)" : String(format: "$%d.%02d", cents / 100, cents % 100) }
+
+    /// The app's link that opens Upkeep with the receipt filled in (src/links.ts routeFor, to=upkeep).
+    public static func upkeepLink(_ r: Receipt) -> URL? {
+        var c = URLComponents(string: "family.kinwall.app:/open")!
+        c.queryItems = [URLQueryItem(name: "to", value: "upkeep"), URLQueryItem(name: "receipt", value: "1")]
+            + [("cost", r.cents.map(String.init)), ("date", r.date), ("store", r.store), ("for", r.what)].compactMap { k, v in v.map { URLQueryItem(name: k, value: $0) } }
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return c.url
     }
 
     // MARK: Reading a photo's words
