@@ -45,7 +45,7 @@ struct WhatsForDinnerIntent: AppIntent {
         hm.timeZone = tz
         let now = hm.string(from: .now)
         hm.timeZone = Share.utc
-        let line = Dinner.spoken(meals: meals, today: board.today, now: now, restaurants: restaurants) { time in
+        let line = Dinner.spoken(meals: meals, today: board.today, now: now, restaurants: restaurants, usualTimes: settings?.mealTimes) { time in
             hm.date(from: time)?.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: Share.utc)) ?? time
         }
         return .result(dialog: IntentDialog(stringLiteral: line))

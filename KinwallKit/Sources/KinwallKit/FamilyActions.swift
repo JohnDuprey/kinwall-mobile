@@ -11,7 +11,7 @@ public struct Meal: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     /// The household's YYYY-MM-DD.
     public let date: String
-    /// breakfast, lunch, dinner or snack.
+    /// breakfast, brunch, lunch, dinner or snack.
     public let slot: String
     public let title: String
     /// recipe, freeform or dining_out (an order night).
@@ -29,14 +29,17 @@ public struct Meal: Codable, Identifiable, Hashable, Sendable {
 }
 
 public enum Dinner {
-    /// When a meal without its own time counts as eaten, for "next today".
-    static let slotTimes = ["breakfast": "08:00", "lunch": "12:00", "snack": "15:00", "dinner": "18:00"]
-    static let slotNames = ["breakfast": "breakfast", "lunch": "lunch", "snack": "a snack", "dinner": "dinner"]
+    /// When a meal without its own time counts as eaten, for "next today": the server's defaults
+    /// for the family's usual meal times (Settings → Meals), for servers that don't send them.
+    static let slotTimes = ["breakfast": "07:30", "brunch": "10:30", "lunch": "12:00", "snack": "15:00", "dinner": "18:00"]
+    static let slotNames = ["breakfast": "breakfast", "brunch": "brunch", "lunch": "lunch", "snack": "a snack", "dinner": "dinner"]
 
     /// What Siri says: tonight's dinner (where from and how, on an order night), else the next meal
     /// still ahead today, else that nothing's planned. `now` is HH:MM on the household's clock,
-    /// `restaurants` the binder's names by id, `clock` an HH:MM as the phone shows times.
-    public static func spoken(meals: [Meal], today: String, now: String, restaurants: [String: String], clock: (String) -> String) -> String {
+    /// `restaurants` the binder's names by id, `usualTimes` the family's usual meal times by slot
+    /// (Settings `mealTimes`), `clock` an HH:MM as the phone shows times.
+    public static func spoken(meals: [Meal], today: String, now: String, restaurants: [String: String], usualTimes: [String: String]? = nil,
+                              clock: (String) -> String) -> String {
         let todays = meals.filter { $0.date == today }
         let dinners = todays.filter { $0.slot == "dinner" }
         if !dinners.isEmpty {
@@ -53,7 +56,9 @@ public enum Dinner {
             let at = dinners.compactMap(\.plannedTime).first.map { ", at \(clock($0))" } ?? ""
             return "Dinner tonight is \(what.joined(separator: " and "))\(at)."
         }
-        let time = { (m: Meal) in m.plannedTime ?? slotTimes[m.slot] ?? "00:00" }
+        let usual = slotTimes.merging(usualTimes ?? [:]) { $1 }
+        // A slot it doesn't know (one added later) counts as noon rather than midnight.
+        let time = { (m: Meal) in m.plannedTime ?? usual[m.slot] ?? "12:00" }
         let next = todays.filter { time($0) >= now }.min { time($0) < time($1) }
         guard let next else { return "Nothing's planned for dinner tonight." }
         return "Nothing's planned for dinner tonight. Next today: \(next.title) for \(slotNames[next.slot] ?? next.slot)."

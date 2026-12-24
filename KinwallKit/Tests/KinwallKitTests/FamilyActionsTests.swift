@@ -9,8 +9,8 @@ private func meal(_ title: String, slot: String = "dinner", date: String = "2026
 }
 
 @Suite struct DinnerTests {
-    func say(_ meals: [Meal], now: String = "16:00", restaurants: [String: String] = [:]) -> String {
-        Dinner.spoken(meals: meals, today: "2026-10-07", now: now, restaurants: restaurants, clock: { $0 })
+    func say(_ meals: [Meal], now: String = "16:00", restaurants: [String: String] = [:], usual: [String: String]? = nil) -> String {
+        Dinner.spoken(meals: meals, today: "2026-10-07", now: now, restaurants: restaurants, usualTimes: usual, clock: { $0 })
     }
 
     @Test func tonightsDinner() {
@@ -35,6 +35,19 @@ private func meal(_ title: String, slot: String = "dinner", date: String = "2026
         #expect(say([meal("Grilled cheese", slot: "lunch"), meal("Apple slices", slot: "snack")], now: "10:00") == "Nothing's planned for dinner tonight. Next today: Grilled cheese for lunch.")
         #expect(say([meal("Grilled cheese", slot: "lunch"), meal("Apple slices", slot: "snack")], now: "13:00") == "Nothing's planned for dinner tonight. Next today: Apple slices for a snack.")
         #expect(say([meal("Pancakes", slot: "breakfast"), meal("Popcorn", slot: "snack", time: "19:00")], now: "17:00") == "Nothing's planned for dinner tonight. Next today: Popcorn for a snack.", "its own time over the slot's")
+    }
+
+    @Test func brunchGoesByTheFamilysBrunchTime() {
+        let day = [meal("Waffles", slot: "brunch"), meal("Grilled cheese", slot: "lunch")]
+        #expect(say(day, now: "09:00") == "Nothing's planned for dinner tonight. Next today: Waffles for brunch.", "10:30 by default, not midnight")
+        #expect(say(day, now: "11:00") == "Nothing's planned for dinner tonight. Next today: Grilled cheese for lunch.")
+        #expect(say(day, now: "11:00", usual: ["brunch": "11:30"]) == "Nothing's planned for dinner tonight. Next today: Waffles for brunch.", "the family's own brunch time")
+        #expect(say([meal("Mystery", slot: "elevenses")], now: "09:00") == "Nothing's planned for dinner tonight. Next today: Mystery for elevenses.", "an unknown slot isn't midnight")
+    }
+
+    @Test func settingsCarryMealTimes() throws {
+        let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"familyName":"F","timezone":null,"weekStart":0,"colorScheme":null,"mealTimes":{"breakfast":"07:30","brunch":"11:00","lunch":"12:00","dinner":"18:00","snack":"15:00"}}"#.utf8))
+        #expect(s.mealTimes?["brunch"] == "11:00")
     }
 
     @Test func nothingPlanned() {
