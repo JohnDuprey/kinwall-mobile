@@ -17,6 +17,9 @@ public struct APIError: Error, Equatable, LocalizedError, Sendable {
     /// No answer at all (offline, server down). Stands in for URLError, whose NWPath App Intents
     /// can't send over XPC: an intent or entity query that threw one crashed the app.
     public static let unreachable = APIError(status: 0, message: "Can't reach Kinwall right now.")
+    /// Kinwall answered that this key no longer works (revoked, or signed out elsewhere): open
+    /// Kinwall to sign in, rather than "can't reach".
+    public static func needsSignIn(_ error: Error) -> Bool { (error as? APIError)?.status == 401 }
     /// The server answered but didn't hand back what was added.
     public static let notSaved = APIError(status: 0, message: "Kinwall didn't save it. Try again in the app.")
 }

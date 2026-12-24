@@ -9,7 +9,7 @@ import KinwallKit
 // shadowed this one and the widget read "One person" back as the whole family.
 
 func widgetClient() throws -> KinwallClient {
-    guard let connection = try SharedKeychain.widgetStore.load() else { throw WidgetError.signedOut }
+    guard let connection = try SharedKeychain.widgetStore.load() else { LastRead().clear(); throw WidgetError.signedOut } // signed out: no rows kept
     return KinwallClient(connection)
 }
 enum WidgetError: Error, CustomLocalizedStringResourceConvertible {
@@ -173,10 +173,8 @@ struct TickToggleStyle<Label: View>: ToggleStyle {
 }
 
 
-/// `fresh` when Kinwall answered (and kept), else the last answer for `key`: offline, a tap that
-/// didn't save still shows the rows, back as they were, under its line.
+/// `fresh` when Kinwall answered (and kept), else this sign-in's last answer for `key` (LastRead):
+/// offline, a tap that didn't save still shows the rows, back as they were, under its line.
 func lastRead<T: Codable>(_ key: String, _ fresh: T?) -> T? {
-    let defaults = UserDefaults.standard, key = "kinwall.lastRead.\(key)"
-    if let fresh { defaults.set(try? JSONEncoder().encode(fresh), forKey: key); return fresh }
-    return defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    LastRead().value(key, for: try? SharedKeychain.widgetStore.load(), fresh)
 }

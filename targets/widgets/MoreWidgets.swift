@@ -54,7 +54,10 @@ struct DosesProvider: AppIntentTimelineProvider {
         }
         async let members = client.members()
         let d: DueDoses?
-        do { d = try await client.dueNow() } catch { return DosesEntry(date: .now, doses: [], members: [], showNames: false, offline: true) }
+        do { d = try await client.dueNow() } catch {
+            let signIn = APIError.needsSignIn(error)
+            return DosesEntry(date: .now, doses: [], members: [], showNames: false, signedOut: signIn, offline: !signIn)
+        }
         guard let d else { return DosesEntry(date: .now, doses: [], members: [], showNames: false, off: true) }
         return DosesEntry(date: .now, doses: d.doses, members: (try? await members) ?? [], showNames: config.showNames && d.names)
     }

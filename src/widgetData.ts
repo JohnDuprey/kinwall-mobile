@@ -43,6 +43,11 @@ export function choreTap(c: ChoreDay, person: string | null): ChoreTap {
 export const medicinesOn = (s: { features?: Partial<Record<string, boolean>>; medications?: boolean }) =>
   s.medications !== false && s.features?.trackersHealth !== false
 
+/** Take now's read: how many are due, 'off' when the server answers that medicines are off (404,
+ * as iOS reads it), or null when it can't be reached. */
+export const dueNow = (read: Promise<{ doses: unknown[] }>): Promise<number | 'off' | null> =>
+  read.then((r) => r.doses.length, (e) => ((e as { status?: number } | null)?.status === 404 ? 'off' : null))
+
 /** Take now says how many, never which: "Medicine" is all a Home Screen shows. */
 export const takeNowText = (due: number) => (due === 0 ? 'Nothing due now' : `${due} due now`)
 

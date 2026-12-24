@@ -11,7 +11,7 @@ import { ApiError, type Board, type Connection, board, choresOn, completeChore, 
 import { type WidgetPalette, widgetPalette } from './appearance'
 import { savedAppearance, useUi } from './theme'
 import { widgetConnection } from './sharedKey'
-import { DEMO_CHORES, DEMO_GROCERIES, DEMO_PEOPLE, type ListDetail, choreRows, choreTap, isTicked, medicinesOn, pickGroceries, takeNowText, tapNote } from './widgetData'
+import { DEMO_CHORES, DEMO_GROCERIES, DEMO_PEOPLE, type ListDetail, choreRows, choreTap, dueNow, isTicked, medicinesOn, pickGroceries, takeNowText, tapNote } from './widgetData'
 import type { ChoreDay } from './reminderPlans'
 import KinwallNative from '../modules/kinwall-native'
 
@@ -215,8 +215,8 @@ async function draw(name: Name, id: number, status?: string): Promise<(p: Widget
       if (demo) return (p) => <TakeNow p={p} due={1} />
       if (!c) return (p) => <TakeNow p={p} due={null} problem={SIGNED_OUT} />
       if (!medicinesOn(await settings(c))) return (p) => <TakeNow p={p} due={null} problem={MEDICINE_OFF} />
-      // An older server with medicines off (404): nothing due.
-      const due = await dueDoses(c).then((r) => r.doses.length, (e) => (e?.status === 404 ? 0 : null))
+      const due = await dueNow(dueDoses(c))
+      if (due === 'off') return (p) => <TakeNow p={p} due={null} problem={MEDICINE_OFF} />
       return (p) => <TakeNow p={p} due={due} problem={due == null ? OFFLINE : undefined} />
     }
     default: {

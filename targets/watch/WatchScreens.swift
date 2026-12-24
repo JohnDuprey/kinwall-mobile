@@ -440,7 +440,7 @@ struct MedsView: View {
         do {
             let d = try await client.dueNow()
             off = d == nil; due = d; failed = false
-        } catch { failed = true; due = nil }
+        } catch { failed = true; off = false; due = nil } // not off: unknown until it reads again
         members = (try? await m) ?? members
     }
 }
