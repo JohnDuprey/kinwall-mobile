@@ -38,7 +38,7 @@ struct KinwallWatchApp: App {
                         activity.isEligibleForHandoff = true
                         activity.userInfo = [Handoff.linkKey: page]
                     }
-                    .id(connection.key) // a new household (or key) starts fresh
+                    .id(connection) // a new server, household or key starts fresh, including page state
                     .task { await Transitions.refresh(KinwallClient(connection)); Transitions.scheduleBackgroundRefresh() }
                 } else {
                     NavigationStack {
