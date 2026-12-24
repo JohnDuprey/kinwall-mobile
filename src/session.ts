@@ -62,6 +62,12 @@ async function signOutHere(session: Session): Promise<void> {
   // authorizes it (paired keys remain valid: their background starts are removed explicitly).
   const unregistered = Promise.all([clearActivityPush(), clearNativePush()].map((p) => p.catch(() => {})))
   endAllActivities() // nothing of this household left on the Lock Screen
+  // The grant is written down before its tokens go, and ends last: the unregistering may still be
+  // using its access token (10 s at most). Later if the server can't be reached.
+  if (session?.mode === 'oauth') {
+    const { baseURL, clientId, refreshToken } = session.tokens
+    await removeLater({ kind: 'grant', baseURL, clientId, refreshToken }, Promise.race([unregistered, new Promise((r) => setTimeout(r, 10_000))]))
+  }
   await clearTokens()
   await shareKey(null)
   await revokeWidgetKey()
@@ -71,9 +77,4 @@ async function signOutHere(session: Session): Promise<void> {
   await SecureStore.deleteItemAsync(PAIRED)
   await clearAppearance() // the next family starts from the app's own colors
   reloadWidgets()
-  // The grant ends last: the unregistering above may still be using its access token.
-  if (session?.mode === 'oauth') {
-    const tokens = session.tokens
-    Promise.race([unregistered, new Promise((r) => setTimeout(r, 10_000))]).then(() => removeLater({ kind: 'grant', baseURL: tokens.baseURL, clientId: tokens.clientId, refreshToken: tokens.refreshToken })).catch(() => {}) // later if unreachable
-  }
 }
