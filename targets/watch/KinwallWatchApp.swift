@@ -38,7 +38,7 @@ struct KinwallWatchApp: App {
                         activity.isEligibleForHandoff = true
                         activity.userInfo = [Handoff.linkKey: page]
                     }
-                    .id(connection.key) // a new household (or key) starts fresh
+                    .id(connection) // a new server, household or key starts fresh, including page state
                     .task { await Transitions.refresh(KinwallClient(connection)); Transitions.scheduleBackgroundRefresh() }
                 } else {
                     NavigationStack {
@@ -141,6 +141,7 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         if let data = u.timers { phoneTimers = (try? JSONDecoder().decode([PhoneTimer].self, from: data)) ?? [] }
         if u.signedOut {
             try? store.clear(); connection = nil; phoneTimers = []
+            WatchCache.clear() // no page of this family stays on the Watch
             WidgetCenter.shared.reloadAllTimelines()
         } else if let server = u.server.flatMap(URL.init(string:)), let key = u.key {
             let next = Connection(baseURL: server, key: key)

@@ -322,7 +322,7 @@ The iPhone app creates an "Apple Watch" key and sends it over WatchConnectivity;
 
 ### Watch loading
 
-Each page reloads when it's scrolled to, keeping what it shows meanwhile. My chores, Today and Lists open with what they last loaded (KinwallKit `WatchCache`, today's only) and refresh it, so a launch isn't blank; with nothing kept yet, a page says what it's loading ("Loading chores…"). My chores shows an empty state when the family has no members. My chores and Check-in show a connection error with **Try again** when a request fails, rather than leaving the spinner running.
+Each page reloads when it's scrolled to, keeping what it shows meanwhile. My chores, Today and Lists open with what they last loaded (KinwallKit `WatchCache`, today's only) and refresh it, so a launch isn't blank. What's kept belongs to the sign-in that loaded it (the server and the Watch's key, as the widgets' `LastRead`): a new family, key or server drops it, and so does sign-out (changing the server or key also recreates the pages, clearing their in-memory rows), so an offline Watch never shows another family's chores, board or lists; pages an earlier build kept, with no owner, are dropped; with nothing kept yet, a page says what it's loading ("Loading chores…"). My chores shows an empty state when the family has no members. My chores and Check-in show a connection error with **Try again** when a request fails, rather than leaving the spinner running.
 
 ### Watch Lists
 
