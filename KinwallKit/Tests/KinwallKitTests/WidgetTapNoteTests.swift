@@ -169,6 +169,35 @@ import Testing
         #expect(WidgetTapNote.held(at: t.addingTimeInterval(3), in: defaults) == ["Chores:c1:false"])
     }
 
+    @Test func anEarlierASaveCannotReleaseTheLaterAClaim() throws {
+        let defaults = try fresh("WidgetTapHoldTests.abaOwnership")
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        #expect(WidgetTapNote.claim("CheckIn:m1:sleep:good", attempt: "first", at: t, in: defaults))
+        #expect(WidgetTapNote.claim("CheckIn:m1:sleep:poor", attempt: "second", at: t.addingTimeInterval(1), in: defaults))
+        #expect(WidgetTapNote.claim("CheckIn:m1:sleep:good", attempt: "third", at: t.addingTimeInterval(2), in: defaults))
+        WidgetTapNote.hold("CheckIn:m1:sleep:good", attempt: "first", at: t.addingTimeInterval(15), in: defaults)
+        WidgetTapNote.release("CheckIn:m1:sleep:good", attempt: "first", at: t.addingTimeInterval(16), in: defaults)
+        #expect(WidgetTapNote.refresh("CheckIn:m1:sleep:good", attempt: "third", at: t.addingTimeInterval(29), in: defaults), "the first answer must leave the third tap claimed")
+        #expect(!WidgetTapNote.claim("CheckIn:m1:sleep:good", at: t.addingTimeInterval(40), in: defaults), "the third tap is still saving, not another write")
+    }
+
+    @Test func aQueuedUndoClearsTheEarlierTicksOperationEvenWhenClaimedBeforeItStarted() throws {
+        let defaults = try fresh("WidgetTapHoldTests.queuedUndo")
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        #expect(WidgetTapNote.claim("Chores:c1:true", attempt: "first", at: t, in: defaults))
+        #expect(WidgetTapNote.claim("Chores:c1:false", attempt: "undo", at: t.addingTimeInterval(1), in: defaults))
+        #expect(WidgetTapNote.claim("Chores:c1:true", attempt: "third", at: t.addingTimeInterval(2), in: defaults))
+        // The first save starts after the other taps were already claimed, then times out.
+        _ = WidgetTapNote.refresh("Chores:c1:true", attempt: "first", at: t.addingTimeInterval(3), in: defaults)
+        let first = WidgetTapNote.operation("Chores:c1:true", for: "2026-12-24", at: t.addingTimeInterval(3), in: defaults)
+        WidgetTapNote.release("Chores:c1:true", attempt: "first", keepOperation: true, at: t.addingTimeInterval(23), in: defaults)
+        _ = WidgetTapNote.refresh("Chores:c1:false", attempt: "undo", at: t.addingTimeInterval(24), in: defaults)
+        WidgetTapNote.hold("Chores:c1:false", attempt: "undo", at: t.addingTimeInterval(25), in: defaults)
+        #expect(WidgetTapNote.refresh("Chores:c1:true", attempt: "third", at: t.addingTimeInterval(26), in: defaults))
+        #expect(WidgetTapNote.operation("Chores:c1:true", for: "2026-12-24", at: t.addingTimeInterval(26), in: defaults) != first,
+                "the undo separates these ticks, even on the same day")
+    }
+
     @Test func aQueuedTapKeepsItsClaimWhenItsTurnComes() throws {
         let defaults = try fresh("WidgetTapHoldTests.queued")
         let t = Date(timeIntervalSince1970: 1_000_000)

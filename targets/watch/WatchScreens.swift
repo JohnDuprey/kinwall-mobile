@@ -206,9 +206,10 @@ struct ChoresView: View {
 
     private func load() async {
         if members.isEmpty, let kept: Kept = WatchCache.load("chores"), kept.day == HouseholdDate.key(timezone: kept.timezone) {
-            (day, members, chores) = (kept.day, kept.members.filter(\.isPerson), kept.chores) // kept by an older app: may hold a pet
+            (day, members, chores) = (kept.day, kept.members, kept.chores)
         }
         phase = .loading
+        members = members.filter(\.isPerson) // before the first await: an older cache may hold a pet
         phase = await WatchLoadPhase.completing {
             let settings = try? await client.settings()
             off = settings?.on.chores == false

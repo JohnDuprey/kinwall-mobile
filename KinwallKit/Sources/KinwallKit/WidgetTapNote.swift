@@ -41,44 +41,50 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
     ///
     /// `tap` is `subject:value` (`subject` defaults to all before the last colon). A tap claims its
     /// subject: the subject's other values are dropped, so only a repeat of the latest value is a
-    /// double tap, and a, b, a on one thing sends all three.
-    public static func claim(_ tap: String, subject: String? = nil, at now: Date = .now, in defaults: UserDefaults = .standard) -> Bool {
+    /// double tap, and a, b, a on one thing sends all three. Each save supplies its own `attempt`,
+    /// so the first a's answer cannot release or hold the later a's claim.
+    public static func claim(_ tap: String, subject: String? = nil, attempt: String = "", at now: Date = .now, in defaults: UserDefaults = .standard) -> Bool {
         lock.lock(); defer { lock.unlock() }
         if live(defaults, now)[tap] != nil { return false }
         let others = { (key: String) in key != tap && key.hasPrefix((subject ?? Self.subject(of: tap)) + ":") }
         var saving = dates(savingKey, defaults).filter { !others($0.key) }
         saving[tap] = now
         set(saving, savingKey, defaults)
+        var attempts = attemptIDs(defaults).filter { !others($0.key) }
+        attempts[tap] = attempt; set(attempts, attemptsKey, defaults)
         set(dates(holdKey, defaults).filter { !others($0.key) }, holdKey, defaults)
         set(operations(defaults).filter { !others($0.key) }, operationsKey, defaults)
         return true
     }
     /// A tap's turn came after waiting for the saves before it (TapLine): its claim starts again,
     /// so it can't lapse while it waited. False when a later tap on the same thing took over.
-    public static func refresh(_ tap: String, at now: Date = .now, in defaults: UserDefaults = .standard) -> Bool {
+    public static func refresh(_ tap: String, attempt: String = "", at now: Date = .now, in defaults: UserDefaults = .standard) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        // A queued opposite tap may have been claimed before the earlier save made its id.
+        // Drop those ids again at the start of the save, so undo then tick is a new operation.
+        set(operations(defaults).filter { $0.key == tap || !$0.key.hasPrefix(Self.subject(of: tap) + ":") }, operationsKey, defaults)
         var saving = dates(savingKey, defaults)
-        guard saving[tap] != nil else { return false }
+        guard saving[tap] != nil, attemptIDs(defaults)[tap] == attempt else { return false }
         saving[tap] = now
         set(saving, savingKey, defaults)
         return true
     }
     /// Its save returned: hold it from now (the row stays in place for the whole done line),
     /// unless a later tap on the same thing took over meanwhile.
-    public static func hold(_ tap: String, at now: Date = .now, in defaults: UserDefaults = .standard) {
+    public static func hold(_ tap: String, attempt: String = "", at now: Date = .now, in defaults: UserDefaults = .standard) {
         lock.lock(); defer { lock.unlock() }
         var saving = dates(savingKey, defaults), done = dates(holdKey, defaults), ops = operations(defaults)
         ops[tap] = nil; set(ops, operationsKey, defaults)
-        guard saving[tap] != nil else { return }
+        guard saving[tap] != nil, attemptIDs(defaults)[tap] == attempt else { return }
         saving[tap] = nil; done[tap] = now
         set(saving, savingKey, defaults); set(done, holdKey, defaults)
     }
     /// A tap that didn't save: it can be tried again at once. `keepOperation` when it may have
     /// saved (no answer), so trying again is the same operation.
-    public static func release(_ tap: String, keepOperation: Bool = false, at now: Date = .now, in defaults: UserDefaults = .standard) {
+    public static func release(_ tap: String, attempt: String = "", keepOperation: Bool = false, at now: Date = .now, in defaults: UserDefaults = .standard) {
         lock.lock(); defer { lock.unlock() }
         var saving = dates(savingKey, defaults), done = dates(holdKey, defaults), ops = operations(defaults)
-        saving[tap] = nil; done[tap] = nil
+        if attemptIDs(defaults)[tap] == attempt { saving[tap] = nil; done[tap] = nil }
         if keepOperation { ops[tap]?.at = now } else { ops[tap] = nil }
         set(saving, savingKey, defaults); set(done, holdKey, defaults); set(ops, operationsKey, defaults)
     }
@@ -111,7 +117,7 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
     public static func stillSaving(_ what: String) -> String { "Still saving \(what)…" }
 
     /// The widgets' requests: a widget's intent has only seconds to run, so a silent server is
-    /// given up on well inside that, and the tap then says it didn't save.
+    /// given up on well inside that, and the tap then says it may have saved.
     public static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 15
@@ -125,6 +131,10 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
     static let savingFor: TimeInterval = 30
     private static let holdKey = "kinwall.widgetTapHolds"
     private static let savingKey = "kinwall.widgetTapSaving"
+    private static let attemptsKey = "kinwall.widgetTapAttempts"
+    private static func attemptIDs(_ defaults: UserDefaults) -> [String: String] {
+        defaults.data(forKey: attemptsKey).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+    }
     private static let operationsKey = "kinwall.widgetTapOperations"
     private struct Operation: Codable { let id: String; let day: String; var at: Date }
     private static let keptFor: TimeInterval = 5 * 60 // as long as the failure line shows

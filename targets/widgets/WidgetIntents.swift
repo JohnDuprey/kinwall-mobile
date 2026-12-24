@@ -133,19 +133,19 @@ struct ToggleItemIntent: AppIntent {
 /// all three) and waits for the one before (TapLine). With no answer in time it may have saved:
 /// the note says so, and a retry reuses the operation id.
 func noting(_ kind: String, _ what: String, on subject: String, value: String, done: String, _ save: () async throws -> Void) async {
-    let tap = "\(subject):\(value)"
-    guard WidgetTapNote.claim(tap, subject: subject) else {
+    let tap = "\(subject):\(value)", attempt = UUID().uuidString
+    guard WidgetTapNote.claim(tap, subject: subject, attempt: attempt) else {
         if WidgetTapNote.isSaving(tap) { WidgetTapNote.save(WidgetTapNote(kind: kind, line: WidgetTapNote.stillSaving(what), failed: false)) }
         return
     }
     await TapLine.shared.enter(subject)
-    _ = WidgetTapNote.refresh(tap) // its turn: the wait doesn't count against its claim
+    _ = WidgetTapNote.refresh(tap, attempt: attempt) // its turn: the wait doesn't count against its claim
     do {
         try await save()
-        WidgetTapNote.hold(tap)
+        WidgetTapNote.hold(tap, attempt: attempt)
         WidgetTapNote.save(WidgetTapNote(kind: kind, line: done, failed: false))
     } catch {
-        WidgetTapNote.release(tap, keepOperation: (error as? APIError) == .timedOut) // may have saved: a retry is the same operation
+        WidgetTapNote.release(tap, attempt: attempt, keepOperation: (error as? APIError) == .timedOut) // may have saved: a retry is the same operation
         WidgetTapNote.save(WidgetTapNote(kind: kind, line: WidgetTapNote.failure(error, doing: what), failed: true))
     }
     await TapLine.shared.leave(subject)
