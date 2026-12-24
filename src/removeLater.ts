@@ -29,8 +29,9 @@ const drop = (box: Box, gone: Removal[]) =>
  * answered: an app killed before the answer finishes it next time it opens (retryRemovals).
  * Resolves once it is written down; `sent` once it was sent. */
 export async function removeNowOrLater(r: Removal, box: Box, send: Send, ready: Promise<unknown> = Promise.resolve(), now = Date.now()): Promise<{ sent: Promise<void> }> {
-  await serial(async () => { const all = await load(box); if (!all.some((k) => same(k, r))) await store(box, [...all, { ...r, at: now }]) })
-  return { sent: ready.then(() => send(r)).catch(() => false).then((answered) => answered ? drop(box, [r]) : undefined) }
+  // Secure storage failing (a Keychain or Keystore error) must not stop the removal: send it once anyway.
+  await serial(async () => { const all = await load(box); if (!all.some((k) => same(k, r))) await store(box, [...all, { ...r, at: now }]) }).catch(() => {})
+  return { sent: ready.then(() => send(r)).catch(() => false).then((answered) => answered ? drop(box, [r]).catch(() => {}) : undefined) }
 }
 
 /** Tries the waiting ones again (the app opening, or coming back). The box isn't held while

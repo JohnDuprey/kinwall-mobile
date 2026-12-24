@@ -104,3 +104,11 @@ test('only Kinwall\'s own answer counts: not a portal, a proxy, a rate limit or 
   assert.equal(await answered('key', key, res(503, '{"error":"down"}', key)), false)
   assert.equal(await answered('key', key, { status: 200, text: async () => '{"ok":true}' }), true, 'no url reported')
 })
+
+test('a removal that cannot be written down (Keychain or Keystore error) is still sent once', async () => {
+  const broken = { get: async () => null, set: async () => { throw new Error('Keychain status -34018') } }
+  const sent: Removal[] = []
+  const { sent: done } = await removeNowOrLater(widgets, broken, async (r) => { sent.push(r); return true })
+  await done
+  assert.equal(sent.length, 1)
+})

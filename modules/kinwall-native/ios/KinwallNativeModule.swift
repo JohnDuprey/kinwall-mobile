@@ -117,6 +117,10 @@ public class KinwallNativeModule: Module {
                 return
             }
             try Keychain.write(Keychain.query(service, shared), value)
+            // Saved in the app's own group: only now drop an earlier build's copy in the shared one.
+            if !shared, Keychain.query(service, false)[kSecAttrAccessGroup as String] != nil {
+                SecItemDelete(Keychain.query(service, true) as CFDictionary)
+            }
         }
         /// Spotlight (Spotlight.swift): replace the family's items, or clear them on sign-out.
         AsyncFunction("spotlightSet") { (items: [[String: String]]) in try await Spotlight.replace(items) }
