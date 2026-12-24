@@ -1,7 +1,7 @@
 // node --test test/ (npm test). iPhone: local medicine reminders, the chore nudge and the Focus tag.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { choreNudge, doseReminders, focusTag, localAt, shouldAskNotifications, type MedicationDay } from '../src/reminderPlans.ts'
+import { choreNudge, doseReminders, focusTag, localAt, replacedReminders, shouldAskNotifications, type MedicationDay } from '../src/reminderPlans.ts'
 
 const NOW = Date.parse('2026-09-30T15:00:00Z') // a Wednesday
 const day: MedicationDay = {
@@ -69,4 +69,26 @@ test('shouldAskNotifications: once per install, never after a real no', () => {
   assert.equal(shouldAskNotifications({ status: 'denied', granted: false, canAskAgain: true }, true), false)
   assert.equal(shouldAskNotifications({ status: 'denied', granted: false, canAskAgain: false }, false), false)
   assert.equal(shouldAskNotifications({ status: 'granted', granted: true, canAskAgain: true }, false), false)
+})
+
+test('replacedReminders: a read that failed keeps its reminders; a good read replaces them', () => {
+  const ids = (xs: string[]) => xs
+  const scheduled = [
+    { id: 'rem:ev1:2026-12-24T15:00:00Z:30' }, { id: 'rem:med:m1:2026-12-24:08:00', person: 'alex' },
+    { id: 'rem:chore:2026-12-25', person: 'alex' }, { id: 'snz:rem:med:m1:2026-12-24:08:00', person: 'alex' }, { id: 'cook:1' },
+  ]
+  // Every read answered: everything of Kinwall's is replaced (a dose taken, removed or medicines off goes).
+  assert.deepEqual(replacedReminders(scheduled, [], 'alex'), ids(['rem:ev1:2026-12-24T15:00:00Z:30', 'rem:med:m1:2026-12-24:08:00', 'rem:chore:2026-12-25']))
+  // The medicine read failed: "Time for your medicine" stays scheduled.
+  assert.deepEqual(replacedReminders(scheduled, ['rem:med:'], 'alex'), ['rem:ev1:2026-12-24T15:00:00Z:30', 'rem:chore:2026-12-25'])
+  // Whose phone it is couldn't be read: neither the medicine nor the chore nudge goes.
+  assert.deepEqual(replacedReminders(scheduled, ['rem:med:', 'rem:chore:'], undefined), ['rem:ev1:2026-12-24T15:00:00Z:30'])
+  // One day's chores failed: only that day's nudge stays.
+  assert.deepEqual(replacedReminders(scheduled, ['rem:chore:2026-12-25'], 'alex'), ['rem:ev1:2026-12-24T15:00:00Z:30', 'rem:med:m1:2026-12-24:08:00'])
+  // The phone is now someone else's: the last person's medicine goes even though the read failed.
+  assert.deepEqual(replacedReminders(scheduled, ['rem:med:'], 'sam'), ['rem:ev1:2026-12-24T15:00:00Z:30', 'rem:med:m1:2026-12-24:08:00', 'rem:chore:2026-12-25'])
+  // Scheduled by an earlier build (no person noted): kept while the read fails, replaced once it answers.
+  const older = [{ id: 'rem:med:m1:2026-12-24:08:00' }]
+  assert.deepEqual(replacedReminders(older, ['rem:med:'], 'alex'), [])
+  assert.deepEqual(replacedReminders(older, [], 'alex'), ['rem:med:m1:2026-12-24:08:00'])
 })

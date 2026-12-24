@@ -72,3 +72,14 @@ export function shouldAskNotifications(p: { status: string; granted: boolean; ca
   if (p.granted) return false
   return p.status === 'undetermined' || (p.canAskAgain && !asked)
 }
+
+/** The scheduled reminders a refresh cancels and plans again: all of Kinwall's (`rem:`), except
+ * those whose read failed this time (`failed`: identifier prefixes). Those stay as they were, so a
+ * read that didn't answer never silently drops a "Time for your medicine"; a read that answered
+ * still takes away a dose that's taken, removed or off. A kept one must be for this phone's person
+ * (`person`, undefined when that read failed too): another person's goes. One scheduled by an
+ * earlier build, which didn't note the person, stays until a read answers. */
+export function replacedReminders(scheduled: { id: string; person?: unknown }[], failed: string[], person?: string | null): string[] {
+  const kept = (r: { id: string; person?: unknown }) => failed.some((p) => r.id.startsWith(p)) && (person === undefined || r.person === undefined || r.person === person)
+  return scheduled.filter((r) => r.id.startsWith('rem:') && !kept(r)).map((r) => r.id)
+}

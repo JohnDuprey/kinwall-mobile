@@ -6,8 +6,8 @@ import * as SecureStore from 'expo-secure-store'
 import * as TaskManager from 'expo-task-manager'
 import { Platform, Settings } from 'react-native'
 import KinwallNative from '../modules/kinwall-native'
-import { type Connection, type EventInstance, choresOn, events, me, medicationDay } from './api'
-import { choreNudge, doseReminders, focusTag, localAt, shouldAskNotifications } from './reminderPlans'
+import { ApiError, type Connection, type EventInstance, choresOn, events, me, medicationDay } from './api'
+import { choreNudge, doseReminders, focusTag, localAt, replacedReminders, shouldAskNotifications } from './reminderPlans'
 import { pairedConnection, widgetConnection } from './sharedKey'
 import { reminderConnection } from './reminderConnection'
 import { loadServer } from './server'
@@ -121,12 +121,18 @@ export async function refreshReminders(): Promise<void> {
   await refreshEventActivities(connection)
   await scheduleLeaveBy(connection, list as LeaveByEvent[]) // Android: the leave-by countdowns
   await ensureChannels()
-  const person = await me(connection).then((m) => (m.owner && m.owner !== 'shared' ? m.owner : null)).catch(() => null)
-  const planned = [...list.flatMap((e) => requestsFor(e, now, person)), ...(person ? await personal(connection, person, now) : [])]
+  // A read that fails keeps the reminders it would have replaced (replacedReminders): whose phone
+  // this is (undefined: unknown), the medicines, a day's chores.
+  const failed: string[] = []
+  const person = await me(connection).then((m) => (m.owner && m.owner !== 'shared' ? m.owner : null), () => undefined)
+  if (person === undefined) failed.push(`${PREFIX}med:`, `${PREFIX}chore:`)
+  const planned = [...list.flatMap((e) => requestsFor(e, now, person ?? null)), ...(person ? await personal(connection, person, now, failed) : [])]
     .sort((a, b) => a.fire - b.fire).slice(0, CAP)
   doseState.reconcile(doseRevision, planned.map(p => p.request))
   await categories
-  const old = (await Notifications.getAllScheduledNotificationsAsync()).filter((r) => r.identifier.startsWith(PREFIX) || (remoteMedicineReminders(connection.baseURL) && r.identifier.startsWith('snz:rem:med:')))
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync()
+  const replaced = new Set(replacedReminders(scheduled.map((r) => ({ id: r.identifier, person: r.content.data?.person })), failed, person))
+  const old = scheduled.filter((r) => replaced.has(r.identifier) || (remoteMedicineReminders(connection.baseURL) && r.identifier.startsWith('snz:rem:med:')))
   await Promise.all(old.map((r) => Notifications.cancelScheduledNotificationAsync(r.identifier)))
   if (remoteMedicineReminders(connection.baseURL)) {
     const presented = (await Notifications.getPresentedNotificationsAsync()).filter(n => n.request.identifier.startsWith('rem:med:') || n.request.identifier.startsWith('snz:rem:med:'))
@@ -152,13 +158,16 @@ export async function clearReminders(): Promise<void> {
 
 /** Medicine text stays generic on the Lock Screen: never the medicine's name (the per-device
  * "medicine names" choice lives with the web's push settings, which the app can't read). */
-async function personal(c: Connection, person: string, now: number): Promise<Planned[]> {
+async function personal(c: Connection, person: string, now: number, failed: string[]): Promise<Planned[]> {
   const out: Planned[] = []
-  const meds = remoteMedicineReminders(c.baseURL) ? null : await medicationDay(c, person).catch(() => null) // Remote delivery takes over only once registered
+  // Remote delivery takes over only once registered. Off (404) or not theirs (403) is an answer:
+  // nothing to remind. No answer keeps what's scheduled.
+  const meds = remoteMedicineReminders(c.baseURL) ? null : await medicationDay(c, person).catch((e) => (answeredNo(e) ? null : undefined))
+  if (meds === undefined) failed.push(`${PREFIX}med:`)
   for (const d of meds ? doseReminders(meds, now) : []) {
     if (d.at <= now || d.at > now + HORIZON) continue
     out.push(at(d.at, `${PREFIX}med:${d.medicationId}:${d.date}:${d.time}`, 'medicine', MEDICINE, 'Time for your medicine', `${time(new Date(d.at))} dose`,
-      { route: 'home', medicationId: d.medicationId, date: d.date, time: d.time, urgent: true }))
+      { route: 'home', medicationId: d.medicationId, date: d.date, time: d.time, urgent: true, person }))
   }
   // The chore nudge: off unless turned on, in iPhone Settings → Kinwall (native/ios/Settings.bundle),
   // or on Android by turning on its channel, Chores, which starts off (Channels.kt); 8:00 AM there.
@@ -168,12 +177,17 @@ async function personal(c: Connection, person: string, now: number): Promise<Pla
       const date = localDay(now, offset)
       const fire = localAt(date, hhmm)
       if (fire <= now) continue
-      const nudge = choreNudge(await choresOn(c, date).catch(() => []), person, readChoreNudgeAnyone(choreNudgeAnyoneStorage))
-      if (nudge) out.push(at(fire, `${PREFIX}chore:${date}`, nudge.choreId ? 'chore' : undefined, CHORES, nudge.title, nudge.body, { route: 'chores', choreId: nudge.choreId, date }))
+      const chores = await choresOn(c, date).catch((e) => (answeredNo(e) ? [] : null))
+      if (!chores) { failed.push(`${PREFIX}chore:${date}`); continue } // unread: keep that day's nudge
+      const nudge = choreNudge(chores, person, readChoreNudgeAnyone(choreNudgeAnyoneStorage))
+      if (nudge) out.push(at(fire, `${PREFIX}chore:${date}`, nudge.choreId ? 'chore' : undefined, CHORES, nudge.title, nudge.body, { route: 'chores', choreId: nudge.choreId, date, person }))
     }
   }
   return out
 }
+
+/** The server answered that there's nothing to read (the feature off, or not this device's). */
+const answeredNo = (e: unknown) => e instanceof ApiError && (e.status === 403 || e.status === 404)
 
 async function choreNudgeOn(): Promise<boolean> {
   if (IOS) return !!Settings.get('choreNudge')
