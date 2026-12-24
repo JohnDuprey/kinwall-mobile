@@ -89,10 +89,10 @@ struct ChoresView: View {
                 if entry.chores.isEmpty {
                     EmptyNote(icon: "checkmark.seal", text: "No chores today")
                 } else {
-                    TwoColumns(items: Array(entry.chores.prefix(limit - (entry.note == nil ? 0 : 1))), split: family == .systemMedium) { row($0) }
+                    TwoColumns(items: Array(entry.chores.prefix(limit - (entry.note == nil ? 0 : entry.note?.failed == true ? 2 : 1))), split: family == .systemMedium) { row($0) }
                     Spacer(minLength: 0)
                 }
-                if let note = entry.note { TapNoteLine(note: note) }
+                if let note = entry.note { TapNoteLine(note: note, problemLines: 4) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -216,7 +216,7 @@ struct ListWidgetView: View {
         if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
             let open = list.items.filter { !$0.done || entry.held.contains("List:\($0.id):true") } // the rows
             let left = list.items.filter { !$0.done }.count
-            let limit = (family == .systemLarge ? 9 : 6) - (entry.note == nil ? 0 : 1)
+            let limit = (family == .systemLarge ? 9 : 6) - (entry.note == nil ? 0 : entry.note?.failed == true ? 2 : 1)
             VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 6) {
                 HStack {
                     Text("\(list.list.emoji ?? "") \(list.list.name)".uppercased()).font(.caption.weight(.heavy)).foregroundStyle(Palette.accent).lineLimit(1)
@@ -252,7 +252,7 @@ struct ListWidgetView: View {
                 }
                 if open.count > limit { Text("+\(open.count - limit) more").font(.caption).foregroundStyle(.secondary) }
                 if !open.isEmpty { Spacer(minLength: 0) }
-                if let note = entry.note { TapNoteLine(note: note) }
+                if let note = entry.note { TapNoteLine(note: note, problemLines: 4) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {

@@ -171,9 +171,11 @@ protocol NotedEntry: TimelineEntry {
 /// save. Words and an icon, so color isn't the only signal.
 struct TapNoteLine: View {
     let note: WidgetTapNote
+    var problemLines = 2
     var body: some View {
         Label(note.line, systemImage: note.failed ? "exclamationmark.triangle.fill" : note.line.hasSuffix("…") ? "hourglass" /* Still saving… */ : "checkmark.circle.fill")
-            .font(.caption2.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+            .font(.caption2.weight(.semibold)).lineLimit(note.failed ? problemLines : 2).minimumScaleFactor(0.8)
+            .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
             .foregroundStyle(note.failed ? Color.red : Color.green)
             .transition(.push(from: .bottom))
     }

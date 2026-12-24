@@ -210,7 +210,7 @@ import Testing
 
     @Test func aSaveWithNoAnswerMaySaveAndItsRetryIsTheSameOperation() throws {
         let line = WidgetTapNote.failure(APIError.timedOut, doing: "Feed the fish")
-        #expect(line == "Feed the fish may have saved, but Kinwall was slow to answer. Check it here before trying again.", "never claim it didn't save")
+        #expect(line == "Feed the fish may have saved. Check here before trying again.", "never claim it didn't save")
         #expect(WidgetTapNote.failure(APIError.unreachable, doing: "Feed the fish").contains("didn't save"), "no connection at all: it wasn't sent")
         #expect(APIError.noAnswer(URLError(.timedOut)) == .timedOut)
         #expect(APIError.noAnswer(URLError(.networkConnectionLost)) == .timedOut, "lost after sending: may have landed")

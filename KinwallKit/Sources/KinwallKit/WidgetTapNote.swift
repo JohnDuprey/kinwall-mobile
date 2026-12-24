@@ -20,7 +20,7 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
     /// The words for a tap that didn't save: the server's own reason, else (no answer) a plain retry.
     public static func failure(_ error: Error, doing what: String) -> String {
         if let e = error as? APIError, e.status != 0 { return "\(what) didn't save. Kinwall said: \(e.message)" }
-        if let e = error as? APIError, e == .timedOut { return "\(what) may have saved, but Kinwall was slow to answer. Check it here before trying again." }
+        if let e = error as? APIError, e == .timedOut { return "\(what) may have saved. Check here before trying again." }
         return "\(what) didn't save. Can't reach Kinwall right now, so try again."
     }
 
