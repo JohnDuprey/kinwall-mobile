@@ -263,16 +263,17 @@ struct ListWidgetView: View {
 }
 
 /// Rows down one column, or (medium, more than three) down two side by side, so a wide widget
-/// uses its width: the first three on the left, the rest on the right.
+/// uses its width. Balance the columns when a problem line leaves room for only four rows.
 struct TwoColumns<Item: Identifiable, Row: View>: View {
     let items: [Item]
     let split: Bool
     @ViewBuilder let row: (Item) -> Row
     var body: some View {
         if split && items.count > 3 {
+            let middle = (items.count + 1) / 2
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) { ForEach(items.prefix(3)) { row($0) } }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 6) { ForEach(items.dropFirst(3)) { row($0) } }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) { ForEach(items.prefix(middle)) { row($0) } }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) { ForEach(items.dropFirst(middle)) { row($0) } }.frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             ForEach(items) { row($0) }
