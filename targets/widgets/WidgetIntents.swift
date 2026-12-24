@@ -9,7 +9,7 @@ import KinwallKit
 // shadowed this one and the widget read "One person" back as the whole family.
 
 func widgetClient() throws -> KinwallClient {
-    guard let connection = try SharedKeychain.widgetStore.load() else { throw WidgetError.signedOut }
+    guard let connection = try SharedKeychain.widgetStore.load() else { LastRead().clear(); throw WidgetError.signedOut } // signed out: no rows kept
     return KinwallClient(connection)
 }
 enum WidgetError: Error, CustomLocalizedStringResourceConvertible {
@@ -92,7 +92,7 @@ struct ToggleChoreIntent: AppIntent {
     }
     func perform() async throws -> some IntentResult {
         let name = title ?? "That chore"
-        await noting("Chores", name, done: done ? "Ticked off \(name)." : "\(name) isn't ticked anymore.") {
+        await noting("Chores", name, tap: "Chores:\(choreId):\(done)", done: done ? "Ticked off \(name)." : "\(name) isn't ticked anymore.") {
             let client = try widgetClient()
             if done { try await client.complete(chore: choreId, on: date, by: creditTo) } else { try await client.uncomplete(chore: choreId, on: date) }
         }
@@ -113,7 +113,7 @@ struct ToggleItemIntent: AppIntent {
     init(listId: String, itemId: String, done: Bool, title: String) { self.listId = listId; self.itemId = itemId; self.done = done; self.title = title }
     func perform() async throws -> some IntentResult {
         let name = title ?? "That item"
-        await noting("List", name, done: "Ticked off \(name).") { try await widgetClient().setDone(done, item: itemId, in: listId) }
+        await noting("List", name, tap: "List:\(itemId):\(done)", done: "Ticked off \(name).") { try await widgetClient().setDone(done, item: itemId, in: listId) }
         return .result()
     }
 }
@@ -124,11 +124,15 @@ struct ToggleItemIntent: AppIntent {
 /// at once and iOS dims what's waiting (invalidatableContent) while this runs; then the widget
 /// redraws from Kinwall with a short "done" line, or, when the save failed, with the tick taken
 /// back (Kinwall's own state) and the reason under it. Never throws: the reason is the answer.
-func noting(_ kind: String, _ what: String, done: String, _ save: () async throws -> Void) async {
+/// `tap` names what it writes: the same tap again while that one is on hold (a double tap) isn't sent.
+func noting(_ kind: String, _ what: String, tap: String, done: String, _ save: () async throws -> Void) async {
+    guard WidgetTapNote.claim(tap) else { return }
     do {
         try await save()
+        WidgetTapNote.hold(tap)
         WidgetTapNote.save(WidgetTapNote(kind: kind, line: done, failed: false))
     } catch {
+        WidgetTapNote.release(tap)
         WidgetTapNote.save(WidgetTapNote(kind: kind, line: WidgetTapNote.failure(error, doing: what), failed: true))
     }
 }
@@ -169,10 +173,8 @@ struct TickToggleStyle<Label: View>: ToggleStyle {
 }
 
 
-/// `fresh` when Kinwall answered (and kept), else the last answer for `key`: offline, a tap that
-/// didn't save still shows the rows, back as they were, under its line.
+/// `fresh` when Kinwall answered (and kept), else this sign-in's last answer for `key` (LastRead):
+/// offline, a tap that didn't save still shows the rows, back as they were, under its line.
 func lastRead<T: Codable>(_ key: String, _ fresh: T?) -> T? {
-    let defaults = UserDefaults.standard, key = "kinwall.lastRead.\(key)"
-    if let fresh { defaults.set(try? JSONEncoder().encode(fresh), forKey: key); return fresh }
-    return defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    LastRead().value(key, for: try? SharedKeychain.widgetStore.load(), fresh)
 }

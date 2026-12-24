@@ -1,7 +1,7 @@
 // node --test test/ (npm test). The Android widgets' rows and taps.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { type FamilyList, choreRows, choreTap, isTicked, medicinesOn, pickGroceries, takeNowText, tapNote } from '../src/widgetData.ts'
+import { type FamilyList, choreRows, choreTap, dueNow, isTicked, medicinesOn, pickGroceries, takeNowText, tapNote } from '../src/widgetData.ts'
 import type { ChoreDay } from '../src/reminderPlans.ts'
 
 const list = (id: string, name: string, kind: FamilyList['kind'], archived = false, catalog?: FamilyList['catalog']): FamilyList => ({ id, name, kind, catalog, archived, openCount: 0 })
@@ -72,4 +72,13 @@ test('tapNote: saving, then what was ticked off, or a way out when it failed', (
   assert.equal(tapNote('failed', 'Milk'), "Milk didn't save. Can't reach Kinwall right now, so try again.")
   assert.equal(tapNote('failed', 'Milk', 'Not allowed'), "Milk didn't save. Kinwall said: Not allowed")
   assert.equal(tapNote('failed', undefined), "That didn't save. Can't reach Kinwall right now, so try again.")
+})
+
+test('dueNow: medicines off (404) is off, like iOS, not "Nothing due now"; no answer is offline', async () => {
+  const fail = (status?: number) => Promise.reject(Object.assign(new Error('x'), { status }))
+  assert.equal(await dueNow(Promise.resolve({ doses: [1, 2] })), 2)
+  assert.equal(await dueNow(Promise.resolve({ doses: [] })), 0)
+  assert.equal(await dueNow(fail(404)), 'off')
+  assert.equal(await dueNow(fail(500)), null)
+  assert.equal(await dueNow(fail()), null)
 })

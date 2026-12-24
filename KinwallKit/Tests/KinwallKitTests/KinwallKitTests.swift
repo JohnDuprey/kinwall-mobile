@@ -220,3 +220,28 @@ struct FailingStore: ConnectionStore {
     #expect(try decode(#"{"familyName":"F","weekStart":0,"defaultEventMinutes":30}"#).eventMinutes == 30)
     #expect(try decode(#"{"familyName":"F","weekStart":0}"#).eventMinutes == 60) // an older server
 }
+
+// Take now (the StubProtocol handler is shared, so these run with ClientTests, one at a time).
+extension ClientTests {
+    @Test func offlineTakeNowThrowsInsteadOfSayingNothingDue() async {
+        let offline = URLSessionConfiguration.ephemeral
+        offline.protocolClasses = [OfflineProtocol.self]
+        await #expect(throws: APIError.unreachable) {
+            try await KinwallClient(baseURL: base, key: "k", session: URLSession(configuration: offline)).dueNow()
+        }
+    }
+
+    @Test func aServerErrorIsNotNothingDueEither() async {
+        StubProtocol.handler = { req in req.url!.path.hasSuffix("settings") ? (200, Data(#"{"familyName":"F","weekStart":0,"medications":true}"#.utf8)) : (500, Data()) }
+        await #expect(throws: APIError.self) { try await KinwallClient(baseURL: base, key: "k", session: stubSession()).dueNow() }
+    }
+
+    @Test func medicinesOffIsNilAndDueDosesComeBack() async throws {
+        StubProtocol.handler = { req in req.url!.path.hasSuffix("settings") ? (200, Data(#"{"familyName":"F","weekStart":0,"medications":false}"#.utf8)) : (404, Data()) }
+        #expect(try await KinwallClient(baseURL: base, key: "k", session: stubSession()).dueNow() == nil)
+        StubProtocol.handler = { req in req.url!.path.hasSuffix("settings") ? (500, Data()) : (404, Data()) }
+        #expect(try await KinwallClient(baseURL: base, key: "k", session: stubSession()).dueNow() == nil, "an older server answers 404 while medicines are off")
+        StubProtocol.handler = { req in req.url!.path.hasSuffix("settings") ? (500, Data()) : (200, Data(#"{"names":false,"doses":[{"medicationId":"m1","memberId":"p1","date":"2026-12-24","time":"08:00","dueAt":"2026-12-24T13:00:00Z"}]}"#.utf8)) }
+        #expect(try await KinwallClient(baseURL: base, key: "k", session: stubSession()).dueNow()?.doses.count == 1, "settings unread, doses read: show them")
+    }
+}

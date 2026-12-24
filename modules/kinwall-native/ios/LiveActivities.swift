@@ -58,12 +58,13 @@ import UIKit
         if (kind == "medication" || kind == "event") && UIApplication.shared.applicationState != .active { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled, let (attributes, state, stale) = try content(kind: kind, json: json, colors: colors) else { return }
         if kind == "event", let key = attributes.activity, UserDefaults.standard.bool(forKey: "dismissed:" + key) { return }
-        let next = ActivityContent(state: state, staleDate: stale)
         var current: Activity<Attributes>?
         for activity in onScreen(kind).sorted(by: { $0.id < $1.id }) {
             if current == nil, activity.activityState != .ended, same(activity.attributes, attributes) { current = activity }
             else { await close(activity) }
         }
+        // A button's failure line outlasts the page's next update (ContentState.keepingFailure).
+        let next = ActivityContent(state: state.keepingFailure(of: current?.content.state), staleDate: stale)
         if kind == "cooking" {
             let timers = cookingTimers(json)
             lastTimers = timers

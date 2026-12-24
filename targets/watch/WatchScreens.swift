@@ -378,6 +378,7 @@ struct MedsView: View {
     @State private var due: DueDoses?
     @State private var members: [Member] = []
     @State private var off = false // medicines off (reminders off, or the Health tracker off)
+    @State private var failed = false // Kinwall couldn't be read: never "Nothing due"
     @State private var saving: String? // the dose being marked
     @State private var saveError: String?
 
@@ -387,6 +388,8 @@ struct MedsView: View {
                 if let saveError { Label(saveError, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
                 if off {
                     Text("Medicine is turned off in Kinwall.").foregroundStyle(.secondary)
+                } else if failed {
+                    Text("Can't reach Kinwall right now").foregroundStyle(.secondary)
                 } else if let due {
                     if due.doses.isEmpty { Text("Nothing due right now").foregroundStyle(.secondary) }
                     ForEach(due.doses) { d in
@@ -433,11 +436,11 @@ struct MedsView: View {
     }
 
     private func load() async {
-        off = await !client.medicinesOn()
-        if off { return }
-        async let d = client.dueDoses()
         async let m = client.members()
-        due = (try? await d) ?? DueDoses(names: false, doses: []) // 404: the family has medicines off
+        do {
+            let d = try await client.dueNow()
+            off = d == nil; due = d; failed = false
+        } catch { failed = true; off = false; due = nil } // not off: unknown until it reads again
         members = (try? await m) ?? members
     }
 }

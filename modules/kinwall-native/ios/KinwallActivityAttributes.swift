@@ -40,6 +40,22 @@ public struct KinwallActivityAttributes: ActivityAttributes {
         public var status: String?
         /// A button's save is running: no buttons, so it can't be sent twice.
         public var busy: Bool?
+        /// A failure line stays through the page's own next update until then (keepingFailure);
+        /// never sent by the server.
+        public var statusUntil: Date?
+        /// How long a button's failure line outlasts the page's updates: a button's wake reloads the
+        /// app's page about 2 s later, and its update would wipe the reason before it could be read.
+        public static let failureFor: TimeInterval = 60
+
+        /// The page's update, still saying why the last button's save failed while that's fresh and
+        /// the activity is on the same item. A done line, or a later success, isn't kept.
+        public func keepingFailure(of was: Self?, at now: Date = .now) -> Self {
+            guard let was, status == nil, let until = was.statusUntil, now < until, was.itemId == itemId else { return self }
+            var s = self
+            s.status = was.status
+            s.statusUntil = until
+            return s
+        }
 
         public init(title: String, detail: String? = nil, date: Date? = nil, count: Int = 0, done: Bool = false, itemId: String? = nil, queue: [Entry]? = nil, check: Date? = nil, event: Event? = nil, timerId: Double? = nil, timerEnd: Double? = nil, left: Double? = nil, nativeRevision: String? = nil, status: String? = nil, busy: Bool? = nil) {
             self.title = title; self.detail = detail; self.date = date; self.count = count; self.done = done; self.itemId = itemId; self.queue = queue

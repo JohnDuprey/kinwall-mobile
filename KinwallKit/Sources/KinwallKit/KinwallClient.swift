@@ -17,6 +17,9 @@ public struct APIError: Error, Equatable, LocalizedError, Sendable {
     /// No answer at all (offline, server down). Stands in for URLError, whose NWPath App Intents
     /// can't send over XPC: an intent or entity query that threw one crashed the app.
     public static let unreachable = APIError(status: 0, message: "Can't reach Kinwall right now.")
+    /// Kinwall answered that this key no longer works (revoked, or signed out elsewhere): open
+    /// Kinwall to sign in, rather than "can't reach".
+    public static func needsSignIn(_ error: Error) -> Bool { (error as? APIError)?.status == 401 }
     /// The server answered but didn't hand back what was added.
     public static let notSaved = APIError(status: 0, message: "Kinwall didn't save it. Try again in the app.")
 }
@@ -112,6 +115,16 @@ public struct KinwallClient: Sendable {
     // MARK: Medicines (404 while the family has them off)
 
     public func dueDoses() async throws -> DueDoses { try await send("GET", "api/medications/due") }
+    /// What Take now shows: the doses due, or nil while the family has medicines off. Throws when
+    /// Kinwall can't be read, so a failed read never looks like nothing due (medicinesOn() alone
+    /// says on when offline).
+    public func dueNow() async throws -> DueDoses? {
+        async let settings = try? settings()
+        do {
+            let due = try await dueDoses()
+            return await settings?.medicinesOn == false ? nil : due
+        } catch let e as APIError where e.status == 404 { return nil } // medicines off (an older server says only this)
+    }
     public enum DoseAction: String, Encodable, Sendable { case taken, skipped, snooze }
     /// Taken, skipped, or snoozed 10 minutes (only while it's due).
     public func mark(_ dose: DueDose, _ action: DoseAction) async throws {
