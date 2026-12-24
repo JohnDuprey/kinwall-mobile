@@ -99,7 +99,8 @@ family.kinwall.app:/open?to=upkeep&receipt=1&cost=<cents>&date=<YYYY-MM-DD>&stor
 
 (each parameter only when kept, URL-encoded), which the app opens as the page's
 `#/upkeep?receipt=1&cost=…&date=…&store=…&for=…` (src/links.ts routeFor). The web app picks the
-thing and saves the cost itself. Until the web app reads these parameters, Upkeep just opens.
+thing and saves the cost itself: one job matching `for` opens its Done filled in, otherwise it asks
+which job (kinwall `web/src/upkeep.ts` `receiptLink`, `receiptJobs`).
 
 ## 5. Without the model
 
