@@ -17,10 +17,15 @@ public struct APIError: Error, Equatable, LocalizedError, Sendable {
     /// No answer at all (offline, server down). Stands in for URLError, whose NWPath App Intents
     /// can't send over XPC: an intent or entity query that threw one crashed the app.
     public static let unreachable = APIError(status: 0, message: "Can't reach Kinwall right now.")
-    /// Sent, but no answer in time (or the connection dropped after sending): it may have saved.
+    /// Maybe sent, but no answer (timed out, the connection dropped, or the system ended the
+    /// tap's time): it may have saved. Only a request that never left is `unreachable`.
     public static let timedOut = APIError(status: 0, message: "Kinwall didn't answer in time.")
     public static func noAnswer(_ error: URLError) -> APIError {
-        [.timedOut, .networkConnectionLost].contains(error.code) ? .timedOut : .unreachable
+        let neverSent: Set<URLError.Code> = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+            .internationalRoamingOff, .dataNotAllowed, .callIsActive, .appTransportSecurityRequiresSecureConnection, .badURL, .unsupportedURL,
+            .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+            .serverCertificateHasUnknownRoot, .clientCertificateRejected, .clientCertificateRequired]
+        return neverSent.contains(error.code) ? .unreachable : .timedOut
     }
     /// Kinwall answered that this key no longer works (revoked, or signed out elsewhere): open
     /// Kinwall to sign in, rather than "can't reach".

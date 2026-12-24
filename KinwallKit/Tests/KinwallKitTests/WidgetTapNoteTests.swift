@@ -186,6 +186,9 @@ import Testing
         #expect(APIError.noAnswer(URLError(.timedOut)) == .timedOut)
         #expect(APIError.noAnswer(URLError(.networkConnectionLost)) == .timedOut, "lost after sending: may have landed")
         #expect(APIError.noAnswer(URLError(.notConnectedToInternet)) == .unreachable)
+        #expect(APIError.noAnswer(URLError(.cancelled)) == .timedOut, "the system ended the tap's time after it was sent")
+        #expect(APIError.noAnswer(URLError(.badServerResponse)) == .timedOut)
+        #expect(APIError.noAnswer(URLError(.cannotConnectToHost)) == .unreachable && APIError.noAnswer(URLError(.cannotFindHost)) == .unreachable, "never sent")
 
         let defaults = try fresh("WidgetTapHoldTests.operation")
         let first = WidgetTapNote.operation("Chores:c1:true", in: defaults)
