@@ -141,6 +141,7 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         if let data = u.timers { phoneTimers = (try? JSONDecoder().decode([PhoneTimer].self, from: data)) ?? [] }
         if u.signedOut {
             try? store.clear(); connection = nil; phoneTimers = []
+            WatchCache.clear() // no page of this family stays on the Watch
             WidgetCenter.shared.reloadAllTimelines()
         } else if let server = u.server.flatMap(URL.init(string:)), let key = u.key {
             let next = Connection(baseURL: server, key: key)

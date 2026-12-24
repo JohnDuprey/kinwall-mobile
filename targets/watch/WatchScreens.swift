@@ -60,18 +60,18 @@ struct TodayView: View {
 
     /// Opens with today's board from last time (WatchCache), then refreshes it.
     private func load() async {
-        if board == nil, let cached: Board = WatchCache.load("today"), cached.today == HouseholdDate.key(timezone: nil) {
+        if board == nil, let cached: Board = WatchCache.load("today", for: client), cached.today == HouseholdDate.key(timezone: nil) {
             board = cached
-            members = WatchCache.load("members") ?? []
+            members = WatchCache.load("members", for: client) ?? []
         }
         async let m = client.members()
         do {
             let fresh = try await client.board(days: 1)
             board = fresh; failed = false
-            WatchCache.save(fresh, "today")
+            WatchCache.save(fresh, "today", for: client)
         } catch { failed = board == nil }
         members = (try? await m) ?? members
-        WatchCache.save(members, "members")
+        WatchCache.save(members, "members", for: client)
     }
 }
 
@@ -205,7 +205,7 @@ struct ChoresView: View {
     private struct Kept: Codable { let day: String; let timezone: String?; let members: [Member]; let chores: [ChoreDay] }
 
     private func load() async {
-        if members.isEmpty, let kept: Kept = WatchCache.load("chores"), kept.day == HouseholdDate.key(timezone: kept.timezone) {
+        if members.isEmpty, let kept: Kept = WatchCache.load("chores", for: client), kept.day == HouseholdDate.key(timezone: kept.timezone) {
             (day, members, chores) = (kept.day, kept.members, kept.chores)
         }
         phase = .loading
@@ -220,7 +220,7 @@ struct ChoresView: View {
             async let c = client.chores(on: day)
             (members, chores) = try await (m, c)
             members = members.filter(\.isPerson)
-            WatchCache.save(Kept(day: day, timezone: settings?.timezone, members: members, chores: chores), "chores")
+            WatchCache.save(Kept(day: day, timezone: settings?.timezone, members: members, chores: chores), "chores", for: client)
         }
         if phase == .failed && !members.isEmpty { phase = .loaded } // offline: keep showing what's kept
     }
@@ -480,14 +480,14 @@ struct ListsView: View {
     }
 
     private func load() async {
-        if state.isLoading, let kept: [FamilyList] = WatchCache.load("lists") { state = .loaded(kept) } // last time's, then refreshed
+        if state.isLoading, let kept: [FamilyList] = WatchCache.load("lists", for: client) { state = .loaded(kept) } // last time's, then refreshed
         var pending = PendingListChanges.load()
         if !pending.isEmpty { await pending.flush(client); pending.save() }
         if await !client.features().lists { state = .off; return }
         do {
             let lists = try await client.lists()
             state = .loaded(lists)
-            WatchCache.save(lists, "lists")
+            WatchCache.save(lists, "lists", for: client)
         } catch { if state.lists.isEmpty { state = .failed } }
     }
 }

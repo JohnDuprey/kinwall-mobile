@@ -38,6 +38,8 @@ public struct KinwallClient: Sendable {
     public init(_ connection: Connection, session: URLSession = .shared) {
         self.init(baseURL: connection.baseURL, key: connection.key, session: session)
     }
+    /// The sign-in it sends (nil without a key): whose answers these are (LastRead).
+    public var connection: Connection? { key.map { Connection(baseURL: baseURL, key: $0) } }
 
     // MARK: Household
 

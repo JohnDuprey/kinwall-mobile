@@ -60,13 +60,39 @@ import Testing
 
     @Test func pagesKeepWhatTheyLastLoaded() throws {
         let defaults = try #require(UserDefaults(suiteName: "WatchCacheTests"))
+        defaults.removePersistentDomain(forName: "WatchCacheTests")
         defer { defaults.removePersistentDomain(forName: "WatchCacheTests") }
+        let ours = KinwallClient(baseURL: URL(string: "https://kinwall.example")!, key: "k1")
         let chores = [ChoreDay(id: "c1", title: "Feed the dog", emoji: nil, memberId: "m1", points: 1, completed: false, completedBy: nil, checklist: nil)]
-        WatchCache.save(chores, "chores", defaults)
-        let back: [ChoreDay]? = WatchCache.load("chores", defaults)
+        WatchCache.save(chores, "chores", for: ours, defaults)
+        let back: [ChoreDay]? = WatchCache.load("chores", for: ours, defaults)
         #expect(back == chores)
-        let missing: [ChoreDay]? = WatchCache.load("nothing", defaults)
+        let missing: [ChoreDay]? = WatchCache.load("nothing", for: ours, defaults)
         #expect(missing == nil)
+    }
+
+    @Test func pagesNeverShowAnotherFamilysOrAfterSignOut() throws {
+        let defaults = try #require(UserDefaults(suiteName: "WatchCacheOwnerTests"))
+        defaults.removePersistentDomain(forName: "WatchCacheOwnerTests")
+        defer { defaults.removePersistentDomain(forName: "WatchCacheOwnerTests") }
+        let ours = KinwallClient(baseURL: URL(string: "https://kinwall.example")!, key: "k1")
+        let lists = ["Groceries"]
+        WatchCache.save(lists, "lists", for: ours, defaults)
+        let otherFamily: [String]? = WatchCache.load("lists", for: KinwallClient(baseURL: ours.baseURL, key: "k2"), defaults)
+        #expect(otherFamily == nil, "another family's key on the same server")
+        let again: [String]? = WatchCache.load("lists", for: ours, defaults)
+        #expect(again == nil, "and the old family's pages went with the change")
+        WatchCache.save(lists, "lists", for: ours, defaults)
+        let otherServer: [String]? = WatchCache.load("lists", for: KinwallClient(baseURL: URL(string: "http://192.168.1.5:8080")!, key: "k1"), defaults)
+        #expect(otherServer == nil)
+        WatchCache.save(lists, "lists", for: ours, defaults)
+        WatchCache.clear(defaults) // signed out
+        let afterSignOut: [String]? = WatchCache.load("lists", for: ours, defaults)
+        #expect(afterSignOut == nil)
+
+        defaults.set(try JSONEncoder().encode(lists), forKey: "cache:lists") // kept by an earlier build, with no owner
+        let legacy: [String]? = WatchCache.load("lists", for: ours, defaults)
+        #expect(legacy == nil && defaults.data(forKey: "cache:lists") == nil, "an earlier build's pages can't be checked: dropped")
     }
 
     @Test func waitingChangesSurviveARestart() throws {
