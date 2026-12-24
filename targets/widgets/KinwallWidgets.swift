@@ -86,7 +86,7 @@ struct BoardProvider: TimelineProvider {
         } else if Demo.isOn {
             board = Sample.board; demo = true
         } else {
-            return [BoardEntry(date: .now, board: nil, problem: .signedOut)]
+            return [BoardEntry(date: .now, board: nil, problem: widgetKeyUnreadable ? .offline : .signedOut)]
         }
         let now = Date.now
         let changes = board.events.filter { !$0.allDay && $0.date == board.today }
@@ -272,7 +272,7 @@ struct TodayView: View {
     @ViewBuilder private func events(_ limit: Int) -> some View {
         let events = entry.todayEvents.prefix(limit)
         if events.isEmpty {
-            EmptyNote(icon: "calendar", text: "Nothing on the calendar today")
+            EmptyNote(icon: "calendar", text: Board.nothingLeftLine(earlier: entry.board?.earlierToday(at: entry.date) ?? 0))
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(events) { e in

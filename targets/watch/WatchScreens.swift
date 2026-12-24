@@ -209,6 +209,7 @@ struct ChoresView: View {
             (day, members, chores) = (kept.day, kept.members, kept.chores)
         }
         phase = .loading
+        members = members.filter(\.isPerson) // before the first await: an older cache may hold a pet
         phase = await WatchLoadPhase.completing {
             let settings = try? await client.settings()
             off = settings?.on.chores == false

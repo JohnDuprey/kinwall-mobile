@@ -8,28 +8,30 @@ import { clearAppearance } from './theme'
 import { reloadWidgets } from './widgets'
 import { clearNativePush } from './nativePush'
 import { clearActivityPush, endAllActivities } from './liveActivities'
+import { pairedStores, readPaired, writePaired } from './pairedFlag'
+import KinwallNative from '../modules/kinwall-native'
 
 // How this device is signed in to the household: OAuth tokens (kept fresh here), or a paired
 // key the web app holds itself. Null means "show the sign-in screen".
 export type Session = { mode: 'oauth'; tokens: Tokens } | { mode: 'paired' } | { mode: 'demo' } | null
 
-const PAIRED = 'signedInWithPairing'
+const { appOnly: paired, legacy: legacyPaired } = pairedStores(KinwallNative, SecureStore)
 
 export async function loadSession(server: string): Promise<Session> {
   const tokens = await loadTokens()
   if (tokens?.baseURL === server) return { mode: 'oauth', tokens }
-  if ((await SecureStore.getItemAsync(PAIRED)) === '1') return { mode: 'paired' }
+  if (await readPaired(paired, legacyPaired)) return { mode: 'paired' }
   return null
 }
 
 export async function signedIn(tokens: Tokens): Promise<Session> {
   await saveTokens(tokens)
-  await SecureStore.deleteItemAsync(PAIRED)
+  await writePaired(false, paired, legacyPaired)
   return { mode: 'oauth', tokens }
 }
 
 export async function choosePairing(): Promise<Session> {
-  await SecureStore.setItemAsync(PAIRED, '1')
+  await writePaired(true, paired, legacyPaired)
   return { mode: 'paired' }
 }
 
@@ -74,7 +76,7 @@ async function signOutHere(session: Session): Promise<void> {
   await clearReminders()
   await clearSpotlight()
   await watchSignOut()
-  await SecureStore.deleteItemAsync(PAIRED)
+  await writePaired(false, paired, legacyPaired)
   await clearAppearance() // the next family starts from the app's own colors
   reloadWidgets()
 }

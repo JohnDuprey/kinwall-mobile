@@ -50,7 +50,7 @@ struct DosesProvider: AppIntentTimelineProvider {
     private func entry(_ config: TakeNowConfig) async -> DosesEntry {
         guard let client = try? widgetClient() else {
             return Demo.isOn ? DosesEntry(date: .now, doses: DemoFamily.dueDoses().doses, members: DemoFamily.members, showNames: false, demo: true)
-                : DosesEntry(date: .now, doses: [], members: [], showNames: false, signedOut: true)
+                : DosesEntry(date: .now, doses: [], members: [], showNames: false, signedOut: !widgetKeyUnreadable, offline: widgetKeyUnreadable)
         }
         async let members = client.members()
         let d: DueDoses?
@@ -154,7 +154,7 @@ struct MarkDoseIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         let dose = DueDose(medicationId: medicationId, memberId: "", date: date, time: time, dueAt: "", name: nil, dose: nil)
         let act = KinwallClient.DoseAction(rawValue: action) ?? .taken
-        await noting("TakeNow", "That dose", tap: "TakeNow:\(medicationId):\(date):\(time):\(action)", done: act == .snooze ? "Snoozed for 10 minutes." : "Marked taken.") {
+        await noting("TakeNow", "That dose", on: "TakeNow:\(medicationId):\(date):\(time)", value: action, done: act == .snooze ? "Snoozed for 10 minutes." : "Marked taken.") {
             try await widgetClient().mark(dose, act)
         }
         return .result()
@@ -185,7 +185,7 @@ struct ClockProvider: TimelineProvider {
             if let client = try? widgetClient() {
                 board = try? await client.board(days: 1)
                 if board == nil { problem = .offline }
-            } else if Demo.isOn { board = Sample.board; demo = true } else { problem = .signedOut }
+            } else if Demo.isOn { board = Sample.board; demo = true } else { problem = widgetKeyUnreadable ? .offline : .signedOut }
             let start = Calendar.current.dateInterval(of: .minute, for: .now)?.start ?? .now
             let entries = (0..<60).map { i -> ClockEntry in
                 let at = start.addingTimeInterval(Double(i) * 60)

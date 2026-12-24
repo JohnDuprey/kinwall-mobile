@@ -20,7 +20,7 @@ enum Owner {
     case checkInsOff
 
     static func current() async -> Owner {
-        guard let client = try? widgetClient() else { return Demo.isOn ? .demo : .signedOut }
+        guard let client = try? widgetClient() else { return Demo.isOn ? .demo : widgetKeyUnreadable ? .offline : .signedOut }
         async let features = client.features()
         guard let me = try? await client.me() else { return .offline }
         if await !features.checkIns { return .checkInsOff }
@@ -214,7 +214,7 @@ struct TempCheckAnswerIntent: AppIntent {
         case "followup": answer.followup = .init(outcome: value)
         default: answer.drained = value
         }
-        await noting("CheckIn", "Your answer", tap: "CheckIn:\(member):\(field):\(value)", done: "Saved.") { try await widgetClient().answer(member, answer) }
+        await noting("CheckIn", "Your answer", on: "CheckIn:\(member):\(field)", value: value, done: "Saved.") { try await widgetClient().answer(member, answer) }
         WidgetCenter.shared.reloadTimelines(ofKind: "Battery") // the battery reads sleep, feelings and drained
         return .result()
     }

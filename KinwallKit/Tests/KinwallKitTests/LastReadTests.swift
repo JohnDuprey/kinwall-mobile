@@ -44,6 +44,29 @@ import Testing
         let stored = d.dictionaryRepresentation().filter { $0.key.hasPrefix("kinwall.lastRead") }.map { "\($0.value)" }.joined()
         #expect(!stored.contains("kw_widgets_a"))
     }
+
+    @Test func aKeychainThatCantBeReadIsNotASignOut() throws {
+        struct Locked: ConnectionStore { // before the first unlock after a restart
+            func load() throws -> Connection? { throw KeychainError(status: -25308) }
+            func save(_ connection: Connection) throws {}
+            func clear() throws {}
+        }
+        let d = try fresh("LastRead.locked")
+        let cache = LastRead(d)
+        _ = cache.value("Chores.2026-12-24", for: ours, ["c1"])
+        #expect(Locked().isUnreadable)
+        struct Garbled: ConnectionStore { // the item reads, but isn't a sign-in
+            func load() throws -> Connection? { try JSONDecoder().decode(Connection.self, from: Data("{}".utf8)) }
+            func save(_ connection: Connection) throws {}
+            func clear() throws {}
+        }
+        #expect(!Garbled().isUnreadable, "only a Keychain error is 'can't read it now'")
+        #expect(!MemoryConnectionStore(ours).isUnreadable && !MemoryConnectionStore().isUnreadable)
+        #expect(cache.value("Chores.2026-12-24", from: Locked(), nil as [String]?) == nil, "whose rows they are can't be checked: none shown")
+        #expect(cache.value("Chores.2026-12-24", from: MemoryConnectionStore(ours), nil as [String]?) == ["c1"], "but kept: this sign-in's again once readable")
+        #expect(cache.value("Chores.2026-12-24", from: Locked(), nil as [String]?) == nil, "never another family's, either")
+        #expect(cache.value("Chores.2026-12-24", from: MemoryConnectionStore(), nil as [String]?) == nil, "signed out: gone")
+    }
 }
 
 @Suite struct NeedsSignInTests {

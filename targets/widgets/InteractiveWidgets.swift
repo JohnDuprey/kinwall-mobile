@@ -34,7 +34,7 @@ struct ChoresProvider: AppIntentTimelineProvider {
     private func entry(_ config: ChoresConfig) async -> ChoresEntry {
         let client = try? widgetClient()
         let demo = client == nil && Demo.isOn // the demo family's sample chores (KinwallWidgets.swift)
-        guard client != nil || demo else { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: true) }
+        guard client != nil || demo || widgetKeyUnreadable else { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: true) } // unreadable: the last rows
         let settings = try? await client?.settings()
         if settings?.on.chores == false { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false, off: true) }
         let tz = settings?.timezone
@@ -89,10 +89,10 @@ struct ChoresView: View {
                 if entry.chores.isEmpty {
                     EmptyNote(icon: "checkmark.seal", text: "No chores today")
                 } else {
-                    TwoColumns(items: Array(entry.chores.prefix(limit - (entry.note == nil ? 0 : 1))), split: family == .systemMedium) { row($0) }
+                    TwoColumns(items: Array(entry.chores.prefix(limit - (entry.note == nil ? 0 : entry.note?.failed == true ? 2 : 1))), split: family == .systemMedium) { row($0) }
                     Spacer(minLength: 0)
                 }
-                if let note = entry.note { TapNoteLine(note: note) }
+                if let note = entry.note { TapNoteLine(note: note, problemLines: 4) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -139,11 +139,11 @@ struct ChoresView: View {
             Link(destination: URL(string: "family.kinwall.app:/open?to=chores")!) { label } // sample data: ticking happens in the demo itself
         } else if chore.isTicked && entry.held.contains("Chores:\(chore.id):true") {
             // Ticked a moment ago, held in place: a second tap here is the same tick, sent once.
-            Button(intent: ToggleChoreIntent(choreId: chore.id, date: entry.day, done: true, creditTo: chore.memberId ?? person, title: chore.title)) { label }.buttonStyle(.plain)
+            Button(intent: ToggleChoreIntent(choreId: chore.id, date: entry.day, done: true, creditTo: chore.credit(onWidgetOf: person), title: chore.title)) { label }.buttonStyle(.plain)
         } else if needsApp {
             Link(destination: URL(string: "family.kinwall.app:/open?to=chores&done=\(chore.id)")!) { label }
         } else {
-            Toggle(isOn: chore.isTicked, intent: ToggleChoreIntent(choreId: chore.id, date: entry.day, done: !chore.isTicked, creditTo: chore.memberId ?? person, title: chore.title)) { Text(chore.title) }
+            Toggle(isOn: chore.isTicked, intent: ToggleChoreIntent(choreId: chore.id, date: entry.day, done: !chore.isTicked, creditTo: chore.credit(onWidgetOf: person), title: chore.title)) { Text(chore.title) }
                 .toggleStyle(TickToggleStyle { self.label(chore, ticked: $0) })
         }
     }
@@ -172,13 +172,17 @@ struct ListProvider: AppIntentTimelineProvider {
         Timeline(entries: heldInPlace(withNote("List", await entry(configuration))), policy: .after(.now.addingTimeInterval(30 * 60)))
     }
     private func entry(_ config: ListConfig) async -> ListEntry {
-        guard let client = try? widgetClient() else {
-            return Demo.isOn ? ListEntry(date: .now, list: Demo.groceries, signedOut: false, demo: true) : ListEntry(date: .now, list: nil, signedOut: true)
-        }
-        if await !client.features().lists { return ListEntry(date: .now, list: nil, signedOut: false, off: true) }
+        let client = try? widgetClient()
+        if client == nil, Demo.isOn { return ListEntry(date: .now, list: Demo.groceries, signedOut: false, demo: true) }
+        if client == nil, !widgetKeyUnreadable { return ListEntry(date: .now, list: nil, signedOut: true) } // unreadable: the last rows
+        if let client, await !client.features().lists { return ListEntry(date: .now, list: nil, signedOut: false, off: true) }
         var id = config.list
-        if id == nil { id = lastRead("List.default", try? await FamilyList.groceries(in: client.lists())?.id) } // default: Groceries, kept for offline
-        guard let id, let detail = lastRead("List.\(id)", try? await client.list(id)) else { return ListEntry(date: .now, list: nil, signedOut: false) }
+        if id == nil { // default: Groceries, kept for offline
+            var groceries: String?
+            if let client { groceries = try? await FamilyList.groceries(in: client.lists())?.id }
+            id = lastRead("List.default", groceries)
+        }
+        guard let id, let detail = lastRead("List.\(id)", try? await client?.list(id)) else { return ListEntry(date: .now, list: nil, signedOut: false) }
         return ListEntry(date: .now, list: detail, signedOut: false)
     }
 }
@@ -212,7 +216,7 @@ struct ListWidgetView: View {
         if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
             let open = list.items.filter { !$0.done || entry.held.contains("List:\($0.id):true") } // the rows
             let left = list.items.filter { !$0.done }.count
-            let limit = (family == .systemLarge ? 9 : 6) - (entry.note == nil ? 0 : 1)
+            let limit = (family == .systemLarge ? 9 : 6) - (entry.note == nil ? 0 : entry.note?.failed == true ? 2 : 1)
             VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 6) {
                 HStack {
                     Text("\(list.list.emoji ?? "") \(list.list.name)".uppercased()).font(.caption.weight(.heavy)).foregroundStyle(Palette.accent).lineLimit(1)
@@ -248,7 +252,7 @@ struct ListWidgetView: View {
                 }
                 if open.count > limit { Text("+\(open.count - limit) more").font(.caption).foregroundStyle(.secondary) }
                 if !open.isEmpty { Spacer(minLength: 0) }
-                if let note = entry.note { TapNoteLine(note: note) }
+                if let note = entry.note { TapNoteLine(note: note, problemLines: 4) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -259,16 +263,17 @@ struct ListWidgetView: View {
 }
 
 /// Rows down one column, or (medium, more than three) down two side by side, so a wide widget
-/// uses its width: the first three on the left, the rest on the right.
+/// uses its width. Balance the columns when a problem line leaves room for only four rows.
 struct TwoColumns<Item: Identifiable, Row: View>: View {
     let items: [Item]
     let split: Bool
     @ViewBuilder let row: (Item) -> Row
     var body: some View {
         if split && items.count > 3 {
+            let middle = (items.count + 1) / 2
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) { ForEach(items.prefix(3)) { row($0) } }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 6) { ForEach(items.dropFirst(3)) { row($0) } }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) { ForEach(items.prefix(middle)) { row($0) } }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) { ForEach(items.dropFirst(middle)) { row($0) } }.frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             ForEach(items) { row($0) }

@@ -17,6 +17,16 @@ public struct APIError: Error, Equatable, LocalizedError, Sendable {
     /// No answer at all (offline, server down). Stands in for URLError, whose NWPath App Intents
     /// can't send over XPC: an intent or entity query that threw one crashed the app.
     public static let unreachable = APIError(status: 0, message: "Can't reach Kinwall right now.")
+    /// Maybe sent, but no answer (timed out, the connection dropped, or the system ended the
+    /// tap's time): it may have saved. Only a request that never left is `unreachable`.
+    public static let timedOut = APIError(status: 0, message: "Kinwall didn't answer in time.")
+    public static func noAnswer(_ error: URLError) -> APIError {
+        let neverSent: Set<URLError.Code> = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+            .internationalRoamingOff, .dataNotAllowed, .callIsActive, .appTransportSecurityRequiresSecureConnection, .badURL, .unsupportedURL,
+            .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+            .serverCertificateHasUnknownRoot, .clientCertificateRejected, .clientCertificateRequired]
+        return neverSent.contains(error.code) ? .unreachable : .timedOut
+    }
     /// Kinwall answered that this key no longer works (revoked, or signed out elsewhere): open
     /// Kinwall to sign in, rather than "can't reach".
     public static func needsSignIn(_ error: Error) -> Bool { (error as? APIError)?.status == 401 }
@@ -77,8 +87,10 @@ public struct KinwallClient: Sendable {
     /// Throws a 409 APIError while the chore's checklist has open items. True when it waits for a
     /// parent's OK (a display key ticking a chore that needs approval: no points yet).
     @discardableResult
-    public func complete(chore id: String, on date: String, by memberId: String? = nil) async throws -> Bool {
-        let data = try await perform(try request("POST", "api/chores/\(id)/complete", query: [], body: CompleteBody(date: date, memberId: memberId)))
+    /// `operationId` (a widget's tap) makes a retry of the same tick count once on an
+    /// ongoing chore; servers that don't know it ignore it.
+    public func complete(chore id: String, on date: String, by memberId: String? = nil, operationId: String? = nil) async throws -> Bool {
+        let data = try await perform(try request("POST", "api/chores/\(id)/complete", query: [], body: CompleteBody(date: date, memberId: memberId, operationId: operationId)))
         return (try? JSONDecoder().decode(Completed.self, from: data))?.pending == true
     }
     public func uncomplete(chore id: String, on date: String) async throws {
@@ -145,7 +157,7 @@ public struct KinwallClient: Sendable {
     private struct Rev: Decodable { let rev: Int }
     private struct DeviceKeyBody: Encodable { let name: String }
     private struct Empty: Encodable {}
-    private struct CompleteBody: Encodable { let date: String; let memberId: String? }
+    private struct CompleteBody: Encodable { let date: String; let memberId: String?; let operationId: String? }
     private struct Completed: Decodable { let pending: Bool? }
     private struct NewItem: Encodable { let title: String }
     private struct DoneBody: Encodable { let done: Bool }
@@ -169,7 +181,7 @@ public struct KinwallClient: Sendable {
 
     private func perform(_ req: URLRequest) async throws -> Data {
         let data: Data, response: URLResponse
-        do { (data, response) = try await session.data(for: req) } catch is URLError { throw APIError.unreachable }
+        do { (data, response) = try await session.data(for: req) } catch let e as URLError { throw APIError.noAnswer(e) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error ?? HTTPURLResponse.localizedString(forStatusCode: status)

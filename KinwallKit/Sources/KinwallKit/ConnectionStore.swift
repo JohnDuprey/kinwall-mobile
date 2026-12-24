@@ -10,6 +10,14 @@ public protocol ConnectionStore: Sendable {
     func clear() throws
 }
 
+extension ConnectionStore {
+    /// The Keychain couldn't be read just now (before the first unlock after a restart): not the
+    /// same as signed out, which is no key at all. Only a Keychain error counts.
+    public var isUnreadable: Bool {
+        do { _ = try load(); return false } catch is KeychainError { return true } catch { return false } // a garbled item isn't "later"
+    }
+}
+
 public final class MemoryConnectionStore: ConnectionStore, @unchecked Sendable {
     private let lock = NSLock()
     private var value: Connection?

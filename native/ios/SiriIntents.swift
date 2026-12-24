@@ -53,7 +53,7 @@ func requireOn(_ kinwall: KinwallClient?, _ feature: KeyPath<Features, Bool>, _ 
 
 /// The server's refusal in its own words (a device that belongs to someone else, a 409 checklist).
 func explained<T>(_ work: () async throws -> T) async throws -> T {
-    do { return try await work() } catch let e as APIError where e != .unreachable && e != .notSaved { throw KinwallIntentError.server(e.message) }
+    do { return try await work() } catch let e as APIError where e.status != 0 && e != .notSaved { throw KinwallIntentError.server(e.message) }
 }
 
 /// The household's day, for chores.
