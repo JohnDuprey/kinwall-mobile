@@ -72,7 +72,7 @@ The model also guesses a **schedule** (a team's games, a class's dates) and a **
 
 - **A schedule** (`Share.schedule`): each dated `Event:` line, up to 20, is read by the server as its own event (`POST api/share`, `kind: event`, one at a time) and listed to check (`targets/share/ScheduleReview.swift`): each row's title and when, with a switch, on by default, and the **Calendar** picker. **Add 3 to calendar** saves the switched-on rows; one that fails stays with the server's reason under it, and the sheet ends with "Added 3 events" (or "Added 2 of 3 events"). Under two events, or with no model, it's the event form.
 - **A receipt** (`Share.receipt`): "Looks like a receipt: Hardware Barn, $42.17" with **Add to Upkeep**, which opens the app on Upkeep with the cost (in cents), day, store and what it was for (`family.kinwall.app:/open?to=upkeep&receipt=1&…`, `src/links.ts`). Nothing is sent from the sheet; the web app picks the job and saves. Without a total it says "Couldn't find the total" and offers **Open Upkeep**. With no model, a receipt picked by hand is read from its words (`Share.receiptFromWords`): the last `Total` line (never a subtotal), the first date, and the first line with a letter as the store.
-- Until the web app reads the receipt's parameters, Upkeep just opens.
+- Upkeep then opens the matching job's **Done** with the cost, day and store filled in, or asks **Which job is this receipt for?** when `for` doesn't match exactly one job. Nothing is saved until **Done** is tapped (Kinwall's [Upkeep](https://github.com/JohnDuprey/kinwall/blob/main/docs/using/upkeep.md)).
 
 ### Opening the app to check something
 
