@@ -97,7 +97,7 @@ struct ToggleChoreIntent: AppIntent {
         let name = title ?? "That chore"
         await noting("Chores", name, on: "Chores:\(choreId)", value: "\(done)", done: done ? "Ticked off \(name)." : "\(name) isn't ticked anymore.") {
             let client = try widgetClient()
-            if done { try await client.complete(chore: choreId, on: date, by: creditTo, operationId: WidgetTapNote.operation("Chores:\(choreId):true")) } else { try await client.uncomplete(chore: choreId, on: date) }
+            if done { try await client.complete(chore: choreId, on: date, by: creditTo, operationId: WidgetTapNote.operation("Chores:\(choreId):true", for: date)) } else { try await client.uncomplete(chore: choreId, on: date) }
         }
         return .result()
     }

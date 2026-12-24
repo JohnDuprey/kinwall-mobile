@@ -75,21 +75,23 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
     }
     /// A tap that didn't save: it can be tried again at once. `keepOperation` when it may have
     /// saved (no answer), so trying again is the same operation.
-    public static func release(_ tap: String, keepOperation: Bool = false, in defaults: UserDefaults = .standard) {
+    public static func release(_ tap: String, keepOperation: Bool = false, at now: Date = .now, in defaults: UserDefaults = .standard) {
         lock.lock(); defer { lock.unlock() }
         var saving = dates(savingKey, defaults), done = dates(holdKey, defaults), ops = operations(defaults)
         saving[tap] = nil; done[tap] = nil
-        if !keepOperation { ops[tap] = nil }
+        if keepOperation { ops[tap]?.at = now } else { ops[tap] = nil }
         set(saving, savingKey, defaults); set(done, holdKey, defaults); set(ops, operationsKey, defaults)
     }
     /// The id the tap's save is sent with (a chore's `operationId`): the same until it saves or
-    /// Kinwall turns it down, so a retry after no answer can't count twice.
-    public static func operation(_ tap: String, in defaults: UserDefaults = .standard) -> String {
+    /// Kinwall turns it down, so a retry after no answer can't count twice. Only for a retry of
+    /// the same `day`'s tick while the "may have saved" line shows: after that, a tick on an
+    /// ongoing chore is a new one, not the old one again.
+    public static func operation(_ tap: String, for day: String = "", at now: Date = .now, in defaults: UserDefaults = .standard) -> String {
         lock.lock(); defer { lock.unlock() }
         var ops = operations(defaults)
-        if let id = ops[tap] { return id }
+        if let kept = ops[tap], kept.day == day, now.timeIntervalSince(kept.at) < keptFor { return kept.id }
         let id = UUID().uuidString
-        ops[tap] = id
+        ops[tap] = Operation(id: id, day: day, at: now)
         set(ops, operationsKey, defaults)
         return id
     }
@@ -124,8 +126,10 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
     private static let holdKey = "kinwall.widgetTapHolds"
     private static let savingKey = "kinwall.widgetTapSaving"
     private static let operationsKey = "kinwall.widgetTapOperations"
-    private static func operations(_ defaults: UserDefaults) -> [String: String] {
-        defaults.data(forKey: operationsKey).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+    private struct Operation: Codable { let id: String; let day: String; var at: Date }
+    private static let keptFor: TimeInterval = 5 * 60 // as long as the failure line shows
+    private static func operations(_ defaults: UserDefaults) -> [String: Operation] {
+        defaults.data(forKey: operationsKey).flatMap { try? JSONDecoder().decode([String: Operation].self, from: $0) } ?? [:]
     }
     private static let lock = NSLock()
     private static func dates(_ key: String, _ defaults: UserDefaults) -> [String: Date] {

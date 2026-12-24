@@ -198,4 +198,18 @@ import Testing
         WidgetTapNote.release("Chores:c1:true", in: defaults) // Kinwall said no
         #expect(WidgetTapNote.operation("Chores:c1:true", in: defaults) != next)
     }
+
+    @Test func aKeptOperationIsOnlyForTheRetryThatDayWhileTheLineShows() throws {
+        let defaults = try fresh("WidgetTapHoldTests.operationKept")
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let first = WidgetTapNote.operation("Chores:c1:true", for: "2026-12-24", at: t, in: defaults)
+        WidgetTapNote.release("Chores:c1:true", keepOperation: true, at: t.addingTimeInterval(20), in: defaults) // timed out
+        #expect(WidgetTapNote.operation("Chores:c1:true", for: "2026-12-24", at: t.addingTimeInterval(60), in: defaults) == first, "a retry while it says it may have saved")
+        #expect(WidgetTapNote.operation("Chores:c1:true", for: "2026-12-25", at: t.addingTimeInterval(61), in: defaults) != first,
+                "another day's tick is its own (Kinwall refuses a tick from another date)")
+        let second = WidgetTapNote.operation("Chores:c1:true", for: "2026-12-24", at: t.addingTimeInterval(62), in: defaults)
+        WidgetTapNote.release("Chores:c1:true", keepOperation: true, at: t.addingTimeInterval(80), in: defaults)
+        #expect(WidgetTapNote.operation("Chores:c1:true", for: "2026-12-24", at: t.addingTimeInterval(80 + 6 * 60), in: defaults) != second,
+                "later, a tick on an ongoing chore is a new one, not swallowed as the old")
+    }
 }
