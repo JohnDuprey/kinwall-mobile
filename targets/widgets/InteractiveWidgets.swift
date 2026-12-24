@@ -19,6 +19,8 @@ struct ChoresEntry: NotedEntry {
     var off = false
     /// What the last tap came to (WidgetTapNote).
     var note: WidgetTapNote?
+    /// Chores ticked a moment ago: they stay in their rows while the done line shows (ListEntry.held).
+    var held: Set<String> = []
     /// Smart Stack: a little while any are left (chores have no time of day to rise toward).
     var relevance: TimelineEntryRelevance? { TimelineEntryRelevance(score: off ? 0 : Float(chores.filter { !$0.isTicked }.count)) }
 }
@@ -27,7 +29,7 @@ struct ChoresProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> ChoresEntry { ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false) }
     func snapshot(for configuration: ChoresConfig, in context: Context) async -> ChoresEntry { await entry(configuration) }
     func timeline(for configuration: ChoresConfig, in context: Context) async -> Timeline<ChoresEntry> {
-        Timeline(entries: withNote("Chores", await entry(configuration)), policy: .after(.now.addingTimeInterval(30 * 60)))
+        Timeline(entries: heldInPlace(withNote("Chores", await entry(configuration))), policy: .after(.now.addingTimeInterval(30 * 60)))
     }
     private func entry(_ config: ChoresConfig) async -> ChoresEntry {
         let client = try? widgetClient()
@@ -50,7 +52,9 @@ struct ChoresProvider: AppIntentTimelineProvider {
         } else {
             member = nil; mine = config.includeAnyone ? all : all.filter { !$0.isAnyone } // everyone
         }
-        return ChoresEntry(date: .now, day: day, chores: mine.sorted { !$0.isTicked && $1.isTicked }, member: member, signedOut: false, demo: demo)
+        let held = WidgetTapNote.held() // ticked a moment ago: still sorted with the open ones (ChoresEntry.held)
+        let down = { (c: ChoreDay) in c.isTicked && !held.contains("Chores:\(c.id):true") }
+        return ChoresEntry(date: .now, day: day, chores: mine.sorted { !down($0) && down($1) }, member: member, signedOut: false, demo: demo)
     }
 }
 
@@ -133,6 +137,9 @@ struct ChoresView: View {
         let needsApp = !chore.isTicked && ((chore.checklist.map { !$0.isFinished } ?? false) || (chore.isAnyone && person == nil))
         if entry.demo {
             Link(destination: URL(string: "family.kinwall.app:/open?to=chores")!) { label } // sample data: ticking happens in the demo itself
+        } else if chore.isTicked && entry.held.contains("Chores:\(chore.id):true") {
+            // Ticked a moment ago, held in place: a second tap here is the same tick, sent once.
+            Button(intent: ToggleChoreIntent(choreId: chore.id, date: entry.day, done: true, creditTo: chore.memberId ?? person, title: chore.title)) { label }.buttonStyle(.plain)
         } else if needsApp {
             Link(destination: URL(string: "family.kinwall.app:/open?to=chores&done=\(chore.id)")!) { label }
         } else {
@@ -153,13 +160,16 @@ struct ListEntry: NotedEntry {
     var off = false
     /// What the last tap came to (WidgetTapNote).
     var note: WidgetTapNote?
+    /// Items ticked a moment ago: they stay in their rows, ticked, while the done line shows, so
+    /// the rows below don't move up under a quick second tap.
+    var held: Set<String> = []
 }
 
 struct ListProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> ListEntry { ListEntry(date: .now, list: nil, signedOut: false) }
     func snapshot(for configuration: ListConfig, in context: Context) async -> ListEntry { await entry(configuration) }
     func timeline(for configuration: ListConfig, in context: Context) async -> Timeline<ListEntry> {
-        Timeline(entries: withNote("List", await entry(configuration)), policy: .after(.now.addingTimeInterval(30 * 60)))
+        Timeline(entries: heldInPlace(withNote("List", await entry(configuration))), policy: .after(.now.addingTimeInterval(30 * 60)))
     }
     private func entry(_ config: ListConfig) async -> ListEntry {
         guard let client = try? widgetClient() else {
@@ -167,11 +177,21 @@ struct ListProvider: AppIntentTimelineProvider {
         }
         if await !client.features().lists { return ListEntry(date: .now, list: nil, signedOut: false, off: true) }
         var id = config.list
-        if id == nil { id = (try? await FamilyList.groceries(in: client.lists()))?.id } // default: Groceries
+        if id == nil { id = lastRead("List.default", try? await FamilyList.groceries(in: client.lists())?.id) } // default: Groceries, kept for offline
         guard let id, let detail = lastRead("List.\(id)", try? await client.list(id)) else { return ListEntry(date: .now, list: nil, signedOut: false) }
         return ListEntry(date: .now, list: detail, signedOut: false)
     }
 }
+
+/// The rows held in place (WidgetTapNote.held) on the entry with the done line, not on the one after it.
+func heldInPlace<Entry: HeldEntry>(_ entries: [Entry]) -> [Entry] {
+    var entries = entries
+    if !entries.isEmpty { entries[0].held = WidgetTapNote.held() }
+    return entries
+}
+protocol HeldEntry { var held: Set<String> { get set } }
+extension ListEntry: HeldEntry {}
+extension ChoresEntry: HeldEntry {}
 
 struct ListWidget: Widget {
     var body: some WidgetConfiguration {
@@ -190,13 +210,14 @@ struct ListWidgetView: View {
 
     var body: some View {
         if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
-            let open = list.items.filter { !$0.done }
+            let open = list.items.filter { !$0.done || entry.held.contains("List:\($0.id):true") } // the rows
+            let left = list.items.filter { !$0.done }.count
             let limit = (family == .systemLarge ? 9 : 6) - (entry.note == nil ? 0 : 1)
             VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 6) {
                 HStack {
                     Text("\(list.list.emoji ?? "") \(list.list.name)".uppercased()).font(.caption.weight(.heavy)).foregroundStyle(Palette.accent).lineLimit(1)
                     Spacer()
-                    Text(open.isEmpty ? "All done 🎉" : "\(open.count) left").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(left == 0 ? "All done 🎉" : "\(left) left").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         .invalidatableContent() // dimmed while a tap is saving
                 }
                 if open.isEmpty { EmptyNote(icon: "checkmark.circle", text: "Nothing left on \(list.list.name)") }
@@ -217,6 +238,9 @@ struct ListWidgetView: View {
                     }
                     if entry.demo {
                         Link(destination: URL(string: "family.kinwall.app:/open?to=lists")!) { label(false) } // sample data: ticking happens in the demo itself
+                    } else if item.done {
+                        // Ticked a moment ago, held in place: a second tap here is the same tick, sent once.
+                        Button(intent: ToggleItemIntent(listId: list.list.id, itemId: item.id, done: true, title: item.title)) { label(true) }.buttonStyle(.plain)
                     } else {
                         Toggle(isOn: false, intent: ToggleItemIntent(listId: list.list.id, itemId: item.id, done: true, title: item.title)) { Text(item.title) }
                             .toggleStyle(TickToggleStyle(label: label))

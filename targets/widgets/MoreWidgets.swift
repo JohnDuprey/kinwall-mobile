@@ -17,6 +17,8 @@ struct DosesEntry: NotedEntry {
     var demo = false
     /// The family has medicines off (reminders off, or the Health tracker off).
     var off = false
+    /// Kinwall couldn't be read: never "Nothing due", which could hide a dose that is.
+    var offline = false
     var hidden = FocusSettings.current()?.hideHealth == true
     /// What the last Taken came to (WidgetTapNote).
     var note: WidgetTapNote?
@@ -50,12 +52,11 @@ struct DosesProvider: AppIntentTimelineProvider {
             return Demo.isOn ? DosesEntry(date: .now, doses: DemoFamily.dueDoses().doses, members: DemoFamily.members, showNames: false, demo: true)
                 : DosesEntry(date: .now, doses: [], members: [], showNames: false, signedOut: true)
         }
-        async let on = client.medicinesOn()
-        async let due = client.dueDoses() // 404 while the family has medicines off
         async let members = client.members()
-        if await !on { return DosesEntry(date: .now, doses: [], members: [], showNames: false, off: true) }
-        let d = try? await due
-        return DosesEntry(date: .now, doses: d?.doses ?? [], members: (try? await members) ?? [], showNames: config.showNames && d?.names == true)
+        let d: DueDoses?
+        do { d = try await client.dueNow() } catch { return DosesEntry(date: .now, doses: [], members: [], showNames: false, offline: true) }
+        guard let d else { return DosesEntry(date: .now, doses: [], members: [], showNames: false, off: true) }
+        return DosesEntry(date: .now, doses: d.doses, members: (try? await members) ?? [], showNames: config.showNames && d.names)
     }
 }
 
@@ -78,13 +79,13 @@ struct TakeNowView: View {
         let first = entry.doses.first
         switch family {
         case .accessoryInline:
-            Text(first.map { "💊 \(entry.who($0)) · take now" } ?? (entry.off ? "💊 Off" : "💊 Nothing due"))
+            Text(first.map { "💊 \(entry.who($0)) · take now" } ?? (entry.off ? "💊 Off" : entry.offline ? "💊 Can't reach Kinwall" : "💊 Nothing due"))
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
                 VStack(spacing: 0) {
                     Image(systemName: "pills.fill").font(.caption)
-                    Text(entry.off ? "Off" : "\(entry.doses.count)").font(entry.off ? .caption.weight(.bold) : .title3.weight(.bold)).widgetAccentable()
+                    Text(entry.off ? "Off" : entry.offline ? "–" : "\(entry.doses.count)").font(entry.off ? .caption.weight(.bold) : .title3.weight(.bold)).widgetAccentable()
                 }
             }
         case .accessoryRectangular:
@@ -95,12 +96,12 @@ struct TakeNowView: View {
                     Text(entry.doses.count > 1 ? "\(entry.what(first)) · +\(entry.doses.count - 1) more" : entry.what(first)).font(.caption).lineLimit(1).privacySensitive()
                 } else {
                     Text("💊 Take now").font(.caption.weight(.semibold))
-                    Text(entry.signedOut ? "Open Kinwall to sign in" : entry.off ? "Turned off in Kinwall" : "Nothing due").font(.headline)
+                    Text(entry.signedOut ? "Open Kinwall to sign in" : entry.off ? "Turned off in Kinwall" : entry.offline ? "Can't reach Kinwall" : "Nothing due").font(.headline)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
-            if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.off { ProblemView(problem: .medicineOff) } else {
+            if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.off { ProblemView(problem: .medicineOff) } else if entry.offline { ProblemView(problem: .offline) } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("💊 TAKE NOW").font(.caption.weight(.heavy)).foregroundStyle(Palette.accent)
                     if let first {
@@ -150,7 +151,7 @@ struct MarkDoseIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         let dose = DueDose(medicationId: medicationId, memberId: "", date: date, time: time, dueAt: "", name: nil, dose: nil)
         let act = KinwallClient.DoseAction(rawValue: action) ?? .taken
-        await noting("TakeNow", "That dose", done: act == .snooze ? "Snoozed for 10 minutes." : "Marked taken.") {
+        await noting("TakeNow", "That dose", tap: "TakeNow:\(medicationId):\(date):\(time):\(action)", done: act == .snooze ? "Snoozed for 10 minutes." : "Marked taken.") {
             try await widgetClient().mark(dose, act)
         }
         return .result()
@@ -165,6 +166,8 @@ struct ClockEntry: TimelineEntry {
     let date: Date
     let next: BoardEvent?
     var demo = false
+    /// Signed out, or Kinwall couldn't be read: said under the clock, never "Nothing more today".
+    var problem: BoardEntry.Problem?
 }
 
 struct ClockProvider: TimelineProvider {
@@ -175,13 +178,17 @@ struct ClockProvider: TimelineProvider {
         Task {
             var board: Board?
             var demo = false
-            if let client = try? widgetClient() { board = try? await client.board(days: 1) } else if Demo.isOn { board = Sample.board; demo = true }
+            var problem: BoardEntry.Problem?
+            if let client = try? widgetClient() {
+                board = try? await client.board(days: 1)
+                if board == nil { problem = .offline }
+            } else if Demo.isOn { board = Sample.board; demo = true } else { problem = .signedOut }
             let start = Calendar.current.dateInterval(of: .minute, for: .now)?.start ?? .now
             let entries = (0..<60).map { i -> ClockEntry in
                 let at = start.addingTimeInterval(Double(i) * 60)
-                return ClockEntry(date: at, next: board?.nowAndNext(at: at).next, demo: demo)
+                return ClockEntry(date: at, next: board?.nowAndNext(at: at).next, demo: demo, problem: problem)
             }
-            completion(Timeline(entries: entries, policy: .atEnd))
+            completion(Timeline(entries: entries, policy: problem == .offline ? .after(.now.addingTimeInterval(15 * 60)) : .atEnd)) // offline: look again sooner
         }
     }
 }
@@ -213,6 +220,9 @@ struct StandByClockView: View {
                 } else {
                     Text(next.timeText).font(.caption).foregroundStyle(.secondary)
                 }
+            } else if let problem = entry.problem {
+                Label(problem == .signedOut ? "Open Kinwall to sign in" : "Can't reach Kinwall right now", systemImage: problem == .signedOut ? "person.crop.circle.badge.questionmark" : "wifi.slash")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             } else {
                 Text("Nothing more today").font(.caption).foregroundStyle(.secondary)
             }

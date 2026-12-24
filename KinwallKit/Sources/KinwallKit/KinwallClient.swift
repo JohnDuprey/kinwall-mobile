@@ -112,6 +112,16 @@ public struct KinwallClient: Sendable {
     // MARK: Medicines (404 while the family has them off)
 
     public func dueDoses() async throws -> DueDoses { try await send("GET", "api/medications/due") }
+    /// What Take now shows: the doses due, or nil while the family has medicines off. Throws when
+    /// Kinwall can't be read, so a failed read never looks like nothing due (medicinesOn() alone
+    /// says on when offline).
+    public func dueNow() async throws -> DueDoses? {
+        async let settings = try? settings()
+        do {
+            let due = try await dueDoses()
+            return await settings?.medicinesOn == false ? nil : due
+        } catch let e as APIError where e.status == 404 { return nil } // medicines off (an older server says only this)
+    }
     public enum DoseAction: String, Encodable, Sendable { case taken, skipped, snooze }
     /// Taken, skipped, or snoozed 10 minutes (only while it's due).
     public func mark(_ dose: DueDose, _ action: DoseAction) async throws {

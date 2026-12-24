@@ -166,9 +166,11 @@ struct MedsProvider: TimelineProvider {
     private func load() async -> MedsEntry {
         guard let connection = try? SharedKeychain.widgetStore.load() else { return MedsEntry(date: .now, doses: nil) }
         let client = KinwallClient(connection)
-        let off = await !client.medicinesOn()
-        let doses = off ? [] : (try? await client.dueDoses())?.doses.map(\.withoutMedicineNames)
-        return MedsEntry(date: .now, doses: doses, off: off)
+        // Unread (offline) stays nil, "Open to refresh", never "Nothing due" (KinwallClient.dueNow).
+        do {
+            let due = try await client.dueNow()
+            return MedsEntry(date: .now, doses: due?.doses.map(\.withoutMedicineNames) ?? [], off: due == nil)
+        } catch { return MedsEntry(date: .now, doses: nil) }
     }
 }
 

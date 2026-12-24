@@ -110,9 +110,12 @@ func familyName(_ f: WidgetFamily) -> String {
         for f: WidgetFamily in [.systemSmall, .accessoryRectangular, .accessoryCircular, .accessoryInline] {
             shot("TakeNow", f) { TakeNowView(entry: DosesEntry(date: .now, doses: Demo.dueDoses().doses, members: Demo.members, showNames: true, demo: true, hidden: false)).modifier(DemoBadge(on: true)) }
             shot("TakeNow-none", f) { TakeNowView(entry: DosesEntry(date: .now, doses: [], members: Demo.members, showNames: false, hidden: false)) }
+            shot("TakeNow-offline", f) { TakeNowView(entry: DosesEntry(date: .now, doses: [], members: [], showNames: false, offline: true, hidden: false)) }
         }
         shot("Clock", .systemSmall) { StandByClockView(entry: ClockEntry(date: .now, next: board.nowAndNext(at: .now).next)) }
         shot("Clock-none", .systemSmall) { StandByClockView(entry: ClockEntry(date: .now, next: nil)) }
+        shot("Clock-offline", .systemSmall) { StandByClockView(entry: ClockEntry(date: .now, next: nil, problem: .offline)) }
+        shot("Clock-signedOut", .systemSmall) { StandByClockView(entry: ClockEntry(date: .now, next: nil, problem: .signedOut)) }
         shot("Today", .systemLarge, dark: true) { TodayView(entry: full).modifier(DemoBadge(on: true)) }
 
         typealias A = KinwallActivityAttributes

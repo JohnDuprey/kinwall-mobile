@@ -92,7 +92,7 @@ struct ToggleChoreIntent: AppIntent {
     }
     func perform() async throws -> some IntentResult {
         let name = title ?? "That chore"
-        await noting("Chores", name, done: done ? "Ticked off \(name)." : "\(name) isn't ticked anymore.") {
+        await noting("Chores", name, tap: "Chores:\(choreId):\(done)", done: done ? "Ticked off \(name)." : "\(name) isn't ticked anymore.") {
             let client = try widgetClient()
             if done { try await client.complete(chore: choreId, on: date, by: creditTo) } else { try await client.uncomplete(chore: choreId, on: date) }
         }
@@ -113,7 +113,7 @@ struct ToggleItemIntent: AppIntent {
     init(listId: String, itemId: String, done: Bool, title: String) { self.listId = listId; self.itemId = itemId; self.done = done; self.title = title }
     func perform() async throws -> some IntentResult {
         let name = title ?? "That item"
-        await noting("List", name, done: "Ticked off \(name).") { try await widgetClient().setDone(done, item: itemId, in: listId) }
+        await noting("List", name, tap: "List:\(itemId):\(done)", done: "Ticked off \(name).") { try await widgetClient().setDone(done, item: itemId, in: listId) }
         return .result()
     }
 }
@@ -124,11 +124,15 @@ struct ToggleItemIntent: AppIntent {
 /// at once and iOS dims what's waiting (invalidatableContent) while this runs; then the widget
 /// redraws from Kinwall with a short "done" line, or, when the save failed, with the tick taken
 /// back (Kinwall's own state) and the reason under it. Never throws: the reason is the answer.
-func noting(_ kind: String, _ what: String, done: String, _ save: () async throws -> Void) async {
+/// `tap` names what it writes: the same tap again while that one is on hold (a double tap) isn't sent.
+func noting(_ kind: String, _ what: String, tap: String, done: String, _ save: () async throws -> Void) async {
+    guard WidgetTapNote.claim(tap) else { return }
     do {
         try await save()
+        WidgetTapNote.hold(tap)
         WidgetTapNote.save(WidgetTapNote(kind: kind, line: done, failed: false))
     } catch {
+        WidgetTapNote.release(tap)
         WidgetTapNote.save(WidgetTapNote(kind: kind, line: WidgetTapNote.failure(error, doing: what), failed: true))
     }
 }

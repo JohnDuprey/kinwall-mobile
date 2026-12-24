@@ -210,7 +210,7 @@ struct TempCheckAnswerIntent: AppIntent {
         case "followup": answer.followup = .init(outcome: value)
         default: answer.drained = value
         }
-        await noting("CheckIn", "Your answer", done: "Saved.") { try await widgetClient().answer(member, answer) }
+        await noting("CheckIn", "Your answer", tap: "CheckIn:\(member):\(field):\(value)", done: "Saved.") { try await widgetClient().answer(member, answer) }
         WidgetCenter.shared.reloadTimelines(ofKind: "Battery") // the battery reads sleep, feelings and drained
         return .result()
     }

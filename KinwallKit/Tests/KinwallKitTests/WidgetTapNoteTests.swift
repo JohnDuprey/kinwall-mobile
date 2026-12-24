@@ -51,3 +51,26 @@ import Testing
         #expect(open.ticked(true).title == "Dishes" && open.ticked(true).points == 3)
     }
 }
+
+@Suite struct WidgetTapHoldTests {
+    @Test func aDoubleTapSavesOnceAndAnotherRowStillSaves() throws {
+        let defaults = try #require(UserDefaults(suiteName: "WidgetTapHoldTests.double"))
+        defaults.removePersistentDomain(forName: "WidgetTapHoldTests.double")
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        #expect(WidgetTapNote.claim("List:i1:true", at: t, in: defaults))
+        #expect(!WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(0.04), in: defaults), "the system's double tap: one write")
+        #expect(WidgetTapNote.claim("List:i2:true", at: t.addingTimeInterval(0.4), in: defaults), "a quick tap on another row")
+        #expect(WidgetTapNote.held(at: t.addingTimeInterval(1), in: defaults) == ["List:i1:true", "List:i2:true"])
+        #expect(WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(9), in: defaults), "free again once the done line has gone")
+    }
+
+    @Test func aTapThatDidntSaveCanBeTriedAgainAtOnce() throws {
+        let defaults = try #require(UserDefaults(suiteName: "WidgetTapHoldTests.failed"))
+        defaults.removePersistentDomain(forName: "WidgetTapHoldTests.failed")
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        #expect(WidgetTapNote.claim("Chores:c1:true", at: t, in: defaults))
+        WidgetTapNote.release("Chores:c1:true", in: defaults)
+        #expect(WidgetTapNote.held(at: t, in: defaults).isEmpty)
+        #expect(WidgetTapNote.claim("Chores:c1:true", at: t.addingTimeInterval(1), in: defaults))
+    }
+}
