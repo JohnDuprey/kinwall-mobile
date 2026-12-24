@@ -130,4 +130,72 @@ import Testing
         await snooze.value
         #expect(await log.items == ["other dose", "taken", "snooze"], "Snooze waits for Taken; another dose doesn't")
     }
+
+    func fresh(_ name: String) throws -> UserDefaults {
+        let d = try #require(UserDefaults(suiteName: name)); d.removePersistentDomain(forName: name); return d
+    }
+
+    @Test func aThenBThenAOnOneSubjectAllSaveWhenEachSavedQuickly() throws {
+        let defaults = try fresh("WidgetTapHoldTests.abaFast")
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        #expect(WidgetTapNote.claim("TakeNow:med1:2026-12-24:08:00:taken", subject: "TakeNow:med1:2026-12-24:08:00", at: t, in: defaults))
+        WidgetTapNote.hold("TakeNow:med1:2026-12-24:08:00:taken", at: t.addingTimeInterval(0.5), in: defaults)
+        #expect(WidgetTapNote.claim("TakeNow:med1:2026-12-24:08:00:snooze", subject: "TakeNow:med1:2026-12-24:08:00", at: t.addingTimeInterval(1), in: defaults))
+        WidgetTapNote.hold("TakeNow:med1:2026-12-24:08:00:snooze", at: t.addingTimeInterval(1.5), in: defaults)
+        #expect(WidgetTapNote.claim("TakeNow:med1:2026-12-24:08:00:taken", subject: "TakeNow:med1:2026-12-24:08:00", at: t.addingTimeInterval(2), in: defaults),
+                "Taken again after Snooze is a new answer, not a double tap")
+        #expect(WidgetTapNote.held(at: t.addingTimeInterval(2.1), in: defaults) == ["TakeNow:med1:2026-12-24:08:00:taken"])
+        #expect(!WidgetTapNote.claim("TakeNow:med1:2026-12-24:08:00:taken", subject: "TakeNow:med1:2026-12-24:08:00", at: t.addingTimeInterval(2.05), in: defaults),
+                "a repeat of the latest is still a double tap")
+    }
+
+    @Test func aThenBThenAOnOneSubjectAllSaveWhileTheFirstIsStillOut() throws {
+        let defaults = try fresh("WidgetTapHoldTests.abaSlow")
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        #expect(WidgetTapNote.claim("CheckIn:m1:sleep:good", at: t, in: defaults)) // slow: still saving
+        #expect(WidgetTapNote.claim("CheckIn:m1:sleep:poor", at: t.addingTimeInterval(1), in: defaults))
+        #expect(WidgetTapNote.claim("CheckIn:m1:sleep:good", at: t.addingTimeInterval(2), in: defaults), "the third answer is sent, after the second")
+        #expect(!WidgetTapNote.claim("CheckIn:m1:sleep:good", at: t.addingTimeInterval(2.04), in: defaults))
+        #expect(WidgetTapNote.claim("CheckIn:m1:feelings:happy", at: t.addingTimeInterval(2.1), in: defaults), "another question isn't touched")
+        #expect(WidgetTapNote.held(at: t.addingTimeInterval(3), in: defaults) == ["CheckIn:m1:sleep:good", "CheckIn:m1:feelings:happy"])
+    }
+
+    @Test func anOverriddenSaveThatReturnsLateHoldsNothing() throws {
+        let defaults = try fresh("WidgetTapHoldTests.superseded")
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        #expect(WidgetTapNote.claim("Chores:c1:true", at: t, in: defaults))
+        #expect(WidgetTapNote.claim("Chores:c1:false", at: t.addingTimeInterval(1), in: defaults))
+        WidgetTapNote.hold("Chores:c1:true", at: t.addingTimeInterval(2), in: defaults) // the tick's answer arrives after the untick was tapped
+        #expect(WidgetTapNote.held(at: t.addingTimeInterval(3), in: defaults) == ["Chores:c1:false"])
+    }
+
+    @Test func aQueuedTapKeepsItsClaimWhenItsTurnComes() throws {
+        let defaults = try fresh("WidgetTapHoldTests.queued")
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        #expect(WidgetTapNote.claim("List:i1:true", at: t, in: defaults))
+        #expect(WidgetTapNote.refresh("List:i1:true", at: t.addingTimeInterval(25), in: defaults), "its turn, after another save on the item")
+        #expect(!WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(40), in: defaults), "still saving: not sent twice")
+        #expect(WidgetTapNote.claim("List:i1:false", at: t.addingTimeInterval(41), in: defaults))
+        #expect(!WidgetTapNote.refresh("List:i1:true", at: t.addingTimeInterval(42), in: defaults), "overridden by a later tap")
+    }
+
+    @Test func aSaveWithNoAnswerMaySaveAndItsRetryIsTheSameOperation() throws {
+        let line = WidgetTapNote.failure(APIError.timedOut, doing: "Feed the fish")
+        #expect(line.contains("may have saved") && !line.contains("didn't save"), "never claim it didn't save")
+        #expect(WidgetTapNote.failure(APIError.unreachable, doing: "Feed the fish").contains("didn't save"), "no connection at all: it wasn't sent")
+        #expect(APIError.noAnswer(URLError(.timedOut)) == .timedOut)
+        #expect(APIError.noAnswer(URLError(.networkConnectionLost)) == .timedOut, "lost after sending: may have landed")
+        #expect(APIError.noAnswer(URLError(.notConnectedToInternet)) == .unreachable)
+
+        let defaults = try fresh("WidgetTapHoldTests.operation")
+        let first = WidgetTapNote.operation("Chores:c1:true", in: defaults)
+        WidgetTapNote.release("Chores:c1:true", keepOperation: true, in: defaults) // timed out
+        #expect(WidgetTapNote.operation("Chores:c1:true", in: defaults) == first, "the retry can't count twice")
+        #expect(first.range(of: "^[A-Za-z0-9_-]{1,100}$", options: .regularExpression) != nil, "as the server accepts")
+        WidgetTapNote.hold("Chores:c1:true", in: defaults)
+        #expect(WidgetTapNote.operation("Chores:c1:true", in: defaults) != first, "saved: the next tick is a new one")
+        let next = WidgetTapNote.operation("Chores:c1:true", in: defaults)
+        WidgetTapNote.release("Chores:c1:true", in: defaults) // Kinwall said no
+        #expect(WidgetTapNote.operation("Chores:c1:true", in: defaults) != next)
+    }
 }

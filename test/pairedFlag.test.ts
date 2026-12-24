@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readPaired, writePaired } from '../src/pairedFlag.ts'
+import { pairedStores, readPaired, writePaired } from '../src/pairedFlag.ts'
 import type { Box } from '../src/removeLater.ts'
 
 const box = (v: string | null = null, failSet = false) => {
@@ -29,4 +29,23 @@ test('a full sign-in or sign-out clears it in both places', async () => {
   assert.equal(await readPaired(appOnly, shared), false)
   await writePaired(true, appOnly, shared)
   assert.deepEqual([appOnly.v, shared.v], ['1', null])
+})
+
+test('without the native module there is one item: pairing keeps it', async () => {
+  const items = new Map<string, string>()
+  const secure = {
+    getItemAsync: async (k: string) => items.get(k) ?? null,
+    setItemAsync: async (k: string, v: string) => { items.set(k, v) },
+    deleteItemAsync: async (k: string) => { items.delete(k) },
+  }
+  const { appOnly, legacy } = pairedStores(null, secure)
+  await writePaired(true, appOnly, legacy)
+  assert.equal(await readPaired(appOnly, legacy), true, 'not set and then deleted again')
+  await writePaired(false, appOnly, legacy)
+  assert.equal(await readPaired(appOnly, legacy), false)
+})
+
+test("clearing it never throws, so a sign-out's later steps still run", async () => {
+  const broken = { get: async () => '1', set: async () => { throw new Error('keychain') } }
+  await writePaired(false, broken, broken) // resolves
 })

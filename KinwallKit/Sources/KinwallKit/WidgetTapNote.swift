@@ -20,6 +20,7 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
     /// The words for a tap that didn't save: the server's own reason, else (no answer) a plain retry.
     public static func failure(_ error: Error, doing what: String) -> String {
         if let e = error as? APIError, e.status != 0 { return "\(what) didn't save. Kinwall said: \(e.message)" }
+        if let e = error as? APIError, e == .timedOut { return "Kinwall was slow to answer, so \(what) may have saved. Check it here before trying again." }
         return "\(what) didn't save. Can't reach Kinwall right now, so try again."
     }
 
@@ -37,28 +38,62 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
     /// place) doesn't send it again; a tap on another row does. It stays claimed until its save
     /// returns (hold or release), however slow, and is free again once the done line goes. A save
     /// whose process died never returns: its claim lapses after `savingFor`.
-    public static func claim(_ tap: String, at now: Date = .now, in defaults: UserDefaults = .standard) -> Bool {
+    ///
+    /// `tap` is `subject:value` (`subject` defaults to all before the last colon). A tap claims its
+    /// subject: the subject's other values are dropped, so only a repeat of the latest value is a
+    /// double tap, and a, b, a on one thing sends all three.
+    public static func claim(_ tap: String, subject: String? = nil, at now: Date = .now, in defaults: UserDefaults = .standard) -> Bool {
         lock.lock(); defer { lock.unlock() }
         if live(defaults, now)[tap] != nil { return false }
+        let others = { (key: String) in key != tap && key.hasPrefix((subject ?? Self.subject(of: tap)) + ":") }
+        var saving = dates(savingKey, defaults).filter { !others($0.key) }
+        saving[tap] = now
+        set(saving, savingKey, defaults)
+        set(dates(holdKey, defaults).filter { !others($0.key) }, holdKey, defaults)
+        set(operations(defaults).filter { !others($0.key) }, operationsKey, defaults)
+        return true
+    }
+    /// A tap's turn came after waiting for the saves before it (TapLine): its claim starts again,
+    /// so it can't lapse while it waited. False when a later tap on the same thing took over.
+    public static func refresh(_ tap: String, at now: Date = .now, in defaults: UserDefaults = .standard) -> Bool {
+        lock.lock(); defer { lock.unlock() }
         var saving = dates(savingKey, defaults)
+        guard saving[tap] != nil else { return false }
         saving[tap] = now
         set(saving, savingKey, defaults)
         return true
     }
-    /// Its save returned: hold it from now (the row stays in place for the whole done line).
+    /// Its save returned: hold it from now (the row stays in place for the whole done line),
+    /// unless a later tap on the same thing took over meanwhile.
     public static func hold(_ tap: String, at now: Date = .now, in defaults: UserDefaults = .standard) {
         lock.lock(); defer { lock.unlock() }
-        var saving = dates(savingKey, defaults), done = dates(holdKey, defaults)
+        var saving = dates(savingKey, defaults), done = dates(holdKey, defaults), ops = operations(defaults)
+        ops[tap] = nil; set(ops, operationsKey, defaults)
+        guard saving[tap] != nil else { return }
         saving[tap] = nil; done[tap] = now
         set(saving, savingKey, defaults); set(done, holdKey, defaults)
     }
-    /// A tap that didn't save: it can be tried again at once.
-    public static func release(_ tap: String, in defaults: UserDefaults = .standard) {
+    /// A tap that didn't save: it can be tried again at once. `keepOperation` when it may have
+    /// saved (no answer), so trying again is the same operation.
+    public static func release(_ tap: String, keepOperation: Bool = false, in defaults: UserDefaults = .standard) {
         lock.lock(); defer { lock.unlock() }
-        var saving = dates(savingKey, defaults), done = dates(holdKey, defaults)
+        var saving = dates(savingKey, defaults), done = dates(holdKey, defaults), ops = operations(defaults)
         saving[tap] = nil; done[tap] = nil
-        set(saving, savingKey, defaults); set(done, holdKey, defaults)
+        if !keepOperation { ops[tap] = nil }
+        set(saving, savingKey, defaults); set(done, holdKey, defaults); set(ops, operationsKey, defaults)
     }
+    /// The id the tap's save is sent with (a chore's `operationId`): the same until it saves or
+    /// Kinwall turns it down, so a retry after no answer can't count twice.
+    public static func operation(_ tap: String, in defaults: UserDefaults = .standard) -> String {
+        lock.lock(); defer { lock.unlock() }
+        var ops = operations(defaults)
+        if let id = ops[tap] { return id }
+        let id = UUID().uuidString
+        ops[tap] = id
+        set(ops, operationsKey, defaults)
+        return id
+    }
+    static func subject(of tap: String) -> String { tap.lastIndex(of: ":").map { String(tap[..<$0]) } ?? tap }
     /// The taps saving or on hold now: their rows stay where they were, ticked, so the rows below
     /// don't move up under a second tap.
     public static func held(at now: Date = .now, in defaults: UserDefaults = .standard) -> Set<String> {
@@ -88,11 +123,15 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
     static let savingFor: TimeInterval = 30
     private static let holdKey = "kinwall.widgetTapHolds"
     private static let savingKey = "kinwall.widgetTapSaving"
+    private static let operationsKey = "kinwall.widgetTapOperations"
+    private static func operations(_ defaults: UserDefaults) -> [String: String] {
+        defaults.data(forKey: operationsKey).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+    }
     private static let lock = NSLock()
     private static func dates(_ key: String, _ defaults: UserDefaults) -> [String: Date] {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([String: Date].self, from: $0) } ?? [:]
     }
-    private static func set(_ all: [String: Date], _ key: String, _ defaults: UserDefaults) {
+    private static func set<V: Encodable>(_ all: [String: V], _ key: String, _ defaults: UserDefaults) {
         defaults.set(try? JSONEncoder().encode(all), forKey: key)
     }
     /// Saving (within savingFor) or saved (within doneFor).

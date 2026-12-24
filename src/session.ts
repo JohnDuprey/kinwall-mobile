@@ -8,16 +8,14 @@ import { clearAppearance } from './theme'
 import { reloadWidgets } from './widgets'
 import { clearNativePush } from './nativePush'
 import { clearActivityPush, endAllActivities } from './liveActivities'
-import { readPaired, writePaired } from './pairedFlag'
+import { pairedStores, readPaired, writePaired } from './pairedFlag'
 import KinwallNative from '../modules/kinwall-native'
 
 // How this device is signed in to the household: OAuth tokens (kept fresh here), or a paired
 // key the web app holds itself. Null means "show the sign-in screen".
 export type Session = { mode: 'oauth'; tokens: Tokens } | { mode: 'paired' } | { mode: 'demo' } | null
 
-const PAIRED = 'signedInWithPairing'
-const paired = { get: () => (KinwallNative ? KinwallNative.keychainGet('family.kinwall.paired', false) : SecureStore.getItemAsync(PAIRED)), set: (v: string | null) => (KinwallNative ? KinwallNative.keychainSet('family.kinwall.paired', false, v) : v ? SecureStore.setItemAsync(PAIRED, v) : SecureStore.deleteItemAsync(PAIRED)) }
-const legacyPaired = { get: () => SecureStore.getItemAsync(PAIRED), set: () => SecureStore.deleteItemAsync(PAIRED) }
+const { appOnly: paired, legacy: legacyPaired } = pairedStores(KinwallNative, SecureStore)
 
 export async function loadSession(server: string): Promise<Session> {
   const tokens = await loadTokens()

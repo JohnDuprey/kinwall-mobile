@@ -97,7 +97,7 @@ struct ToggleChoreIntent: AppIntent {
         let name = title ?? "That chore"
         await noting("Chores", name, on: "Chores:\(choreId)", value: "\(done)", done: done ? "Ticked off \(name)." : "\(name) isn't ticked anymore.") {
             let client = try widgetClient()
-            if done { try await client.complete(chore: choreId, on: date, by: creditTo) } else { try await client.uncomplete(chore: choreId, on: date) }
+            if done { try await client.complete(chore: choreId, on: date, by: creditTo, operationId: WidgetTapNote.operation("Chores:\(choreId):true")) } else { try await client.uncomplete(chore: choreId, on: date) }
         }
         return .result()
     }
@@ -129,20 +129,23 @@ struct ToggleItemIntent: AppIntent {
 /// back (Kinwall's own state) and the reason under it. Never throws: the reason is the answer.
 /// `subject` names what it writes to and `value` what it writes: the same tap again while that one
 /// is on hold (a double tap) isn't sent, and says "Still saving…" while the first is still out; a
-/// different tap on the same subject (Taken, then Snooze) waits for the one before (TapLine).
+/// different tap on the same subject (Taken, then Snooze) takes the subject over (a, b, a sends
+/// all three) and waits for the one before (TapLine). With no answer in time it may have saved:
+/// the note says so, and a retry reuses the operation id.
 func noting(_ kind: String, _ what: String, on subject: String, value: String, done: String, _ save: () async throws -> Void) async {
     let tap = "\(subject):\(value)"
-    guard WidgetTapNote.claim(tap) else {
+    guard WidgetTapNote.claim(tap, subject: subject) else {
         if WidgetTapNote.isSaving(tap) { WidgetTapNote.save(WidgetTapNote(kind: kind, line: WidgetTapNote.stillSaving(what), failed: false)) }
         return
     }
     await TapLine.shared.enter(subject)
+    _ = WidgetTapNote.refresh(tap) // its turn: the wait doesn't count against its claim
     do {
         try await save()
         WidgetTapNote.hold(tap)
         WidgetTapNote.save(WidgetTapNote(kind: kind, line: done, failed: false))
     } catch {
-        WidgetTapNote.release(tap)
+        WidgetTapNote.release(tap, keepOperation: (error as? APIError) == .timedOut) // may have saved: a retry is the same operation
         WidgetTapNote.save(WidgetTapNote(kind: kind, line: WidgetTapNote.failure(error, doing: what), failed: true))
     }
     await TapLine.shared.leave(subject)

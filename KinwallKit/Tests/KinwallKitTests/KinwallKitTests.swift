@@ -55,6 +55,14 @@ func stubSession() -> URLSession {
         #expect(body == ["date": "2026-09-26", "memberId": "m2"])
     }
 
+    @Test func aWidgetTickSendsItsOperationSoARetryCountsOnce() async throws {
+        StubProtocol.seen = []
+        StubProtocol.handler = { _ in (200, Data("{}".utf8)) }
+        try await KinwallClient(baseURL: base, key: "k", session: stubSession()).complete(chore: "c1", on: "2026-09-26", by: "m2", operationId: "w1")
+        let body = try JSONSerialization.jsonObject(with: try #require(StubProtocol.seen.first).httpBody ?? Data()) as? [String: String]
+        #expect(body == ["date": "2026-09-26", "memberId": "m2", "operationId": "w1"])
+    }
+
     @Test func aTickWaitingForAParentIsPending() async throws {
         StubProtocol.handler = { req in
             req.httpMethod == "POST" ? (200, Data(#"{"ok":true,"pending":true}"#.utf8))

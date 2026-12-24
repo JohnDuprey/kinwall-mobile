@@ -55,9 +55,16 @@ import Testing
         let cache = LastRead(d)
         _ = cache.value("Chores.2026-12-24", for: ours, ["c1"])
         #expect(Locked().isUnreadable)
+        struct Garbled: ConnectionStore { // the item reads, but isn't a sign-in
+            func load() throws -> Connection? { try JSONDecoder().decode(Connection.self, from: Data("{}".utf8)) }
+            func save(_ connection: Connection) throws {}
+            func clear() throws {}
+        }
+        #expect(!Garbled().isUnreadable, "only a Keychain error is 'can't read it now'")
         #expect(!MemoryConnectionStore(ours).isUnreadable && !MemoryConnectionStore().isUnreadable)
-        #expect(cache.value("Chores.2026-12-24", from: Locked(), nil as [String]?) == ["c1"], "the rows stay")
-        #expect(cache.value("Chores.2026-12-24", from: MemoryConnectionStore(ours), nil as [String]?) == ["c1"], "and are still this sign-in's")
+        #expect(cache.value("Chores.2026-12-24", from: Locked(), nil as [String]?) == nil, "whose rows they are can't be checked: none shown")
+        #expect(cache.value("Chores.2026-12-24", from: MemoryConnectionStore(ours), nil as [String]?) == ["c1"], "but kept: this sign-in's again once readable")
+        #expect(cache.value("Chores.2026-12-24", from: Locked(), nil as [String]?) == nil, "never another family's, either")
         #expect(cache.value("Chores.2026-12-24", from: MemoryConnectionStore(), nil as [String]?) == nil, "signed out: gone")
     }
 }

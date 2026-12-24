@@ -19,12 +19,12 @@ public struct LastRead {
         return defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
 
-    /// The same, reading the sign-in from `store`. A read that fails (the Keychain before the
-    /// first unlock after a restart) isn't a sign-out: the rows stay, unchecked, as last read.
+    /// The same, reading the sign-in from `store`. A Keychain that can't be read just now (before
+    /// the first unlock after a restart) isn't a sign-out, so nothing is cleared; but whose rows
+    /// they are can't be checked then, so none are shown. Any other failed read is no sign-in.
     public func value<T: Codable>(_ key: String, from store: ConnectionStore, _ fresh: T?) -> T? {
-        do { return value(key, for: try store.load(), fresh) } catch {
-            return defaults.data(forKey: Self.prefix + key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
-        }
+        if store.isUnreadable { return nil }
+        return value(key, for: try? store.load(), fresh)
     }
 
     /// Signed out: nothing kept.
