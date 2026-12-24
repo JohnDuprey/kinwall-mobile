@@ -1,9 +1,9 @@
 import * as SecureStore from 'expo-secure-store'
-import { type Tokens, clearTokens, loadTokens, refresh, revoke, saveTokens } from './oauth'
+import { type Tokens, clearTokens, loadTokens, refresh, saveTokens } from './oauth'
 import { needsRefresh, refreshed } from './tokenRefresh'
 import { clearReminders } from './reminders'
 import { clearSpotlight } from './spotlight'
-import { revokeWidgetKey, shareKey, watchSignOut } from './sharedKey'
+import { removeLater, revokeWidgetKey, shareKey, watchSignOut } from './sharedKey'
 import { clearAppearance } from './theme'
 import { reloadWidgets } from './widgets'
 import { clearNativePush } from './nativePush'
@@ -48,8 +48,9 @@ export function freshTokens(t: Tokens, force = false): Promise<Tokens | null> {
 
 let signingOut: Promise<void> | null = null
 /** Back to the sign-in screen, ending the OAuth grant on the server. Everything on this device goes
- * before this resolves; telling the server is best effort afterward (each request 10 s at most), so
- * an unreachable server no longer holds the screen for minutes. A second call while one is under
+ * before this resolves; telling the server follows (each request 10 s at most), so an unreachable
+ * server no longer holds the screen for minutes, and what it didn't hear is sent again when the
+ * app next opens (src/removeLater.ts). A second call while one is under
  * way joins it. Also a sign-in found gone (WebShell's refresh, App's launch): same cleanup. */
 export function signOut(session: Session): Promise<void> {
   signingOut ??= signOutHere(session).finally(() => { signingOut = null })
@@ -61,6 +62,12 @@ async function signOutHere(session: Session): Promise<void> {
   // authorizes it (paired keys remain valid: their background starts are removed explicitly).
   const unregistered = Promise.all([clearActivityPush(), clearNativePush()].map((p) => p.catch(() => {})))
   endAllActivities() // nothing of this household left on the Lock Screen
+  // The grant is written down before its tokens go, and ends last: the unregistering may still be
+  // using its access token (10 s at most). Later if the server can't be reached.
+  if (session?.mode === 'oauth') {
+    const { baseURL, clientId, refreshToken } = session.tokens
+    await removeLater({ kind: 'grant', baseURL, clientId, refreshToken }, Promise.race([unregistered, new Promise((r) => setTimeout(r, 10_000))]))
+  }
   await clearTokens()
   await shareKey(null)
   await revokeWidgetKey()
@@ -70,9 +77,4 @@ async function signOutHere(session: Session): Promise<void> {
   await SecureStore.deleteItemAsync(PAIRED)
   await clearAppearance() // the next family starts from the app's own colors
   reloadWidgets()
-  // The grant ends last: the unregistering above may still be using its access token.
-  if (session?.mode === 'oauth') {
-    const tokens = session.tokens
-    Promise.race([unregistered, new Promise((r) => setTimeout(r, 10_000))]).then(() => revoke(tokens)).catch(() => {})
-  }
 }

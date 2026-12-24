@@ -13,7 +13,7 @@ import { atMostEvery } from './throttle'
 import { LOCAL_NETWORK_DENIED, askLocalNetwork, clearServer, loadServer, resaveServer, saveServer } from './server'
 import { ServerEntry } from './ServerEntry'
 import { type Session, freshTokens, loadSession, signOut } from './session'
-import { syncWatch, widgetConnection } from './sharedKey'
+import { retryRemovalsNow, syncWatch, widgetConnection } from './sharedKey'
 import { groceriesRoute, routeFor, notificationRoute } from './links'
 import { isProviderReturn, providerReturnUrl } from './providerReturn'
 import { type Features, features, lists } from './api'
@@ -135,8 +135,8 @@ export default function App() {
   // background task may not run for hours); Spotlight follows the family's recipes, lists and
   // contacts (src/spotlight.ts).
   useEffect(() => {
-    refreshReminders().catch(() => {}); endStaleActivities(); syncSpotlight()
-    const sub = AppState.addEventListener('change', (s) => { if (s === 'background') { scheduleBackgroundRefresh(); refreshReminders().catch(() => {}) } if (s === 'active') resumeSync() })
+    refreshReminders().catch(() => {}); endStaleActivities(); syncSpotlight(); retryRemovalsNow()
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'background') { scheduleBackgroundRefresh(); refreshReminders().catch(() => {}) } if (s === 'active') { resumeSync(); retryRemovalsNow() } })
     const watch = KinwallNative?.addListener('watchStateChanged', () => { syncWatch().catch(() => {}) }) // e.g. the Watch app was just installed
     return () => { sub.remove(); watch?.remove() }
   }, [])

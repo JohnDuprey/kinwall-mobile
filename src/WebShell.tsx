@@ -17,7 +17,7 @@ import { setEventActivities, activitiesEnabled, endActivity, endAllActivities, s
 import * as Notifications from 'expo-notifications'
 import { hideSplash, saveAppearance, savedAppearance, useUi } from './theme'
 import { type Session, freshTokens, needsRefresh } from './session'
-import { ensureWidgetKey, shareKey, syncWatch, widgetConnection } from './sharedKey'
+import { ensureWidgetKey, retryRemovalsNow, shareKey, syncWatch, widgetConnection } from './sharedKey'
 import { reloadWidgets } from './widgets'
 import { syncSpotlight } from './spotlight'
 import KinwallNative from '../modules/kinwall-native'
@@ -474,6 +474,7 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
         if (!m.key || session.mode === 'demo') return // the demo's sample key never reaches the widgets, Watch or reminders
         if (synced.current === `${url} ${m.key}`) { await syncNativePush().catch(() => {}); return }
         synced.current = `${url} ${m.key}`
+        retryRemovalsNow(url) // signed in here again: a plain http address may have removals waiting (src/removeLater.ts)
         try {
           setActivityDevice({ baseURL: url, key: m.key })
           if (session.mode === 'paired') await shareKey({ baseURL: url, key: m.key })

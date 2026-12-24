@@ -101,21 +101,26 @@ public class KinwallNativeModule: Module {
         }
         /// `shared`: the group the widgets, Watch and Siri read (SharedKeychain.group).
         AsyncFunction("keychainGet") { (service: String, shared: Bool) -> String? in
-            var q = Keychain.query(service, shared)
-            q[kSecReturnData as String] = true
-            q[kSecMatchLimit as String] = kSecMatchLimitOne
-            var out: CFTypeRef?
-            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
-            return String(data: data, encoding: .utf8)
+            if let value = Keychain.read(Keychain.query(service, shared)) { return value }
+            // Earlier builds put the app-only items in the shared group: move one across on its first read.
+            guard !shared, Keychain.query(service, false)[kSecAttrAccessGroup as String] != nil,
+                  let old = Keychain.read(Keychain.query(service, true)) else { return nil }
+            if (try? Keychain.write(Keychain.query(service, false), old)) != nil { SecItemDelete(Keychain.query(service, true) as CFDictionary) }
+            return old
         }
-        /// Kept on this iPhone only: sign-ins and keys never go into a backup or onto another phone.
         AsyncFunction("keychainSet") { (service: String, shared: Bool, value: String?) in
-            let q = Keychain.query(service, shared)
-            guard let value else { SecItemDelete(q as CFDictionary); return }
-            let attrs: [String: Any] = [kSecValueData as String: Data(value.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-            var status = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
-            if status == errSecItemNotFound { status = SecItemAdd(q.merging(attrs) { $1 } as CFDictionary, nil) }
-            if status != errSecSuccess { throw Exception(name: "KeychainError", description: "Keychain status \(status)") }
+            guard let value else {
+                SecItemDelete(Keychain.query(service, shared) as CFDictionary)
+                if !shared, Keychain.query(service, false)[kSecAttrAccessGroup as String] != nil {
+                    SecItemDelete(Keychain.query(service, true) as CFDictionary) // an earlier build's copy
+                }
+                return
+            }
+            try Keychain.write(Keychain.query(service, shared), value)
+            // Saved in the app's own group: only now drop an earlier build's copy in the shared one.
+            if !shared, Keychain.query(service, false)[kSecAttrAccessGroup as String] != nil {
+                SecItemDelete(Keychain.query(service, true) as CFDictionary)
+            }
         }
         /// Spotlight (Spotlight.swift): replace the family's items, or clear them on sign-out.
         AsyncFunction("spotlightSet") { (items: [[String: String]]) in try await Spotlight.replace(items) }
@@ -178,11 +183,32 @@ final class WatchBridge: NSObject, WCSessionDelegate {
 
 enum Keychain {
     /// KinwallKit's KeychainConnectionStore query: account "household", the service, and the group.
+    /// `shared`: the group the widgets, share extension and Siri also read. Otherwise the app's own
+    /// group, its application identifier (prefix + bundle ID), which no extension has: without an
+    /// explicit group an item lands in the first of keychain-access-groups, the shared one.
     static func query(_ service: String, _ shared: Bool) -> [String: Any] {
         var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "household"]
-        if shared, let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String, !prefix.isEmpty, !prefix.hasPrefix("$(") {
-            q[kSecAttrAccessGroup as String] = prefix + "family.kinwall.shared"
+        if let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String, !prefix.isEmpty, !prefix.hasPrefix("$("),
+           let app = Bundle.main.bundleIdentifier {
+            q[kSecAttrAccessGroup as String] = prefix + (shared ? "family.kinwall.shared" : app)
         }
         return q
+    }
+
+    static func read(_ query: [String: Any]) -> String? {
+        var q = query
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// Kept on this device only: sign-ins and keys never go into a backup or onto another phone.
+    static func write(_ q: [String: Any], _ value: String) throws {
+        let attrs: [String: Any] = [kSecValueData as String: Data(value.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        var status = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound { status = SecItemAdd(q.merging(attrs) { $1 } as CFDictionary, nil) }
+        if status != errSecSuccess { throw Exception(name: "KeychainError", description: "Keychain status \(status)") }
     }
 }
