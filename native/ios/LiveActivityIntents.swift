@@ -39,6 +39,7 @@ struct GotItIntent: LiveActivityIntent {
             s.detail = rest.first?.aisle
             s.queue = rest
             s.status = WidgetTapNote.ticking(what)
+            s.statusUntil = nil
             s.busy = true
             await activity.update(ActivityContent(state: s, staleDate: nil))
         }
@@ -52,6 +53,7 @@ struct GotItIntent: LiveActivityIntent {
         for activity in mine {
             var s = activity.content.state
             s.status = WidgetTapNote.got(what)
+            s.statusUntil = nil
             s.busy = nil
             await activity.update(ActivityContent(state: s, staleDate: nil))
         }
@@ -65,6 +67,7 @@ struct GotItIntent: LiveActivityIntent {
 func sayFailed(_ activity: Activity<KinwallActivityAttributes>, _ before: KinwallActivityAttributes.ContentState, _ line: String) async {
     var s = before
     s.status = line
+    s.statusUntil = .now.addingTimeInterval(KinwallActivityAttributes.ContentState.failureFor) // through the page's own next update
     s.busy = nil
     await activity.update(ActivityContent(state: s, staleDate: nil))
 }
@@ -73,6 +76,7 @@ func sayFailed(_ activity: Activity<KinwallActivityAttributes>, _ before: Kinwal
 func saySaving(_ activity: Activity<KinwallActivityAttributes>, _ line: String) async {
     var s = activity.content.state
     s.status = line
+    s.statusUntil = nil
     s.busy = true
     await activity.update(ActivityContent(state: s, staleDate: nil))
 }
