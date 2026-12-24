@@ -44,6 +44,22 @@ import Testing
         let stored = d.dictionaryRepresentation().filter { $0.key.hasPrefix("kinwall.lastRead") }.map { "\($0.value)" }.joined()
         #expect(!stored.contains("kw_widgets_a"))
     }
+
+    @Test func aKeychainThatCantBeReadIsNotASignOut() throws {
+        struct Locked: ConnectionStore { // before the first unlock after a restart
+            func load() throws -> Connection? { throw KeychainError(status: -25308) }
+            func save(_ connection: Connection) throws {}
+            func clear() throws {}
+        }
+        let d = try fresh("LastRead.locked")
+        let cache = LastRead(d)
+        _ = cache.value("Chores.2026-12-24", for: ours, ["c1"])
+        #expect(Locked().isUnreadable)
+        #expect(!MemoryConnectionStore(ours).isUnreadable && !MemoryConnectionStore().isUnreadable)
+        #expect(cache.value("Chores.2026-12-24", from: Locked(), nil as [String]?) == ["c1"], "the rows stay")
+        #expect(cache.value("Chores.2026-12-24", from: MemoryConnectionStore(ours), nil as [String]?) == ["c1"], "and are still this sign-in's")
+        #expect(cache.value("Chores.2026-12-24", from: MemoryConnectionStore(), nil as [String]?) == nil, "signed out: gone")
+    }
 }
 
 @Suite struct NeedsSignInTests {

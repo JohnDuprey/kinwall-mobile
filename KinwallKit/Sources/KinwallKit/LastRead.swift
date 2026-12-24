@@ -19,6 +19,14 @@ public struct LastRead {
         return defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
 
+    /// The same, reading the sign-in from `store`. A read that fails (the Keychain before the
+    /// first unlock after a restart) isn't a sign-out: the rows stay, unchecked, as last read.
+    public func value<T: Codable>(_ key: String, from store: ConnectionStore, _ fresh: T?) -> T? {
+        do { return value(key, for: try store.load(), fresh) } catch {
+            return defaults.data(forKey: Self.prefix + key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+        }
+    }
+
     /// Signed out: nothing kept.
     public func clear() {
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.prefix) || key == Self.ownerKey {

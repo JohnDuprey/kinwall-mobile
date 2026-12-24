@@ -99,7 +99,7 @@ struct AddEventIntent: AppIntent {
         var target = calendar
         if target == nil { target = try await CalendarQuery().all().first }
         guard let target else {
-            throw KinwallIntentError.said("This phone can't add events to the family's calendars. Open Kinwall and sign in as a grown-up first.")
+            throw KinwallIntentError.said("This phone can't add events to the family's calendars. \(Share.signInMessage)")
         }
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if title.isEmpty { throw $name.needsValueError("What's the event called?") }

@@ -14,3 +14,13 @@ export async function personalWatchConnection(source: Connection, saved: Connect
   if (!isCurrent()) { await revokeOwnKey(next).catch(() => {}); return null }
   return next
 }
+
+/** After a sign-out, the key a sync still running then may have saved: removed, unless a new
+ * sign-in began at any point meanwhile (the key is then that session's), checked after every wait. */
+export async function leftoverAfterSignOut(signedInAgain: () => boolean, io: { load: () => Promise<Connection | null>; remove: (c: Connection) => Promise<void>; clear: () => Promise<void> }): Promise<void> {
+  if (signedInAgain()) return
+  const left = await io.load()
+  if (!left || signedInAgain()) return
+  await io.remove(left)
+  if (!signedInAgain()) await io.clear()
+}

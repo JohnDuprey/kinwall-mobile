@@ -13,7 +13,7 @@ Links, Maps places, photos, text and contacts can be shared to Kinwall from any 
 | An event | Shows its title, date, times and place to fix, with **Add to calendar** or **Save to Outings** |
 | A contact | Shows the contact, marked **New contact** or **Already in Kinwall?**, with **Add this contact**, **Skip it** or, for a duplicate, **Update the saved contact** |
 
-Only a grown-up's phone can add things. On a kid's phone or a wall device the sheet says "Open Kinwall and sign in as a grown-up, then share again." (for a contact, "Ask a parent to add contacts to Kinwall."). If Kinwall isn't in the share sheet's row on iPhone, tap **More** and turn it on.
+Adding things needs the app signed in with full access. Anywhere else (a phone paired with a code, a kid's phone, a wall device, or a sign-in with everyday access) the sheet says "This needs full access to Kinwall. Open Kinwall and sign in with your passkey, choosing Full access (on a phone paired with a code, sign out in Settings first), then try again." (for a contact, "Ask a parent to add contacts to Kinwall."). If Kinwall isn't in the share sheet's row on iPhone, tap **More** and turn it on.
 
 The guess is made only on the phone, by Apple Intelligence (iOS 26 and later) or Gemini Nano (Android phones that have it), and on Android also by simple rules (below). Kinwall's server never guesses what a photo is. To check a recipe's type before adding it, see [SHARE-RECIPES.md](SHARE-RECIPES.md).
 

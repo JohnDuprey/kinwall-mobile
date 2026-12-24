@@ -70,11 +70,11 @@ import Testing
         defaults.removePersistentDomain(forName: "WidgetTapHoldTests.slow")
         let t = Date(timeIntervalSince1970: 1_000_000)
         #expect(WidgetTapNote.claim("List:i1:true", at: t, in: defaults))
-        #expect(!WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(30), in: defaults), "still saving at 30 s: not sent twice")
-        #expect(WidgetTapNote.held(at: t.addingTimeInterval(30), in: defaults) == ["List:i1:true"])
-        WidgetTapNote.hold("List:i1:true", at: t.addingTimeInterval(55), in: defaults) // the save returned
-        #expect(!WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(60), in: defaults), "its done line is showing")
-        #expect(WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(64), in: defaults))
+        #expect(!WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(15), in: defaults), "still saving at 15 s: not sent twice")
+        #expect(WidgetTapNote.held(at: t.addingTimeInterval(15), in: defaults) == ["List:i1:true"])
+        WidgetTapNote.hold("List:i1:true", at: t.addingTimeInterval(19), in: defaults) // the save returned
+        #expect(!WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(24), in: defaults), "its done line is showing")
+        #expect(WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(28), in: defaults))
     }
 
     @Test func aSaveWhoseProcessDiedLapses() throws {
@@ -82,7 +82,7 @@ import Testing
         defaults.removePersistentDomain(forName: "WidgetTapHoldTests.died")
         let t = Date(timeIntervalSince1970: 1_000_000)
         #expect(WidgetTapNote.claim("List:i1:true", at: t, in: defaults)) // and never hears back
-        #expect(!WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(90), in: defaults))
+        #expect(!WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(20), in: defaults))
         #expect(WidgetTapNote.claim("List:i1:true", at: t.addingTimeInterval(WidgetTapNote.savingFor + 1), in: defaults), "tappable again")
         #expect(WidgetTapNote.held(at: t.addingTimeInterval(WidgetTapNote.savingFor + 1), in: defaults) == ["List:i1:true"], "the new tap's")
     }
@@ -95,5 +95,39 @@ import Testing
         WidgetTapNote.release("Chores:c1:true", in: defaults)
         #expect(WidgetTapNote.held(at: t, in: defaults).isEmpty)
         #expect(WidgetTapNote.claim("Chores:c1:true", at: t.addingTimeInterval(1), in: defaults))
+    }
+
+    @Test func aSaveGivesUpWithinTheIntentsTimeAndItsClaimSoonAfter() {
+        let session = WidgetTapNote.session.configuration
+        #expect(session.timeoutIntervalForResource <= 20, "a widget's intent has only seconds to run")
+        #expect(session.timeoutIntervalForRequest <= session.timeoutIntervalForResource)
+        #expect(WidgetTapNote.savingFor > session.timeoutIntervalForResource, "a live save is never sent twice")
+        #expect(WidgetTapNote.savingFor <= 30, "a save that died frees its row soon, not after two minutes")
+    }
+
+    @Test func aTapOnARowStillSavingSaysSo() throws {
+        let defaults = try #require(UserDefaults(suiteName: "WidgetTapHoldTests.stillSaving"))
+        defaults.removePersistentDomain(forName: "WidgetTapHoldTests.stillSaving")
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        #expect(WidgetTapNote.claim("List:i1:true", at: t, in: defaults))
+        #expect(WidgetTapNote.isSaving("List:i1:true", at: t.addingTimeInterval(5), in: defaults))
+        #expect(WidgetTapNote.stillSaving("Milk") == "Still saving Milk…")
+        WidgetTapNote.hold("List:i1:true", at: t.addingTimeInterval(6), in: defaults)
+        #expect(!WidgetTapNote.isSaving("List:i1:true", at: t.addingTimeInterval(7), in: defaults), "saved: the double tap is just dropped")
+        #expect(!WidgetTapNote.isSaving("List:i2:true", at: t.addingTimeInterval(7), in: defaults))
+    }
+
+    @Test func differentTapsOnOneThingSaveInTheOrderTapped() async throws {
+        actor Log { var items: [String] = []; func add(_ s: String) { items.append(s) } }
+        let line = TapLine(), log = Log()
+        await line.enter("TakeNow:med1:2026-12-24:08:00") // Taken, still saving
+        let snooze = Task { await line.enter("TakeNow:med1:2026-12-24:08:00"); await log.add("snooze"); await line.leave("TakeNow:med1:2026-12-24:08:00") }
+        let other = Task { await line.enter("TakeNow:med2:2026-12-24:08:00"); await log.add("other dose"); await line.leave("TakeNow:med2:2026-12-24:08:00") }
+        await other.value
+        try await Task.sleep(for: .milliseconds(50))
+        await log.add("taken")
+        await line.leave("TakeNow:med1:2026-12-24:08:00")
+        await snooze.value
+        #expect(await log.items == ["other dose", "taken", "snooze"], "Snooze waits for Taken; another dose doesn't")
     }
 }

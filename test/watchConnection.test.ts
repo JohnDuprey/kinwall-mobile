@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { personalWatchConnection } from '../src/watchConnection.ts'
+import { leftoverAfterSignOut, personalWatchConnection } from '../src/watchConnection.ts'
 import { createDeviceKey, revokeOwnKey, watchKeyFits } from '../src/api.ts'
 const api = { createDeviceKey, revokeOwnKey, watchKeyFits }
 
@@ -44,4 +44,23 @@ test('a sign-out while retiring the old key also revokes its replacement', async
   }) as typeof fetch
   assert.equal(await personalWatchConnection(source, saved, () => current, api), null)
   assert.deepEqual(revoked, ['old-watch', 'unused-watch'])
+})
+
+test("a sign-out's late cleanup never removes a key a new sign-in saved meanwhile", async () => {
+  let signedInAgain = false
+  const removed: string[] = []
+  let cleared = 0
+  const io = {
+    load: async () => { signedInAgain = true; return { baseURL: source.baseURL, key: 'new-session-watch' } }, // the new sign-in saved its key while this read
+    remove: async (c: { key: string }) => { removed.push(c.key) },
+    clear: async () => { cleared++ },
+  }
+  await leftoverAfterSignOut(() => signedInAgain, io)
+  assert.deepEqual(removed, [], "the new session's Watch key stays")
+  assert.equal(cleared, 0)
+
+  signedInAgain = false
+  await leftoverAfterSignOut(() => signedInAgain, { ...io, load: async () => ({ baseURL: source.baseURL, key: 'stale-watch' }) })
+  assert.deepEqual(removed, ['stale-watch'], 'still signed out: the key the old sync saved goes')
+  assert.equal(cleared, 1)
 })

@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store'
 import { Platform } from 'react-native'
 import KinwallNative from '../modules/kinwall-native'
-import { personalWatchConnection } from './watchConnection'
+import { leftoverAfterSignOut, personalWatchConnection } from './watchConnection'
 import { type Connection, createDeviceKey, revokeOwnKey, widgetKeyFits, watchKeyFits } from './api'
 import { type Box, type Removal, type Send, answered, removeNowOrLater, retryRemovals } from './removeLater'
 
@@ -114,11 +114,9 @@ export async function watchSignOut(): Promise<void> {
   await save(WATCH, null).catch(() => {})
   try { KinwallNative?.updateWatch({ signedOut: true }) } catch {}
   const pending = watchSync
-  if (pending) pending.catch(() => {}).then(async () => {
-    if (watchSource) return // signed in again meanwhile: that key is the new sign-in's
-    const left = await load(WATCH)
-    if (!left) return
-    await removeLater({ kind: 'key', ...left })
-    await save(WATCH, null).catch(() => {})
-  })
+  if (pending) pending.catch(() => {}).then(() => leftoverAfterSignOut(() => watchSource !== null, {
+    load: () => load(WATCH),
+    remove: (left) => removeLater({ kind: 'key', ...left }),
+    clear: () => save(WATCH, null).catch(() => {}),
+  }))
 }

@@ -172,3 +172,20 @@ private func ev(_ id: String, _ title: String, _ start: String, _ end: String, a
         #expect(FamilyList.groceries(in: [old[0]])?.id == "c")
     }
 }
+
+@Suite struct TodayWidgetTests {
+    @Test func whenTodaysEventsAreAllOverItSaysHowManyWereEarlier() {
+        let now = at("2026-09-29T15:00:00Z")
+        let b = Board(today: "2026-09-29", events: [
+            ev("a", "Breakfast", "2026-09-29T12:00:00Z", "2026-09-29T13:00:00Z"),
+            ev("b", "Swim", "2026-09-29T13:00:00Z", "2026-09-29T14:00:00Z"),
+            ev("c", "Tomorrow's", "2026-09-30T13:00:00Z", "2026-09-30T14:00:00Z", date: "2026-09-30"),
+        ], items: [], chores: [])
+        #expect(b.earlierToday(at: now) == 2)
+        #expect(Board.nothingLeftLine(earlier: 2) == "2 events earlier today", "as the app's Today card says")
+        #expect(Board.nothingLeftLine(earlier: 1) == "1 event earlier today")
+        #expect(Board.nothingLeftLine(earlier: 0) == "Nothing on the calendar today")
+        let allDay = Board(today: "2026-09-29", events: [ev("d", "Holiday", "2026-09-29", "2026-09-30", allDay: true)], items: [], chores: [])
+        #expect(allDay.earlierToday(at: now) == 0, "an all-day event isn't over")
+    }
+}

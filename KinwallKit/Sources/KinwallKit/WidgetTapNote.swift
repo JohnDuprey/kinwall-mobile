@@ -66,9 +66,26 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
         return Set(live(defaults, now).filter { $0.value <= now }.keys)
     }
 
+    /// A tap on a row whose save is still out: said, not silently dropped.
+    public static func isSaving(_ tap: String, at now: Date = .now, in defaults: UserDefaults = .standard) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return dates(savingKey, defaults)[tap].map { now.timeIntervalSince($0) < savingFor } ?? false
+    }
+    public static func stillSaving(_ what: String) -> String { "Still saving \(what)…" }
+
+    /// The widgets' requests: a widget's intent has only seconds to run, so a silent server is
+    /// given up on well inside that, and the tap then says it didn't save.
+    public static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 15
+        c.timeoutIntervalForResource = 20
+        return URLSession(configuration: c)
+    }()
+
     private static let doneFor: TimeInterval = 8
-    /// Longer than any save takes (URLSession gives up on a silent request after 60 s).
-    static let savingFor: TimeInterval = 120
+    /// Longer than any save takes (`session` gives up after 20 s), so a live save is never sent
+    /// twice, and short, so the row of a save whose process died is tappable again soon.
+    static let savingFor: TimeInterval = 30
     private static let holdKey = "kinwall.widgetTapHolds"
     private static let savingKey = "kinwall.widgetTapSaving"
     private static let lock = NSLock()
@@ -100,5 +117,32 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
 
     private static func load(_ defaults: UserDefaults) -> [WidgetTapNote] {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([WidgetTapNote].self, from: $0) } ?? []
+    }
+}
+
+/// Saves on one thing (a chore, an item, a check-in question, a dose) one after another, in the
+/// order tapped: Taken then Snooze, or two answers to one question, never land the wrong way
+/// round. Saves on different things don't wait for each other.
+/// ponytail: in-process only (one widget extension process runs a widget's taps); a cross-process
+/// lock if taps ever save from more than one process at once.
+public actor TapLine {
+    public static let shared = TapLine()
+    private var busy: Set<String> = []
+    private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
+    public init() {}
+
+    /// Waits for the saves already in line for `subject`.
+    public func enter(_ subject: String) async {
+        if busy.insert(subject).inserted { return }
+        await withCheckedContinuation { waiting[subject, default: []].append($0) }
+    }
+    /// The save on `subject` returned: the next in line goes.
+    public func leave(_ subject: String) {
+        if var line = waiting[subject], !line.isEmpty {
+            line.removeFirst().resume()
+            waiting[subject] = line.isEmpty ? nil : line
+        } else {
+            busy.remove(subject)
+        }
     }
 }

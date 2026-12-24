@@ -228,7 +228,9 @@ public enum Share {
 
     public enum Outcome: Equatable, Sendable { case done(Result), failed(String) }
 
-    public static let signInMessage = "Open Kinwall and sign in as a grown-up, then share again."
+    /// No sign-in of the app's own (a phone paired with a code), or one with everyday access: what
+    /// it needs and how to get it, for whoever is holding it.
+    public static let signInMessage = "This needs full access to Kinwall. Open Kinwall and sign in with your passkey, choosing Full access (on a phone paired with a code, sign out in Settings first), then try again."
 
     static func isWeb(_ url: URL) -> Bool { url.scheme == "https" || url.scheme == "http" }
 
@@ -327,7 +329,7 @@ public enum Share {
         let f = try? JSONDecoder().decode(Failure.self, from: data)
         if let s = f?.summary?.nilIfEmpty { return .failed(s) }
         let message = switch status {
-        case 401, 403: signInMessage // signed out, or a wall screen's or a kid's device
+        case 401, 403: signInMessage // signed out, or everyday access
         case 404: "This Kinwall can't take shares yet. Update it, then share again."
         default: "Couldn't add it to Kinwall: \(f?.error ?? "error \(status)")."
         }

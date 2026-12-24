@@ -28,6 +28,17 @@ public struct TodaySummary: Sendable {
     }
 }
 
+extension Board {
+    /// Today's timed events that have ended: the Today widget leaves them out, and says how many
+    /// there were once nothing's left ("3 events earlier today", as the app's Today card does).
+    public func earlierToday(at now: Date) -> Int {
+        events.filter { $0.date == today && !$0.allDay && ($0.endDate ?? .distantFuture) <= now }.count
+    }
+    public static func nothingLeftLine(earlier: Int) -> String {
+        earlier == 0 ? "Nothing on the calendar today" : "\(earlier) event\(earlier == 1 ? "" : "s") earlier today"
+    }
+}
+
 /// A person's transition reminders (GET /api/members, set by an admin): warnings a few minutes
 /// before their events, and whether to count back from the leave-by time.
 public struct TransitionReminders: Codable, Hashable, Sendable {

@@ -378,7 +378,7 @@ struct PointsProvider: TimelineProvider {
         async let me = client.me()
         guard let members = try? await client.members() else { return PointsEntry(date: .now, points: nil) }
         if let person = try? await me.person, let m = members.first(where: { $0.id == person }) { return PointsEntry(date: .now, points: m.pointsWeek) }
-        return PointsEntry(date: .now, points: members.reduce(0) { $0 + $1.pointsWeek })
+        return PointsEntry(date: .now, points: Member.familyPointsWeek(members))
     }
 }
 

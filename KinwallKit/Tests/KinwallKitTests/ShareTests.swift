@@ -82,6 +82,9 @@ import Testing
         // A wall screen's or kid's key: the auth layer's 403 has no summary.
         #expect(Share.outcome(status: 403, data: Data(#"{"error":"display key cannot access this route"}"#.utf8)) == .failed(Share.signInMessage))
         #expect(Share.outcome(status: 401, data: Data()) == .failed(Share.signInMessage))
+        // A grown-up on a phone paired with a code (or with everyday access) isn't told to be a grown-up: what it needs, and how.
+        #expect(!Share.signInMessage.contains("grown-up"))
+        #expect(Share.signInMessage == "This needs full access to Kinwall. Open Kinwall and sign in with your passkey, choosing Full access (on a phone paired with a code, sign out in Settings first), then try again.")
         #expect(Share.outcome(status: 500, data: Data()) == .failed("Couldn't add it to Kinwall: error 500."))
     }
 
