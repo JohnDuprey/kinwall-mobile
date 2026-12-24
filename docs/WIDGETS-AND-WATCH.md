@@ -283,7 +283,7 @@ What's built, how it works and how it was checked, feature by feature.
 - Chores left, as a ring.
 - Chores (interactive): Person (Everyone or one person), Include Anyone chores, and Only Anyone chores, which hides the other two. Tapping a chore completes it on the server. Set to a person, it credits them for Anyone chores; otherwise an Anyone chore opens the app on "Who did it?". A chore with an open checklist opens that checklist in the app.
 - List (interactive).
-- The widgets' own key, created with the server's device-key route and revoked on sign-out.
+- The widgets' own key, created with the server's device-key route and revoked on sign-out. If the server can't be reached then, the widgets' key, the Watch's key and the OAuth grant are each kept in the app's own Keychain item (Android: Keystore-backed secure storage, never the shared group), used only to remove themselves, and removed when the app next opens or comes back; each is dropped once the server answers, or after 30 days (`src/removeLater.ts`).
 - The demo: while **Try the demo** is open, every widget shows built-in sample data for the demo family, marked Demo (src/demo.ts sets `SharedKeychain.demoStore`; a real family's key always wins). Tapping a sample chore or item opens the demo instead of ticking it. Not yet checked on a device.
 
 ### Widget settings use only strings and switches

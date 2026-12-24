@@ -2,7 +2,9 @@ import * as SecureStore from 'expo-secure-store'
 import { Platform } from 'react-native'
 import KinwallNative from '../modules/kinwall-native'
 import { personalWatchConnection } from './watchConnection'
-import { type Connection, createDeviceKey, revokeOwnKey, widgetKeyFits, watchKeyFits } from './api'
+import { ApiError, type Connection, createDeviceKey, revokeOwnKey, widgetKeyFits, watchKeyFits } from './api'
+import { revoke } from './oauth'
+import { type Box, type Removal, type Send, removeNowOrLater, retryRemovals } from './removeLater'
 
 // The widgets' and the Watch's own everyday-access keys (docs/WIDGETS-AND-WATCH.md): minted once
 // per server with whatever key the app is signed in with, revoked on sign-out. Never the app's
@@ -44,12 +46,30 @@ export async function ensureWidgetKey(baseURL: string, key: string): Promise<voi
   await save(WIDGETS, { baseURL, key: minted.key })
 }
 
-/** Sign-out: off the device now; revoking it on the server finishes in the background (10 s at most). */
+/** Sign-out: off the device now; revoking it on the server finishes in the background (10 s at
+ * most), or later if the server can't be reached (removeLater). */
 export async function revokeWidgetKey(): Promise<void> {
   const saved = await load(WIDGETS)
   await save(WIDGETS, null).catch(() => {})
-  if (saved) revokeOwnKey(saved).catch(() => {})
+  if (saved) removeLater({ kind: 'key', ...saved })
 }
+
+// A sign-out's removals the server didn't hear (src/removeLater.ts): this app's own Keychain item
+// (iOS) or Keystore-backed SecureStore (Android), never the shared Keychain group, so no widget,
+// extension or Watch can read them; each is used only to remove itself.
+const PENDING = { keychainService: 'family.kinwall.removals', keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK }
+const removals: Box = {
+  get: () => SecureStore.getItemAsync('pending', PENDING),
+  set: (v) => (v ? SecureStore.setItemAsync('pending', v, PENDING) : SecureStore.deleteItemAsync('pending', PENDING)),
+}
+/** A 5xx means it wasn't removed: try again. Any other answer (a key already gone gets 401) is final. */
+const send: Send = (r) => r.kind === 'key'
+  ? revokeOwnKey(r).then(() => true, (e) => e instanceof ApiError && e.status < 500)
+  : revoke(r)
+/** Removes a key or ends a grant now, or keeps it to try again when the app next opens. */
+export const removeLater = (r: Removal) => { removeNowOrLater(r, removals, send).catch(() => {}) }
+/** The app opened or came back: finish the removals a sign-out couldn't. */
+export const retryRemovalsNow = () => { retryRemovals(removals, send).catch(() => {}) }
 
 // Only the active app supplies this credential; never persist another copy of its sign-in.
 let watchSource: Connection | null = null
@@ -84,13 +104,13 @@ export async function watchSignOut(): Promise<void> {
   const watch = await load(WATCH)
   await save(WATCH, null).catch(() => {})
   try { KinwallNative?.updateWatch({ signedOut: true }) } catch {}
-  if (watch) revokeOwnKey(watch).catch(() => {})
+  if (watch) removeLater({ kind: 'key', ...watch })
   const pending = watchSync
   if (pending) pending.catch(() => {}).then(async () => {
     if (watchSource) return // signed in again meanwhile: that key is the new sign-in's
     const left = await load(WATCH)
     if (!left) return
     await save(WATCH, null).catch(() => {})
-    await revokeOwnKey(left).catch(() => {})
+    removeLater({ kind: 'key', ...left })
   })
 }
