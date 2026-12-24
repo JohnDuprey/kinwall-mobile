@@ -31,6 +31,9 @@ public struct Settings: Codable, Hashable, Sendable {
     public var medications: Bool? = nil
     /// How long a new event lasts when no end is given, in minutes; nil from older servers.
     public var defaultEventMinutes: Int? = nil
+    /// When each meal slot usually is, HH:MM by slot (breakfast, brunch, lunch, dinner, snack); nil
+    /// from older servers.
+    public var mealTimes: [String: String]? = nil
     /// defaultEventMinutes, or an hour when the server doesn't say.
     public var eventMinutes: Int { defaultEventMinutes.flatMap { $0 > 0 ? $0 : nil } ?? 60 }
     /// The switches to go by: all on when the server sent none.
