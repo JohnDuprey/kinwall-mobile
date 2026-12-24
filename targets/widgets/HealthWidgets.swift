@@ -5,8 +5,9 @@ import KinwallKit
 
 // The daily check-in and the energy battery. Health data (kinwall AGENTS.md): read only with a
 // key that belongs to the person, since the widgets' key inherits the owner of the app's sign-in
-// (Settings → Access → "Who uses it"). A shared wall's key gets "Only on a person's own device",
-// and the server refuses anyone else's answers anyway. Answers go straight to the server; nothing
+// (a paired device's "Who uses it"). A full-access sign-in's widgets key is always shared (the
+// server's rule, so a parent's private check-ins never reach the shared Keychain), as is a wall's:
+// those say "Check-ins are private", and the server refuses anyone else's answers anyway. Answers go straight to the server; nothing
 // is cached beyond the timeline entry on show, and text is marked privacy-sensitive so a locked
 // device redacts it.
 
@@ -33,9 +34,12 @@ struct OwnerProblemView: View {
         VStack(spacing: 4) {
             switch owner {
             case .shared:
-                Image(systemName: "person.crop.circle").font(.title3).foregroundStyle(.secondary)
-                Text("Only on a person's own device").font(.caption.weight(.semibold))
-                Text("Set who uses this iPhone in Kinwall under Settings → Access.").font(.caption2).foregroundStyle(.secondary)
+                // A shared key: a wall, or any full-access sign-in, whose widgets show the whole family
+                // by design so a parent's check-ins never sit on them. No setting changes that here.
+                Image(systemName: "lock.fill").font(.title3).foregroundStyle(.secondary)
+                Text("Check-ins are private").font(.caption.weight(.semibold))
+                Text("Widgets here show the whole family, so they leave check-ins out. Yours is in Kinwall and on your Apple Watch.")
+                    .font(.caption2).foregroundStyle(.secondary).minimumScaleFactor(0.8)
             case .offline: ProblemView(problem: .offline)
             case .checkInsOff: ProblemView(problem: .checkInsOff)
             default: ProblemView(problem: .signedOut)
