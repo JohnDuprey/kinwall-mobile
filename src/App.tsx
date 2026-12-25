@@ -14,7 +14,7 @@ import { LOCAL_NETWORK_DENIED, askLocalNetwork, clearServer, loadServer, resaveS
 import { ServerEntry } from './ServerEntry'
 import { type Session, freshTokens, loadSession, signOut } from './session'
 import { retryRemovalsNow, syncWatch, widgetConnection } from './sharedKey'
-import { groceriesRoute, routeFor, notificationRoute } from './links'
+import { groceriesRoute, routeFor, notificationRoute, schemeLink } from './links'
 import { isProviderReturn, providerReturnUrl } from './providerReturn'
 import { type Features, features, lists } from './api'
 import { pickGroceries } from './widgetData'
@@ -52,6 +52,9 @@ export default function App() {
   const [lanBlocked, setLanBlocked] = useState(false) // Android 17: a home-network server without Nearby devices
   const [route, setRoute] = useState<string | null>(null) // a tab to show, from a widget link or a reminder
   const url = Linking.useURL()
+  // The server a kinwall:// link may open a page on: the one signed in to (not the demo's).
+  const signedIn = useRef<string | null>(null)
+  signedIn.current = server && session && session.mode !== 'demo' ? server : null
   const ui = useUi()
   const tapped = Notifications.useLastNotificationResponse()
 
@@ -82,7 +85,16 @@ export default function App() {
   // Every link, not useURL's latest: tapping the same widget twice is the same URL, which useURL
   // doesn't pass on again, so the second tap left the app wherever it was.
   useEffect(() => {
-    const open = (u: string | null) => { if (!u) return; if (__DEV__ && u.includes('debug=medication')) showSampleMedication(); if (__DEV__ && u.includes('debug=cooking')) showSampleCooking(); const r = routeFor(u, server); if (r) resolve(r).then(setRoute) }
+    const open = (u: string | null) => {
+      if (!u) return
+      if (__DEV__ && u.includes('debug=medication')) showSampleMedication(); if (__DEV__ && u.includes('debug=cooking')) showSampleCooking()
+      // kinwall:// (src/links.ts schemeLink): a page here, or the https page in the browser.
+      const s = schemeLink(u, signedIn.current)
+      if (s && 'browser' in s) { openBrowser(s.browser); return }
+      if (s && Platform.OS === 'ios') WebBrowser.dismissBrowser().catch(() => {}) // a link tapped in the in-app browser
+      const r = s ? s.route : routeFor(u, server)
+      if (r) resolve(r).then(setRoute)
+    }
     if (server === undefined) return
     linkTo = open
     early.splice(0).forEach(open)
@@ -188,6 +200,16 @@ function LocalNetworkNeeded({ server, onAllowed, onChangeServer }: { server: str
  * web view's own, or one set before the phone switched to dark). Android: light or dark icons. */
 function ScreenBar({ dark }: { dark: boolean }) {
   return Platform.OS === 'ios' ? <SystemBar barStyle="default" hidden={false} /> : <StatusBar style={dark ? 'light' : 'dark'} />
+}
+
+/** A kinwall:// link to a page this app won't open (another server, signed out): the system browser,
+ * which has no way back into the app but a tap (the app claims no https links). The same address
+ * again within a few seconds is dropped, so a page that fires kinwall:// by itself can't loop. */
+let lastBrowser = { url: '', at: 0 }
+function openBrowser(url: string) {
+  if (lastBrowser.url === url && Date.now() - lastBrowser.at < 3000) return
+  lastBrowser = { url, at: Date.now() }
+  Linking.openURL(url).catch(() => {})
 }
 
 /** Android's shortcuts and tiles ask for "groceries": the family's Groceries list, found with the

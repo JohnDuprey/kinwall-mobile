@@ -159,6 +159,7 @@ The native targets are added by [`@bacons/apple-targets`](https://github.com/Eva
 | [docs/CHORE-NOTIFICATIONS.md](docs/CHORE-NOTIFICATIONS.md) | Native push in detail: new chores, Android FCM and the push gateway |
 | [docs/SHARE.md](docs/SHARE.md) | The share sheet on iPhone and Android, and sharing contacts |
 | [docs/SHARE-RECIPES.md](docs/SHARE-RECIPES.md) | Checking a recipe's type before adding it |
+| [docs/LINKS.md](docs/LINKS.md) | `kinwall://` links: opening a page or a shared recipe from anywhere |
 | [docs/NATIVE-BRIDGE.md](docs/NATIVE-BRIDGE.md) | What the app adds to the web page: status bar, demo, barcode scanner, speech, video calls, printing, connection recovery |
 | [docs/ROUTINE-MODE.md](docs/ROUTINE-MODE.md) | Routine mode (Screen Time): development, simulator and device testing |
 | [mac/README.md](mac/README.md) | The Mac Free time helper |

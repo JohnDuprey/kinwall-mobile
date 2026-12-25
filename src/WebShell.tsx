@@ -26,7 +26,7 @@ import * as Speech from 'expo-speech'
 import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio'
 import { backAction, bridgeMessage, sameDocument, sameOrigin } from './bridge'
 import { printAvailable, routePrint } from './printing'
-import { importContactsScript, meetCall, webPasskeys } from './links'
+import { importContactsScript, meetCall, recipeRouteScript, webPasskeys } from './links'
 import { barcodeScript, scanFacing } from './barcode'
 import { Scanner } from './Scanner'
 import { type LoadProblem, createLoadRecovery, createPageProbe, createReconnect, loadProblem, outdatedWebView } from './loadRecovery'
@@ -334,6 +334,7 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
     : to === 'night'
     ? `window.dispatchEvent(new Event('kinwall:screensaver-start')); true;`
     : to === 'contacts/import' ? importContactsScript(KinwallNative?.takeSharedContacts?.())
+    : to.startsWith('r/') ? recipeRouteScript(to) ?? 'true;'
     : `location.hash = ${JSON.stringify('#/' + to)}; true;`)
   const isKinwall = (u: string) => sameOrigin(u, url)
 
@@ -345,7 +346,7 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
   const syncKey = () => web.current?.injectJavaScript(`try { window.webkit.messageHandlers.kinwall.postMessage({ type: 'key', key: localStorage.getItem('kinwall.apiKey') }) } catch (e) {} true;`)
 
   const onMessage = async (e: WebViewMessageEvent) => {
-    const m = bridgeMessage(e.nativeEvent.data, NONCE, e.nativeEvent.url, url) as { type?: string; reason?: string; color?: string; key?: string | null; on?: boolean; kind?: unknown; payload?: unknown; preferences?: unknown; schedule?: unknown; channel?: unknown; tile?: unknown; facing?: unknown; blank?: boolean; probe?: unknown; handled?: unknown; agent?: unknown; id?: unknown; text?: unknown; rate?: unknown; lang?: unknown } | null
+    const m = bridgeMessage(e.nativeEvent.data, NONCE, e.nativeEvent.url, url) as { type?: string; reason?: string; color?: string; key?: string | null; on?: boolean; kind?: unknown; payload?: unknown; preferences?: unknown; schedule?: unknown; channel?: unknown; tile?: unknown; facing?: unknown; blank?: boolean; probe?: unknown; handled?: unknown; route?: unknown; agent?: unknown; id?: unknown; text?: unknown; rate?: unknown; lang?: unknown } | null
     if (!m || (m.type === 'alive' && !pageProbe.answer(m.probe))) return
     here.current = e.nativeEvent.url
     switch (m.type) {
@@ -373,6 +374,11 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
         break
       }
       case 'back': if (backTimer.current) back(m.handled === true); break // Android's Back, answered (above)
+      case 'routeMissing': { // recipeRouteScript: a server without the shared-recipe route opens its public page in the browser
+        const r = typeof m.route === 'string' && recipeRouteScript(m.route) ? m.route : null
+        if (r) Linking.openURL(new URL(r, url.endsWith('/') ? url : `${url}/`).href).catch(() => {})
+        break
+      }
       case 'theme': if (m.color) setTheme(m.color); break
       case 'choreNudgeAnyone': {
         const on = choreNudgeAnyoneMessage(m)
