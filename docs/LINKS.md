@@ -1,6 +1,6 @@
 # Kinwall links
 
-The app opens two kinds of links.
+The app opens three kinds of links.
 
 - **`family.kinwall.app:`** is the app's own: widgets, Live Activities, Siri and the Controls,
   Spotlight, the Watch, the share sheet, and sign-in (`family.kinwall.app:/oauth`,
@@ -8,6 +8,38 @@ The app opens two kinds of links.
 - **`kinwall:`** is for links from anywhere else, such as a web page, a message or a QR code. Any
   app can claim a short scheme and any web page can fire one, so these links only open a page. They
   never tick, save or fill in anything, and sign-in never uses them.
+- **`https://<family>.kinwall.family/…`**, a family's own web addresses, tapped in Messages, Mail
+  or anywhere else: recipe links (`/r/<name>`), `/open` and `/#/` pages. They open the app instead
+  of the browser (see below).
+
+## Family web addresses
+
+The iPhone app claims `kinwall.family` and `*.kinwall.family` (Associated Domains, with the paths
+the site's `apple-app-site-association` lists: `/open`, `/#/…` and, once it lists it, `/r/*`). The
+Android app claims only `/r/` and `/open` on the same hosts, verified (`autoVerify`, in `app.json`),
+which needs the site's `assetlinks.json` to carry `handle_all_urls` and the app's signing key.
+
+| Link | Signed in to that family | Signed in to another family | Signed out, or the demo |
+|---|---|---|---|
+| `/r/<name>` | The recipe (`#/r/<name>`) | Public: the recipe in the import sheet, with **Add recipe**. Family-only, stopped or unknown: the browser | The browser |
+| `/open?to=…` | That page, as a widget link would | The browser | The browser |
+| `/#/<page>` | That page | The browser | The browser |
+
+- **Whether another family's recipe is public** is looked up by fetching its page once, without the
+  `?p=` preview code: a public page carries its recipe for other Kinwalls (`id="kinwall-recipe"`),
+  and every family-only, stopped or unknown link answers 404. No answer within a few seconds, or
+  offline, counts as not public. The import sheet (`#/recipes/import?url=<the page, no ?p=>`)
+  reads it on this family's server, shows it whole and says whose Kinwall it came from; nothing is
+  saved until **Add recipe**. A kid's or wall device gets "Ask a grown-up" with **See the recipe**.
+- **The browser** gets the address whole, `?p=` included, so a family-only link still shows its
+  name and photo. On iPhone it's Safari inside the app; on Android it's the phone's browser by name,
+  since a plain link would come straight back to the app once Android has verified its links.
+- **Recipe names in any script** arrive percent-encoded (`/r/%E0%A4%95…`). Codes the server could
+  hold (letters, marks, digits, `_` and `-`) open; anything else goes to the browser.
+- **Only plain https `<family>.kinwall.family` addresses** count as another family's recipe: one
+  label, no port, no punycode look-alike. Another self-hosted server's `/r/` is just a web page.
+- Links only navigate: `done=`, `receipt=`, `shared=` and the like from another family's `/open`
+  are never read, and `/open` on your own family accepts what widget links accept, as before.
 
 ## kinwall:// links
 
@@ -24,10 +56,12 @@ With `link=`:
 - **On the server the app is signed in to**, the page opens in the app. A shared recipe,
   `https://<server>/r/<code or name>`, opens as the family's recipe (the web app's `#/r/<x>`; a family-only link's `?p=` preview code is left off). Other
   pages open when they're one of the pages above.
+- **Another family's recipe** on kinwall.family opens as in the table above: the import sheet when
+  it's public, else the browser.
 - **Anywhere else**, the original address opens in the browser, whole (with its `?p=`): another Kinwall server, the app
-  signed out or in the demo, or a page on this server the app doesn't open. The app claims no
-  https links, so the browser never sends it back to the app by itself, and the same address again within a
-  few seconds is dropped. A foreign address never loads in the app or gets its sign-in.
+  signed out or in the demo, or a page on this server the app doesn't open. The browser can't hand
+  it back to the app (above), and the same address again within a few seconds is dropped. A
+  foreign address never loads in the app or gets its sign-in.
 - **Only plain `http` and `https` addresses** count, matched on the exact scheme, host and port.
   Addresses with a user name (`@`), a percent-encoded or non-ASCII host, a backslash or spaces do nothing.
 - **An older server** that doesn't have the shared-recipe page yet: the recipe's public page opens in
@@ -35,14 +69,23 @@ With `link=`:
 
 ## For developers
 
-- `src/links.ts` `schemeLink` parses `kinwall:` links (tests: `test/schemeLink.test.ts`), with the
-  widgets' `routeFor` for the pages. `src/App.tsx` sends a route to the web view, or the address to
-  the system browser (`Linking.openURL`). A link tapped in the in-app browser closes it on iOS.
+- `src/links.ts` `schemeLink` parses `kinwall:` links (tests: `test/schemeLink.test.ts`) and
+  `webLink` family web addresses (`test/webLink.test.ts`), both with the widgets' `routeFor` for
+  the pages. `src/App.tsx` sends a route to the web view, looks up another family's recipe
+  (`publicRecipePage`) and opens the import sheet (`sharedRecipeRoute`), or opens the browser
+  (`openBrowser`: `KinwallNative.openInBrowser` on Android, `expo-web-browser` on iPhone). A link
+  tapped in the in-app browser closes it on iOS. `src/WebShell.tsx` opens links the app claims
+  (`appClaims`) the same way on Android, since a Custom Tab would hand them back.
 - Both schemes are in `app.json` (`"scheme": ["family.kinwall.app", "kinwall"]`): iOS
   `CFBundleURLTypes`, and Android's `MainActivity` intent filter. `family.kinwall.app` stays first,
   so it stays expo-linking's default; sign-in uses the fixed `REDIRECT_URI` in `src/oauth.ts`.
 - The web app says it has the recipe route with `<html data-routes="… r …">`, set at startup.
-  WebShell (`recipeRouteScript`) checks it once the page has loaded; without it the page posts
-  `routeMissing` and the app opens `https://<server>/r/<x>` in the browser.
+  WebShell (`recipeRouteScript`) checks it once the page has loaded, for `r/<x>` and the import
+  sheet alike; without it the page posts `routeMissing` and the app opens the recipe's page
+  (`missingRouteUrl`) in the browser.
 - Try one: `xcrun simctl openurl booted 'kinwall://open?to=chores'`, or
-  `adb shell am start -a android.intent.action.VIEW -d 'kinwall://open?to=chores'`.
+  `adb shell am start -a android.intent.action.VIEW -d 'kinwall://open?to=chores'`. For Android's
+  verified links before the site lists the app's key, approve them on an emulator:
+  `adb shell pm set-app-links --package family.kinwall.app STATE_APPROVED all`, then
+  `adb shell am start -a android.intent.action.VIEW -d 'https://<family>.kinwall.family/r/<name>'`.
+  The simulator can't verify universal links; use `kinwall://open?link=` there.

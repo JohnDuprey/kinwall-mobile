@@ -1,7 +1,7 @@
 // node --test test/ (npm test). kinwall:// links (src/links.ts schemeLink): any web page can fire them.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { recipeRouteScript, routeFor, schemeLink } from '../src/links.ts'
+import { missingRouteUrl, recipeRouteScript, routeFor, schemeLink, sharedRecipeRoute } from '../src/links.ts'
 
 const server = 'https://our-family.kinwall.family'
 const link = (to: string) => `kinwall://open?link=${encodeURIComponent(to)}`
@@ -44,12 +44,24 @@ test('link= on this server opens it in the app; a shared recipe as #/r/<x>', () 
   assert.deepEqual(schemeLink(link('http://192.168.1.20:8080/r/abc'), 'http://192.168.1.20:8080'), { route: 'r/abc' })
 })
 
-test('link= anywhere else, or signed out, goes to the browser untouched', () => {
+test('link= to another family\'s recipe is looked up, without its ?p=; the browser gets it whole', () => {
   const other = 'https://another.kinwall.family/r/abc'
+  assert.deepEqual(schemeLink(link(other), server), { shared: other, browser: other })
+  assert.deepEqual(schemeLink(link(`${other}?p=Xy12-z`), server), { shared: other, browser: `${other}?p=Xy12-z` })
+  assert.deepEqual(schemeLink(link(`${other}/`), server), { shared: other, browser: `${other}/` })
+  // Only https and a kinwall.family family address: another server's /r/ is just a web page.
+  for (const u of ['https://recipes.example.org/r/abc', 'http://another.kinwall.family/r/abc', 'https://kinwall.family/r/abc', 'https://a.b.kinwall.family/r/abc'])
+    assert.deepEqual(schemeLink(link(u), server), { browser: u }, u)
+  // Signed out or in the demo: the browser.
+  assert.deepEqual(schemeLink(link(other), null), { browser: other })
+})
+
+test('link= anywhere else, or signed out, goes to the browser untouched', () => {
+  const other = 'https://another.kinwall.family/#/meals'
   assert.deepEqual(schemeLink(link(other), server), { browser: other })
+  assert.deepEqual(schemeLink(link('https://another.kinwall.family/open?to=chores&done=c1'), server), { browser: 'https://another.kinwall.family/open?to=chores&done=c1' })
   assert.deepEqual(schemeLink(link(`${server}/r/abc`), null), { browser: `${server}/r/abc` })
   assert.deepEqual(schemeLink(link(`${server}/r/abc?p=Xy12-z`), null), { browser: `${server}/r/abc?p=Xy12-z` })
-  assert.deepEqual(schemeLink(link(`${other}?p=Xy12-z`), server), { browser: `${other}?p=Xy12-z` })
   assert.deepEqual(schemeLink(link(`${server}/r/abc`), undefined), { browser: `${server}/r/abc` })
   // This server, but not a page the app opens: the browser, never the web view.
   assert.deepEqual(schemeLink(link(`${server}/#/settings?tab=access`), server), { browser: `${server}/#/settings?tab=access` })
@@ -79,7 +91,10 @@ test('the recipe route opens only where the web app has it', () => {
   assert.match(s, /dataset\.routes/)
   assert.match(s, /location\.hash = "#\/r\/abc"/)
   assert.match(s, /type: 'routeMissing', route: "r\/abc"/)
-  for (const r of ['r/a"b', 'r/', 'home', 'r/a/b']) assert.equal(recipeRouteScript(r), null, r)
+  for (const r of ['r/a"b', 'r/', 'home', 'r/a/b', 'r/%E0%A4', 'r/a%2Fb', 'recipes/import?url=https%3A%2F%2Fevil.com%2Fr%2Fabc', 'recipes/import?url=x&y=1'])
+    assert.equal(recipeRouteScript(r), null, r)
+  assert.ok(recipeRouteScript('r/%E0%A4%95%E0%A4%BF'))
+  assert.ok(recipeRouteScript(sharedRecipeRoute('https://another.kinwall.family/r/abc')))
   // The page side, as a browser would run it.
   const run = (routes?: string) => {
     const sent: unknown[] = []
@@ -99,4 +114,15 @@ test('family.kinwall.app stays the first scheme, so sign-in never defaults to ki
   const app = JSON.parse(await readFile(new URL('../app.json', import.meta.url), 'utf8'))
   assert.deepEqual(app.expo.scheme, ['family.kinwall.app', 'kinwall'])
   assert.match(await readFile(new URL('../src/oauth.ts', import.meta.url), 'utf8'), /REDIRECT_URI = 'family\.kinwall\.app:\/oauth'/)
+})
+
+test('a route the web app lacks opens its recipe page in the browser, and nothing else', () => {
+  assert.equal(missingRouteUrl('r/abc', server), `${server}/r/abc`)
+  assert.equal(missingRouteUrl('r/abc', `${server}/`), `${server}/r/abc`)
+  assert.equal(missingRouteUrl('r/%C3%A9t%C3%A9', server), `${server}/r/%C3%A9t%C3%A9`)
+  const other = 'https://another.kinwall.family/r/abc'
+  assert.equal(missingRouteUrl(sharedRecipeRoute(other), server), other)
+  for (const r of ['home', 'r/a.b', 'r/../x', `recipes/import?url=${encodeURIComponent('https://evil.com/r/abc')}`, `recipes/import?url=${encodeURIComponent(other + '?p=x')}`,
+    `recipes/import?url=${encodeURIComponent('http://another.kinwall.family/r/abc')}`, `recipes/import?url=${encodeURIComponent('javascript:alert(1)')}`, `recipes/import?url=${encodeURIComponent(other)}&x=1`])
+    assert.equal(missingRouteUrl(r, server), null, r)
 })

@@ -143,8 +143,9 @@ const SCHEME_PICKS = ['list', 'recipe', 'contact']
  * one) → that page. kinwall://open?link=<https address of a Kinwall page> → the page in the app
  * when it's on `server`, the server this app is signed in to (null: signed out, or the demo); else
  * the original address for the browser. A shared recipe, https://<server>/r/<x>, opens as #/r/<x>
- * (WebShell checks the page has that route: recipeRouteScript). Anything else → null. */
-export function schemeLink(link: string, server: string | null | undefined): SchemeLink | null {
+ * (WebShell checks the page has that route: recipeRouteScript); another family's is `shared`, as
+ * with webLink. Anything else → null. */
+export function schemeLink(link: string, server: string | null | undefined): LinkAction | null {
   const m = /^kinwall:(?:\/\/)?open\/?\?(.*)$/i.exec(link)
   if (!m || link.length > 4000) return null
   const q = new URLSearchParams(m[1])
@@ -160,29 +161,122 @@ function schemePage(to: string | null, q: URLSearchParams): string | null {
   return routeFor(`family.kinwall.app:/open?${safe}`)
 }
 
-function schemeAddress(raw: string, server: string | null | undefined): SchemeLink | null {
-  // Only a plain http(s) address: no userinfo (@), percent-encoded or non-ASCII host, backslash,
-  // spaces or control characters, which parsers read differently.
+function schemeAddress(raw: string, server: string | null | undefined): LinkAction | null {
+  const u = plainAddress(raw)
+  if (!u) return null
+  // Another page on this server: the same pages and picks as to=, else the browser.
+  return addressAction(u, server, (u, own) => {
+    const route = notificationRoute(u.href, own.href)
+    const [page, query] = (route ?? '').split('?')
+    return schemePage(page ?? null, new URLSearchParams(query))
+  })
+}
+
+/** Only a plain http(s) address: no userinfo (@), percent-encoded or non-ASCII host, backslash,
+ * spaces or control characters, which parsers read differently. */
+function plainAddress(raw: string): URL | null {
   if (raw.length > 2000 || !/^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:[/?#]|$)/.test(raw) || /[\\\s\u0000-\u001f\u007f]/.test(raw)) return null
-  let u: URL
-  try { u = new URL(raw) } catch { return null }
+  try { return new URL(raw) } catch { return null }
+}
+
+/** What a link to a web address does, for both ways in (schemeLink, webLink). `server`: the one
+ * signed in to (null: signed out, or the demo). On it, a recipe link opens the family's recipe and
+ * `ownPage` says which other pages open; anything else on it goes to the browser. Another family's
+ * recipe link (https, <family>.kinwall.family) is `shared` for App.tsx to look up: shown with Save
+ * when it's public, else `browser`. Everywhere else, and signed out: the browser, with the address
+ * as it came (its ?p= preview code too). */
+function addressAction(u: URL, server: string | null | undefined, ownPage: (u: URL, own: URL) => string | null): LinkAction {
   const browser = { browser: u.href }
   let own: URL
   try { if (!server) return browser; own = new URL(server) } catch { return browser }
-  if (u.origin !== own.origin) return browser
-  const recipe = /^\/r\/([A-Za-z0-9_-]{1,200})\/?$/.exec(u.pathname)
-  if (recipe) return { route: `r/${recipe[1]}` }
-  // Another page on this server: the same pages and picks as to=, else the browser.
-  const route = notificationRoute(u.href, own.href)
-  const [page, query] = (route ?? '').split('?')
-  const safe = schemePage(page ?? null, new URLSearchParams(query))
-  return safe ? { route: safe } : browser
+  const code = recipePathCode(u.pathname)
+  if (u.origin === own.origin) {
+    if (code) return { route: `r/${code}` } // a family-only link's ?p= stays out of the route
+    const route = ownPage(u, own)
+    return route ? { route } : browser
+  }
+  return code && u.protocol === 'https:' && !u.port && FAMILY_HOST.test(u.hostname) ? { shared: `${u.origin}/r/${code}`, browser: u.href } : browser
 }
 
-/** WebShell's script for a shared recipe's route (r/<x>, from schemeLink): opens it when the web
- * app has that route (it lists "r" in <html data-routes>), else asks the app to open the https page
- * in the browser instead (an older server would show Home). */
+/** A family's address on kinwall.family: one plain label (no punycode look-alikes). */
+const FAMILY_HOST = /^(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.kinwall\.family$/
+
+/** /r/<code>: the code as the server accepts it (kinwall routes/recipe-share.ts CODE: letters in
+ * any script, marks, digits, _ and -), percent-encoded the one way encodeURIComponent writes it, so
+ * a name in another script travels safely. Anything else → null. */
+function recipePathCode(path: string): string | null {
+  const m = /^\/r\/((?:[A-Za-z0-9_-]|%[0-9A-Fa-f]{2}){1,1200})\/?$/.exec(path)
+  if (!m) return null
+  try {
+    const code = decodeURIComponent(m[1]!)
+    return /^[\p{L}\p{M}\p{N}_-]{1,200}$/u.test(code) ? encodeURIComponent(code) : null
+  } catch { return null }
+}
+
+/** What a link does in the app: a route in its web view; an address for the browser; or another
+ * family's recipe to look up (`shared`, its address without ?p=), with `browser` when it isn't public. */
+export type LinkAction = SchemeLink | { shared: string; browser: string }
+
+/** An https link the system handed the app (a universal link on iPhone, a verified app link on
+ * Android: <family>.kinwall.family/r/…, /open and /#/). `server`: the one signed in to (null:
+ * signed out, or the demo). On it: a recipe as #/r/<x>, /open and /#/ as routeFor reads them
+ * (what they accept today), anything else in the browser. Another family's recipe: `shared`.
+ * Another family's other pages, or signed out: the browser, never nothing. Not an https link → null. */
+export function webLink(link: string, server: string | null | undefined): LinkAction | null {
+  if (!/^https:/i.test(link)) return null
+  const u = plainAddress(link)
+  if (!u) return null
+  return addressAction(u, server, (u, own) => own.hostname.endsWith('.kinwall.family') ? routeFor(u.href, own.href) : null)
+}
+
+/** Whether Android hands this address to the app (app.json's verified links: kinwall.family and
+ * family addresses, /r/… and /open), so a Custom Tab or plain link to it would come straight back:
+ * open it in the browser by name instead (App.tsx openBrowser). */
+export function appClaims(url: string): boolean {
+  const u = plainAddress(url)
+  return !!u && u.protocol === 'https:' && !u.port && (u.hostname === 'kinwall.family' || u.hostname.endsWith('.kinwall.family'))
+    && (u.pathname.startsWith('/r/') || u.pathname === '/open')
+}
+
+/** Whether another family's recipe page (fetched without ?p=) is one anyone may see and save: a
+ * public link's page carries its recipe for other Kinwalls (kinwall routes/recipe-share.ts
+ * id="kinwall-recipe"); family-only, stopped and unknown links all answer 404 with no recipe. */
+export function publicRecipePage(status: number, html: string): boolean {
+  return status === 200 && /<script[^>]*\bid="kinwall-recipe"/.test(html)
+}
+
+/** The web app's import sheet for another family's public recipe: read, shown, and saved only
+ * when the person taps (a kid's or wall device gets "ask a grown-up"). */
+export function sharedRecipeRoute(shared: string): string {
+  return `recipes/import?url=${encodeURIComponent(shared)}`
+}
+
+/** A shared recipe page's address, when it's one sharedRecipeRoute may carry. */
+function sharedAddress(raw: string | null): string | null {
+  const u = raw ? plainAddress(raw) : null
+  if (!u || u.search || u.hash || u.protocol !== 'https:' || u.port || !FAMILY_HOST.test(u.hostname)) return null
+  const code = recipePathCode(u.pathname)
+  return code && u.href === `${u.origin}/r/${code}` ? u.href : null
+}
+
+/** WebShell's script for a route that needs a newer web app (r/<x>, recipes/import?url= from
+ * sharedRecipeRoute): opens it when the web app has the shared-recipe route (it lists "r" in
+ * <html data-routes>, and has the import sheet), else asks the app to open the recipe's page in the
+ * browser instead (an older server would show Home). */
 export function recipeRouteScript(route: string): string | null {
-  if (!/^r\/[A-Za-z0-9_-]{1,200}$/.test(route)) return null
+  if (!missingRouteUrl(route, 'https://x.invalid')) return null
   return `try { if ((document.documentElement.dataset.routes || '').split(/\\s+/).indexOf('r') >= 0) location.hash = ${JSON.stringify('#/' + route)}; else window.webkit.messageHandlers.kinwall.postMessage({ type: 'routeMissing', route: ${JSON.stringify(route)} }) } catch (e) {} true;`
+}
+
+/** The page to open in the browser when the web app lacks a recipeRouteScript route: this server's
+ * recipe page, or the other family's. Anything else → null. */
+export function missingRouteUrl(route: string, server: string): string | null {
+  const own = /^r\/(.+)$/.exec(route)?.[1]
+  if (own !== undefined) {
+    if (recipePathCode(`/r/${own}`) !== own) return null
+    try { return new URL(`r/${own}`, server.endsWith('/') ? server : `${server}/`).href } catch { return null }
+  }
+  const m = /^recipes\/import\?url=([^&]*)$/.exec(route)
+  if (!m) return null
+  try { const url = decodeURIComponent(m[1]!); return sharedAddress(url) && sharedRecipeRoute(url) === route ? url : null } catch { return null }
 }

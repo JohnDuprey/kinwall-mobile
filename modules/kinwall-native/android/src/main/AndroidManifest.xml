@@ -5,6 +5,14 @@
   <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
   <!-- Haptics.kt: a tap on the phone when a widget, Live Update or reminder button is pressed. -->
   <uses-permission android:name="android.permission.VIBRATE" />
+  <!-- KinwallNativeModule.kt openInBrowser: which apps are browsers (Android 11's package visibility). -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <category android:name="android.intent.category.BROWSABLE" />
+      <data android:scheme="https" />
+    </intent>
+  </queries>
   <application>
     <!-- The reminders' Snooze, Taken and Done (ReminderActions.kt): expo-notifications hands its
          events to the highest-priority receiver for them; its own has -1. -->

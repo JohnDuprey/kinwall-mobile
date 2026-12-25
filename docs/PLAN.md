@@ -243,8 +243,11 @@ None is needed for M0 to M5; everything above uses existing endpoints. Nice-to-h
 - Background leave-by/prep Live Activities use the existing push-to-start/update token path.
   The Time Sensitive entitlement applies to urgent local reminders and medicine pushes. A user’s
   notification permissions and Focus settings still govern presentation.
-- Universal links on `kinwall.family` open explicit `/open` and `/#/…` app links only for the currently selected
-  family. OAuth callback and other families’ URLs cannot replace the app’s server or sign-in.
+- Universal links on `kinwall.family` (and Android's verified links, `/r/` and `/open` only) open
+  explicit `/open`, `/#/…` and recipe (`/r/…`) links only for the currently selected family.
+  Another family's public recipe opens in the web app's import sheet; anything else from another
+  family, or signed out, opens in the browser (docs/LINKS.md). OAuth callback and other families’
+  URLs cannot replace the app’s server or sign-in.
 - App Groups, iCloud and Sign in with Apple are not new integrations in this change. Shared
   extensions continue using the existing shared Keychain access group.
 

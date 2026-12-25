@@ -14,7 +14,7 @@ import { LOCAL_NETWORK_DENIED, askLocalNetwork, clearServer, loadServer, resaveS
 import { ServerEntry } from './ServerEntry'
 import { type Session, freshTokens, loadSession, signOut } from './session'
 import { retryRemovalsNow, syncWatch, widgetConnection } from './sharedKey'
-import { groceriesRoute, routeFor, notificationRoute, schemeLink } from './links'
+import { type LinkAction, groceriesRoute, publicRecipePage, routeFor, notificationRoute, schemeLink, sharedRecipeRoute, webLink } from './links'
 import { isProviderReturn, providerReturnUrl } from './providerReturn'
 import { type Features, features, lists } from './api'
 import { pickGroceries } from './widgetData'
@@ -45,6 +45,8 @@ Linking.addEventListener('url', (e) => { if (linkTo) linkTo(e.url); else early.p
 // Coming back to the app: reminders, ended Live Activities, Spotlight and the Watch, at most once a
 // minute (iOS can report the app active again every few seconds).
 const resumeSync = atMostEvery(60_000, () => { refreshRemindersOnResume(); endStaleActivities(); syncSpotlight(); syncWatch().catch(() => {}) })
+
+type SharedLink = Extract<LinkAction, { shared: string }>
 
 export default function App() {
   const [server, setServer] = useState<string | null | undefined>() // undefined: still loading
@@ -88,12 +90,22 @@ export default function App() {
     const open = (u: string | null) => {
       if (!u) return
       if (__DEV__ && u.includes('debug=medication')) showSampleMedication(); if (__DEV__ && u.includes('debug=cooking')) showSampleCooking()
-      // kinwall:// (src/links.ts schemeLink): a page here, or the https page in the browser.
-      const s = schemeLink(u, signedIn.current)
+      // kinwall:// and https links (src/links.ts schemeLink, webLink): a page here, another family's
+      // recipe to look up, or the page in the browser.
+      const s = schemeLink(u, signedIn.current) ?? webLink(u, signedIn.current)
+      if (s && 'shared' in s) { openShared(s as SharedLink, signedIn.current); return }
       if (s && 'browser' in s) { openBrowser(s.browser); return }
       if (s && Platform.OS === 'ios') WebBrowser.dismissBrowser().catch(() => {}) // a link tapped in the in-app browser
       const r = s ? s.route : routeFor(u, server)
       if (r) resolve(r).then(setRoute)
+    }
+    // Another family's recipe: shown with Save (the web app's import sheet) when anyone may see it,
+    // else its page in the browser. Signed out or a new server by the time it's known: the browser.
+    const openShared = async (s: SharedLink, on: string | null) => {
+      const open = await publicRecipe(s.shared)
+      if (!open || signedIn.current !== on) { openBrowser(s.browser); return }
+      if (Platform.OS === 'ios') WebBrowser.dismissBrowser().catch(() => {})
+      setRoute(sharedRecipeRoute(s.shared))
     }
     if (server === undefined) return
     linkTo = open
@@ -202,14 +214,30 @@ function ScreenBar({ dark }: { dark: boolean }) {
   return Platform.OS === 'ios' ? <SystemBar barStyle="default" hidden={false} /> : <StatusBar style={dark ? 'light' : 'dark'} />
 }
 
-/** A kinwall:// link to a page this app won't open (another server, signed out): the system browser,
- * which has no way back into the app but a tap (the app claims no https links). The same address
- * again within a few seconds is dropped, so a page that fires kinwall:// by itself can't loop. */
+/** A link to a page this app won't open (another server, signed out): a browser that can't hand it
+ * back to the app, since the app claims kinwall.family's /r/, /open and /#/ links. iPhone: Safari
+ * inside the app (a universal link the app opens itself could come straight back). Android: the
+ * phone's browser by name (KinwallNative.openInBrowser), as a plain link would come back once
+ * Android has verified the app's links; a Custom Tab if that fails. The same address again within a
+ * few seconds is dropped, so a page that fires kinwall:// by itself can't loop. */
 let lastBrowser = { url: '', at: 0 }
 function openBrowser(url: string) {
   if (lastBrowser.url === url && Date.now() - lastBrowser.at < 3000) return
   lastBrowser = { url, at: Date.now() }
-  Linking.openURL(url).catch(() => {})
+  if (Platform.OS === 'android' && KinwallNative?.openInBrowser?.(url)) return
+  // One in-app browser at a time: a link tapped in it replaces it.
+  WebBrowser.dismissBrowser().catch(() => {}).finally(() => WebBrowser.openBrowserAsync(url).catch(() => {}))
+}
+
+/** Whether another family's recipe link is public (src/links.ts publicRecipePage). No answer within
+ * a few seconds, or offline: no, so it opens in the browser. */
+async function publicRecipe(url: string): Promise<boolean> {
+  const stop = new AbortController()
+  const timer = setTimeout(() => stop.abort(), 6000)
+  try {
+    const res = await fetch(url, { headers: { Accept: 'text/html' }, credentials: 'omit', cache: 'no-store', signal: stop.signal })
+    return publicRecipePage(res.status, res.status === 200 ? await res.text() : '')
+  } catch { return false } finally { clearTimeout(timer) }
 }
 
 /** Android's shortcuts and tiles ask for "groceries": the family's Groceries list, found with the
