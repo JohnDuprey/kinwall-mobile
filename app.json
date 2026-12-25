@@ -3,7 +3,7 @@
     "name": "Kinwall",
     "slug": "kinwall",
     "version": "1.6.0",
-    "scheme": "family.kinwall.app",
+    "scheme": ["family.kinwall.app", "kinwall"],
     "icon": "./assets/icon.png",
     "orientation": "default",
     "userInterfaceStyle": "automatic",

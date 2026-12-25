@@ -128,3 +128,61 @@ export function webPasskeys(server: string): boolean {
     return u.protocol === 'https:' && (u.hostname === 'kinwall.family' || u.hostname.endsWith('.kinwall.family'))
   } catch { return false }
 }
+
+/** What a kinwall:// link does (App.tsx): a route in this app's web view, or an https page for the
+ * browser. Any app or web page can claim or fire a short scheme, so these only ever navigate: no
+ * done=, shared=, receipt= or anything else that acts or fills in a change, and never sign-in
+ * (src/oauth.ts and src/providerReturn.ts keep family.kinwall.app). */
+export type SchemeLink = { route: string } | { browser: string }
+
+// The pages a kinwall://open?to= link may open, and the selections it may carry (both only navigate).
+const SCHEME_PAGES = new Set(['home', 'calendar', 'chores', 'lists', 'meals', 'contacts', 'upkeep', 'groceries', 'groceries/shop'])
+const SCHEME_PICKS = ['list', 'recipe', 'contact']
+
+/** kinwall://open?to=<page> (home, chores, lists, meals…; with list=, recipe= or contact= to pick
+ * one) → that page. kinwall://open?link=<https address of a Kinwall page> → the page in the app
+ * when it's on `server`, the server this app is signed in to (null: signed out, or the demo); else
+ * the original address for the browser. A shared recipe, https://<server>/r/<x>, opens as #/r/<x>
+ * (WebShell checks the page has that route: recipeRouteScript). Anything else → null. */
+export function schemeLink(link: string, server: string | null | undefined): SchemeLink | null {
+  const m = /^kinwall:(?:\/\/)?open\/?\?(.*)$/i.exec(link)
+  if (!m || link.length > 4000) return null
+  const q = new URLSearchParams(m[1])
+  if (q.has('link')) return q.has('to') || q.getAll('link').length !== 1 ? null : schemeAddress(q.get('link')!, server)
+  const route = schemePage(q.get('to'), q)
+  return route ? { route } : null
+}
+
+function schemePage(to: string | null, q: URLSearchParams): string | null {
+  if (!to || !SCHEME_PAGES.has(to)) return null
+  const safe = new URLSearchParams({ to })
+  for (const k of SCHEME_PICKS) { const v = q.get(k); if (v) safe.set(k, v) }
+  return routeFor(`family.kinwall.app:/open?${safe}`)
+}
+
+function schemeAddress(raw: string, server: string | null | undefined): SchemeLink | null {
+  // Only a plain http(s) address: no userinfo (@), percent-encoded or non-ASCII host, backslash,
+  // spaces or control characters, which parsers read differently.
+  if (raw.length > 2000 || !/^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:[/?#]|$)/.test(raw) || /[\\\s\u0000-\u001f\u007f]/.test(raw)) return null
+  let u: URL
+  try { u = new URL(raw) } catch { return null }
+  const browser = { browser: u.href }
+  let own: URL
+  try { if (!server) return browser; own = new URL(server) } catch { return browser }
+  if (u.origin !== own.origin) return browser
+  const recipe = /^\/r\/([A-Za-z0-9_-]{1,200})\/?$/.exec(u.pathname)
+  if (recipe) return { route: `r/${recipe[1]}` }
+  // Another page on this server: the same pages and picks as to=, else the browser.
+  const route = notificationRoute(u.href, own.href)
+  const [page, query] = (route ?? '').split('?')
+  const safe = schemePage(page ?? null, new URLSearchParams(query))
+  return safe ? { route: safe } : browser
+}
+
+/** WebShell's script for a shared recipe's route (r/<x>, from schemeLink): opens it when the web
+ * app has that route (it lists "r" in <html data-routes>), else asks the app to open the https page
+ * in the browser instead (an older server would show Home). */
+export function recipeRouteScript(route: string): string | null {
+  if (!/^r\/[A-Za-z0-9_-]{1,200}$/.test(route)) return null
+  return `try { if ((document.documentElement.dataset.routes || '').split(/\\s+/).indexOf('r') >= 0) location.hash = ${JSON.stringify('#/' + route)}; else window.webkit.messageHandlers.kinwall.postMessage({ type: 'routeMissing', route: ${JSON.stringify(route)} }) } catch (e) {} true;`
+}
