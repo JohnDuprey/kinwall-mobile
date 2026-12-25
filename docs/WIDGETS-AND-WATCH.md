@@ -141,7 +141,7 @@ that Apple delivered a push-to-start activity. No signed-device installation is 
 
 #### Checking Live Activity branding
 
-`scripts/widget-shots/run.sh` compiles the widget asset catalog and renders each Live Activity kind, long medicine/store titles and the generic Free time fallback in light and dark phone appearance, plus the small and expanded island layouts. Set `SHOTS_IPHONE` and `SHOTS_WATCH` to dedicated simulator UUIDs when sharing a machine. The contact sheets also cover Home Screen widget sizes, Lock Screen accessories and Watch complications, including empty, signed-out, locked and feature-off states. It also runs the Chores and List providers against an unreadable Keychain and checks that they return a connection problem with no private rows. The harness renders the SwiftUI content; system-hosted Dynamic Island geometry and Live Activity delivery still need device verification.
+`scripts/widget-shots/run.sh` compiles the widget asset catalog and renders each Live Activity kind, long medicine/store titles and the generic Free time fallback in light and dark phone appearance, plus the small and expanded island layouts. Set `SHOTS_IPHONE` and `SHOTS_WATCH` to dedicated simulator UUIDs when sharing a machine. The contact sheets also cover Home Screen widget sizes, Lock Screen accessories and Watch complications, including empty, signed-out, locked and feature-off states. It also runs the Chores and List providers against an unreadable Keychain and checks that they return a connection problem with no private rows while preserving the same sign-in's cached answers. The harness renders the SwiftUI content; system-hosted Dynamic Island geometry and Live Activity delivery still need device verification.
 
 #### Cooking timers that ring
 

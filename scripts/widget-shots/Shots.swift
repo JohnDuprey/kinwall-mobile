@@ -107,6 +107,8 @@ func familyName(_ f: WidgetFamily) -> String {
             shot("List-timeout", f) { ListWidgetView(entry: ListEntry(date: .now, list: Demo.groceries, signedOut: false, note: WidgetTapNote(kind: "List", line: WidgetTapNote.failure(APIError.timedOut, doing: "Milk"), failed: true))) }
             shot("List-signedOut", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: true)) }
             shot("List-locked", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, offline: true)) }
+            shot("List-none", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false)) }
+            shot("List-off", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, off: true)) }
         }
         shot("CheckIn", .systemMedium) { CheckInView(entry: CheckInEntry(date: .now, owner: .demo, check: Demo.tempCheck(), hidden: false)).modifier(DemoBadge(on: true)) }
         shot("CheckIn-shared", .systemMedium) { CheckInView(entry: CheckInEntry(date: .now, owner: .shared, check: nil, hidden: false)) }
