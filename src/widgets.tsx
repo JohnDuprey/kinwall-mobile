@@ -279,7 +279,10 @@ async function tap(props: WidgetTaskHandlerProps) {
   const problem = await save(props)
   if (problem) {
     KinwallNative?.haptic?.('error')
-    props.renderWidget(before ? paint(before, { problem }) : await render(widgetName as Name, widgetId))
+    // Nothing drawn before (a fresh process): read the list now so the note shows with it.
+    const fresh = before ? null : await render(widgetName as Name, widgetId)
+    const shown = before ?? recall(widgetId)
+    props.renderWidget(shown ? paint(shown, { problem }) : fresh!)
     return
   }
   props.renderWidget(await render(widgetName as Name, widgetId, tapNote('saved', title)))

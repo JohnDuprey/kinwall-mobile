@@ -551,7 +551,8 @@ object Countdowns {
 
   /** Ticks the trip's next item with the widgets' own key (src/sharedKey.ts), then moves on to the
    * one after it that the page sent (up to five; the page sends a fresh list when it's next open).
-   * It moves on as soon as it's pressed, with a buzz and "Ticking off …", then "✓ Got …" once saved.
+   * It moves on as soon as it's pressed, with a buzz and "Ticking off …", then "✓ Got …" once saved,
+   * for a few seconds (a quiet redraw takes it away).
    * The demo's sample list just moves on. Signed out or offline, the item comes back, saying it
    * didn't save, with a double buzz: Open is the way in. */
   fun gotIt(c: Context) {
@@ -581,6 +582,7 @@ object Countdowns {
       return
     }
     show(c, "shopping", status = "✓ Got $what")
+    alarm(c, kindUri("shopping"), System.currentTimeMillis() + 4_000, null) // show() cancels it on any other redraw
   }
 }
 
@@ -607,7 +609,8 @@ class CountdownReceiver : BroadcastReceiver() {
         val uri = intent.data ?: return
         if (uri.scheme == "kinwall-leaveby") intent.getStringExtra("item")?.let { Countdowns.warn(context, JSONObject(it)) }
         else if (uri.scheme == "kinwall-ring") intent.getStringExtra("item")?.let { Countdowns.ring(context, JSONObject(it)) }
-        else uri.schemeSpecificPart?.let { Countdowns.show(context, it, alert = true) }
+        // A trip has no moments of its own: its alarm only clears "✓ Got …", quietly.
+        else uri.schemeSpecificPart?.let { Countdowns.show(context, it, alert = it != "shopping") }
       }
     }
   }
