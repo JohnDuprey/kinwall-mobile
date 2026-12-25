@@ -74,6 +74,8 @@ func familyName(_ f: WidgetFamily) -> String {
     var body: some Scene { WindowGroup { Text("Rendering…").task { await render(); exit(0) } } }
 
     @MainActor func render() async {
+        try? FileManager.default.removeItem(at: URL.documentsDirectory.appending(path: "locked-widget-providers-passed"))
+        await checkLockedWidgetProviders()
         let board = Sample.board
         let empty = Board(today: board.today, events: [], items: [], chores: [])
         let full = BoardEntry(date: .now, board: board, problem: nil, demo: true)
@@ -91,6 +93,8 @@ func familyName(_ f: WidgetFamily) -> String {
         for f: WidgetFamily in [.systemSmall, .systemMedium, .systemLarge] {
             shot("Chores", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: Demo.chores, member: nil, signedOut: false, demo: true)).modifier(DemoBadge(on: true)) }
             shot("Chores-done", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: [], member: nil, signedOut: false)) }
+            shot("Chores-locked", f) { ChoresView(entry: ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false, offline: true)) }
+            shot("Chores-signedOut", f) { ChoresView(entry: ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: true)) }
             // Tap feedback (no demo badge, which real families never see): a chore ticked with its "saved" line, and a failed save rolled back.
             shot("Chores-tapped", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: Demo.chores.enumerated().map { $0.offset == 1 ? $0.element.ticked(true) : $0.element }, member: nil, signedOut: false, note: WidgetTapNote(kind: "Chores", line: "Ticked off \(Demo.chores[1].title).", failed: false))) }
             shot("Chores-failed", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: Demo.chores, member: nil, signedOut: false, note: WidgetTapNote(kind: "Chores", line: WidgetTapNote.failure(URLError(.notConnectedToInternet), doing: Demo.chores[1].title), failed: true))) }
@@ -102,6 +106,9 @@ func familyName(_ f: WidgetFamily) -> String {
             shot("List-failed", f) { ListWidgetView(entry: ListEntry(date: .now, list: Demo.groceries, signedOut: false, note: WidgetTapNote(kind: "List", line: WidgetTapNote.failure(URLError(.notConnectedToInternet), doing: "Milk"), failed: true))) }
             shot("List-timeout", f) { ListWidgetView(entry: ListEntry(date: .now, list: Demo.groceries, signedOut: false, note: WidgetTapNote(kind: "List", line: WidgetTapNote.failure(APIError.timedOut, doing: "Milk"), failed: true))) }
             shot("List-signedOut", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: true)) }
+            shot("List-locked", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, offline: true)) }
+            shot("List-none", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false)) }
+            shot("List-off", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, off: true)) }
         }
         shot("CheckIn", .systemMedium) { CheckInView(entry: CheckInEntry(date: .now, owner: .demo, check: Demo.tempCheck(), hidden: false)).modifier(DemoBadge(on: true)) }
         shot("CheckIn-shared", .systemMedium) { CheckInView(entry: CheckInEntry(date: .now, owner: .shared, check: nil, hidden: false)) }

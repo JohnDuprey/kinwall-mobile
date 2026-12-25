@@ -482,8 +482,7 @@ struct ListsView: View {
 
     private func load() async {
         if state.isLoading, let kept: [FamilyList] = WatchCache.load("lists", for: client) { state = .loaded(kept) } // last time's, then refreshed
-        var pending = PendingListChanges.load()
-        if !pending.isEmpty { await pending.flush(client); pending.save() }
+        await WatchListQueue.shared.flush(client)
         if await !client.features().lists { state = .off; return }
         do {
             let lists = try await client.lists()
@@ -502,9 +501,14 @@ struct ListItemsView: View {
     let name: String
     var member: String? = nil
     @State private var items: [ListItem] = []
-    @State private var pending = PendingListChanges.load()
+    private let queue = WatchListQueue.shared
+    private var pending: PendingListChanges { queue.value(for: client) }
     @State private var newItem = ""
     @State private var addError: String?
+
+    init(client: KinwallClient, listId: String, name: String, member: String? = nil) {
+        self.client = client; self.listId = listId; self.name = name; self.member = member
+    }
 
     var body: some View {
         let shown = pending.applied(to: items, list: listId).filter { member == nil || $0.memberId == nil || $0.memberId == member }
@@ -537,7 +541,7 @@ struct ListItemsView: View {
 
     private func toggle(_ item: ListItem) async {
         WKHaptic.play(.click)
-        pending.setDone(!item.done, item: item.id, in: listId)
+        queue.setDone(!item.done, item: item.id, in: listId, for: client)
         await sync()
     }
 
@@ -545,29 +549,20 @@ struct ListItemsView: View {
         let title = newItem.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
         newItem = ""
-        pending.add(title, to: listId)
+        queue.add(title, to: listId, for: client)
         await sync()
     }
 
     /// Saves the change on the Watch first, then tries to send everything waiting.
     private func sync() async {
-        pending.save()
-        var sending = pending
-        let refused = await sending.flush(client)
-        pending = sending
-        pending.save()
+        let refused = await queue.flush(client)
         addError = refused.first
         if !refused.isEmpty { WKHaptic.play(.failure) }
         await load(flush: false)
     }
 
     private func load(flush: Bool = true) async {
-        if flush, !pending.isEmpty {
-            var sending = pending
-            await sending.flush(client)
-            pending = sending
-            pending.save()
-        }
+        if flush { await queue.flush(client) }
         let cacheKey = "list:\(listId)"
         if let detail = try? await client.list(listId) {
             items = detail.items

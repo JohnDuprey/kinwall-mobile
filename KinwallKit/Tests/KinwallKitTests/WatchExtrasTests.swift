@@ -98,10 +98,12 @@ import Testing
     @Test func waitingChangesSurviveARestart() throws {
         let defaults = try #require(UserDefaults(suiteName: "WatchExtrasTests"))
         defer { defaults.removePersistentDomain(forName: "WatchExtrasTests") }
-        var p = PendingListChanges()
+        let client = KinwallClient(baseURL: URL(string: "https://ourfamily.example/")!, key: "watch-a")
+        PendingListChanges.use(client.connection, defaults)
+        var p = PendingListChanges.load(for: client, defaults)
         p.add("Eggs", to: "L")
         p.save(defaults)
-        #expect(PendingListChanges.load(defaults) == p)
+        #expect(PendingListChanges.load(for: client, defaults) == p)
     }
 }
 

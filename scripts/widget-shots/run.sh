@@ -35,6 +35,9 @@ P
 shoot() { # $1 device, $2 app
   xcrun simctl boot "$1" 2>/dev/null || true
   xcrun simctl install "$1" "$out/$2.app"
+  if [ "$2" = Shots ]; then
+    rm -f "$(xcrun simctl get_app_container "$1" "dev.kinwall.Shots" data)/Documents/locked-widget-providers-passed"
+  fi
   xcrun simctl launch --console-pty "$1" "dev.kinwall.$2" >/dev/null 2>&1 || true
   cp -R "$(xcrun simctl get_app_container "$1" "dev.kinwall.$2" data)/Documents/shots/." "$out/png/"
 }
@@ -42,6 +45,8 @@ device() { xcrun simctl list devices available | grep -E "$1" | head -1 | grep -
 
 mkdir -p "$out/png"
 prepare Shots Shots.swift targets/widgets/{KinwallWidgets,InteractiveWidgets,HealthWidgets,MoreWidgets,WidgetIntents}.swift modules/kinwall-native/ios/KinwallActivityAttributes.swift
+cp "$repo/test/swift/LockedWidgetProviders.swift" "$out/Shots-src/"
+sed -i '' '/^import KinwallKit$/d' "$out/Shots-src/LockedWidgetProviders.swift"
 python3 "$here/la.py" "$repo/targets/widgets/LiveActivities.swift" "$out/Shots-src/W_LiveActivities.swift"
 sed -e 's/^import KinwallKit$//' -e '/^internal import KinwallNative/d' "$repo/native/ios/LiveActivityIntents.swift" > "$out/Shots-src/LiveActivityIntents.swift"
 compile Shots iphonesimulator arm64-apple-ios18.0-simulator
@@ -53,6 +58,7 @@ prepare WatchShots WatchShots.swift targets/watch-widgets/WatchComplications.swi
 compile WatchShots watchsimulator arm64-apple-watchos10.0-simulator
 plist WatchShots '<key>WKApplication</key><true/><key>WKWatchOnly</key><true/><key>MinimumOSVersion</key><string>10.0</string>'
 shoot "${SHOTS_IPHONE:-$(device 'iPhone 1[6-9] Pro \(')}" Shots
+test -f "$(xcrun simctl get_app_container "${SHOTS_IPHONE:-$(device 'iPhone 1[6-9] Pro \(')}" dev.kinwall.Shots data)/Documents/locked-widget-providers-passed"
 shoot "${SHOTS_WATCH:-$(device 'Apple Watch')}" WatchShots
 python3 -I "$here/sheet.py" "$out/png" "$out/sheets" >/dev/null
 echo "$(ls "$out/png" | wc -l | tr -d ' ') images; contact sheets in $out/sheets"
