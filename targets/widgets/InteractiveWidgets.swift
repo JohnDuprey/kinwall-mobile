@@ -18,6 +18,7 @@ struct ChoresEntry: NotedEntry {
     /// The family turned chores off.
     var off = false
     var offline = false
+    var failure: String? = nil
     /// What the last tap came to (WidgetTapNote).
     var note: WidgetTapNote?
     /// Chores ticked a moment ago: they stay in their rows while the done line shows (ListEntry.held).
@@ -43,8 +44,12 @@ struct ChoresProvider: AppIntentTimelineProvider {
         if settings?.on.chores == false { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false, off: true) }
         let tz = settings?.timezone
         let day = HouseholdDate.key(timezone: tz)
-        guard let all = demo ? Demo.chores : lastRead("Chores.\(day)", try? await client?.chores(on: day), from: store) else {
-            return ChoresEntry(date: .now, day: day, chores: [], member: nil, signedOut: false, offline: true)
+        let all: [ChoreDay]
+        do {
+            all = demo ? Demo.chores : lastRead("Chores.\(day)", try await client?.chores(on: day), from: store) ?? []
+        } catch {
+            if widgetReadIsOffline(error), let kept: [ChoreDay] = lastRead("Chores.\(day)", nil, from: store) { all = kept }
+            else { return ChoresEntry(date: .now, day: day, chores: [], member: nil, signedOut: APIError.needsSignIn(error), offline: widgetReadIsOffline(error), failure: "Kinwall couldn't load chores. Try again later.") }
         }
         let mine: [ChoreDay]
         let member: MemberEntity?
@@ -80,7 +85,10 @@ struct ChoresView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.offline { ProblemView(problem: .offline) } else if entry.off { ProblemView(problem: .choresOff) } else {
+        if entry.signedOut { ProblemView(problem: .signedOut) }
+        else if let note = entry.note, note.failed, entry.failure != nil {
+            TapNoteLine(note: note.checkingInKinwall(), problemLines: 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else if entry.offline { ProblemView(problem: .offline) } else if let failure = entry.failure { EmptyNote(icon: "exclamationmark.circle", text: failure) } else if entry.off { ProblemView(problem: .choresOff) } else {
             let limit = family == .systemLarge ? 8 : family == .systemMedium ? 6 : 3
             let left = entry.chores.filter { !$0.isTicked }.count
             VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : family == .systemSmall ? 5 : 6) {
@@ -165,6 +173,7 @@ struct ListEntry: NotedEntry {
     /// The family turned lists off.
     var off = false
     var offline = false
+    var failure: String? = nil
     /// What the last tap came to (WidgetTapNote).
     var note: WidgetTapNote?
     /// Items ticked a moment ago: they stay in their rows, ticked, while the done line shows, so
@@ -195,16 +204,37 @@ struct ListProvider: AppIntentTimelineProvider {
                     if groceries == nil { return ListEntry(date: .now, list: nil, signedOut: false) }
                 }
                 catch {
-                    guard let kept: String = lastRead("List.default", nil as String?, from: store) else { return ListEntry(date: .now, list: nil, signedOut: false, offline: true) }
+                    guard widgetReadIsOffline(error), let kept: String = lastRead("List.default", nil as String?, from: store) else {
+                        return failedListRead(error)
+                    }
                     id = kept
                 }
             }
             if id == nil { id = lastRead("List.default", groceries, from: store) }
         }
         guard let id else { return ListEntry(date: .now, list: nil, signedOut: false) }
-        guard let detail = lastRead("List.\(id)", try? await client?.list(id), from: store) else { return ListEntry(date: .now, list: nil, signedOut: false, offline: true) }
-        return ListEntry(date: .now, list: detail, signedOut: false)
+        do {
+            let detail = lastRead("List.\(id)", try await client?.list(id), from: store)
+            return ListEntry(date: .now, list: detail, signedOut: false)
+        } catch {
+            if widgetReadIsOffline(error), let kept: ListDetail = lastRead("List.\(id)", nil, from: store) {
+                return ListEntry(date: .now, list: kept, signedOut: false)
+            }
+            return failedListRead(error)
+        }
     }
+}
+
+/// Proxy gateway errors mean the home server cannot be reached during a restart, too.
+func widgetReadIsOffline(_ error: Error) -> Bool {
+    APIError.isUnavailable(error)
+}
+
+private func failedListRead(_ error: Error) -> ListEntry {
+    ListEntry(date: .now, list: nil, signedOut: APIError.needsSignIn(error), offline: widgetReadIsOffline(error),
+              failure: (error as? APIError)?.status == 404
+                ? "This list is no longer available. Choose another in Edit Widget."
+                : "Kinwall couldn't load lists. Try again later.")
 }
 
 /// The rows held in place (WidgetTapNote.held) on the entry with the done line, not on the one after it.
@@ -233,7 +263,10 @@ struct ListWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.offline { ProblemView(problem: .offline) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
+        if entry.signedOut { ProblemView(problem: .signedOut) }
+        else if let note = entry.note, note.failed, entry.failure != nil {
+            TapNoteLine(note: note.checkingInKinwall(), problemLines: 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else if entry.offline { ProblemView(problem: .offline) } else if let failure = entry.failure { EmptyNote(icon: "exclamationmark.circle", text: failure) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
             let open = list.items.filter { !$0.done || entry.held.contains("List:\($0.id):true") } // the rows
             let left = list.items.filter { !$0.done }.count
             let limit = (family == .systemLarge ? 9 : 6) - (entry.note == nil ? 0 : entry.note?.failed == true ? 2 : 1)

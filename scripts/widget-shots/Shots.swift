@@ -99,15 +99,20 @@ func familyName(_ f: WidgetFamily) -> String {
             shot("Chores-tapped", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: Demo.chores.enumerated().map { $0.offset == 1 ? $0.element.ticked(true) : $0.element }, member: nil, signedOut: false, note: WidgetTapNote(kind: "Chores", line: "Ticked off \(Demo.chores[1].title).", failed: false))) }
             shot("Chores-failed", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: Demo.chores, member: nil, signedOut: false, note: WidgetTapNote(kind: "Chores", line: WidgetTapNote.failure(URLError(.notConnectedToInternet), doing: Demo.chores[1].title), failed: true))) }
             shot("Chores-timeout", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: Demo.chores, member: nil, signedOut: false, note: WidgetTapNote(kind: "Chores", line: WidgetTapNote.failure(APIError.timedOut, doing: Demo.chores[1].title), failed: true))) }
+            shot("Chores-failedReload", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: [], member: nil, signedOut: false, failure: "Kinwall couldn't load chores. Try again later.", note: WidgetTapNote(kind: "Chores", line: "Practice piano didn't save. Kinwall said: The checklist is unfinished.", failed: true))) }
+            shot("Chores-timeoutReload", f) { ChoresView(entry: ChoresEntry(date: .now, day: board.today, chores: [], member: nil, signedOut: false, offline: true, failure: "Kinwall could not load chores.", note: WidgetTapNote(kind: "Chores", line: WidgetTapNote.failure(APIError.timedOut, doing: "Practice piano"), failed: true))) }
             shot("Chores-off", f) { ChoresView(entry: ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false, off: true)) }
         }
         for f: WidgetFamily in [.systemMedium, .systemLarge] {
             shot("List", f) { ListWidgetView(entry: ListEntry(date: .now, list: Demo.groceries, signedOut: false, demo: true)).modifier(DemoBadge(on: true)) }
             shot("List-failed", f) { ListWidgetView(entry: ListEntry(date: .now, list: Demo.groceries, signedOut: false, note: WidgetTapNote(kind: "List", line: WidgetTapNote.failure(URLError(.notConnectedToInternet), doing: "Milk"), failed: true))) }
             shot("List-timeout", f) { ListWidgetView(entry: ListEntry(date: .now, list: Demo.groceries, signedOut: false, note: WidgetTapNote(kind: "List", line: WidgetTapNote.failure(APIError.timedOut, doing: "Milk"), failed: true))) }
+            shot("List-failedReload", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, failure: "Kinwall couldn't load lists. Try again later.", note: WidgetTapNote(kind: "List", line: "Milk didn't save. Kinwall said: This list is read-only.", failed: true))) }
+            shot("List-timeoutReload", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, offline: true, failure: "Kinwall could not load lists.", note: WidgetTapNote(kind: "List", line: WidgetTapNote.failure(APIError.timedOut, doing: "Milk"), failed: true))) }
             shot("List-signedOut", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: true)) }
             shot("List-locked", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, offline: true)) }
             shot("List-none", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false)) }
+            shot("List-deleted", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, failure: "This list is no longer available. Choose another in Edit Widget.")) }
             shot("List-off", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, off: true)) }
         }
         shot("CheckIn", .systemMedium) { CheckInView(entry: CheckInEntry(date: .now, owner: .demo, check: Demo.tempCheck(), hidden: false)).modifier(DemoBadge(on: true)) }

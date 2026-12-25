@@ -501,10 +501,14 @@ struct ListItemsView: View {
     let name: String
     var member: String? = nil
     @State private var items: [ListItem] = []
+    @State private var readNumber = 0
     private let queue = WatchListQueue.shared
     private var pending: PendingListChanges { queue.value(for: client) }
     @State private var newItem = ""
-    @State private var addError: String?
+    private var addError: String? {
+        let reasons = queue.refusals(for: client, in: listId)
+        return reasons.isEmpty ? nil : reasons.joined(separator: "\n")
+    }
 
     init(client: KinwallClient, listId: String, name: String, member: String? = nil) {
         self.client = client; self.listId = listId; self.name = name; self.member = member
@@ -518,7 +522,10 @@ struct ListItemsView: View {
                 TextField("Add an item", text: $newItem) // dictation or Scribble
                     .onSubmit { Task { await add() } }
             }
-            if let addError { Text(addError).font(.footnote).foregroundStyle(.red) }
+            if let addError {
+                Text(addError).font(.footnote).foregroundStyle(.red)
+                Button("Dismiss") { queue.dismissRefusal(for: client, in: listId) }
+            }
             ForEach(shown.sorted { !$0.done && $1.done }) { item in
                 Button {
                     Task { await toggle(item) }
@@ -529,6 +536,7 @@ struct ListItemsView: View {
                     }
                     .padding(.vertical, 4) // big targets for a quick tap in the store
                 }
+                .disabled(queue.isSending(item: item.id, for: client))
                 .primaryTap(item.id == top)
             }
             if pending.changes.contains(where: { $0.listId == listId }) {
@@ -537,6 +545,9 @@ struct ListItemsView: View {
         }
         .navigationTitle(name)
         .task { await load() }
+        .onChange(of: queue.settledCount(for: client, in: listId)) { _, _ in
+            Task { await load(flush: false) }
+        }
     }
 
     private func toggle(_ item: ListItem) async {
@@ -556,15 +567,20 @@ struct ListItemsView: View {
     /// Saves the change on the Watch first, then tries to send everything waiting.
     private func sync() async {
         let refused = await queue.flush(client)
-        addError = refused.first
         if !refused.isEmpty { WKHaptic.play(.failure) }
         await load(flush: false)
     }
 
     private func load(flush: Bool = true) async {
+        readNumber += 1
+        let read = readNumber
         if flush { await queue.flush(client) }
+        guard read == readNumber else { return }
         let cacheKey = "list:\(listId)"
-        if let detail = try? await client.list(listId) {
+        let detail = try? await client.list(listId)
+        // A read started before another page's send must not replace the newer rows afterward.
+        guard read == readNumber else { return }
+        if let detail {
             items = detail.items
             UserDefaults.standard.set(try? JSONEncoder().encode(detail.items), forKey: cacheKey)
         } else if items.isEmpty, let data = UserDefaults.standard.data(forKey: cacheKey), let cached = try? JSONDecoder().decode([ListItem].self, from: data) {
