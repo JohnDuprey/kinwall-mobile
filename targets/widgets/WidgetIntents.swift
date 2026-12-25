@@ -8,9 +8,9 @@ import KinwallKit
 // Only in the widget extension. Compiled into the app as well, the app's copy of ChoresScope
 // shadowed this one and the widget read "One person" back as the whole family.
 
-func widgetClient(store: ConnectionStore = SharedKeychain.widgetStore) throws -> KinwallClient {
+func widgetClient(store: ConnectionStore = SharedKeychain.widgetStore, session: URLSession = WidgetTapNote.session) throws -> KinwallClient {
     guard let connection = try store.load() else { LastRead().clear(); throw WidgetError.signedOut } // signed out: no rows kept
-    return KinwallClient(connection, session: WidgetTapNote.session)
+    return KinwallClient(connection, session: session)
 }
 /// The widgets' key couldn't be read just now (before the first unlock after a restart): they
 /// show "Can't reach Kinwall" without private rows, not "Open Kinwall to sign in".
@@ -191,6 +191,6 @@ struct TickToggleStyle<Label: View>: ToggleStyle {
 
 /// `fresh` when Kinwall answered (and kept), else this sign-in's last answer for `key` (LastRead):
 /// offline, a tap that didn't save still shows the rows, back as they were, under its line.
-func lastRead<T: Codable>(_ key: String, _ fresh: T?) -> T? {
-    LastRead().value(key, from: SharedKeychain.widgetStore, fresh)
+func lastRead<T: Codable>(_ key: String, _ fresh: T?, from store: ConnectionStore = SharedKeychain.widgetStore) -> T? {
+    LastRead().value(key, from: store, fresh)
 }

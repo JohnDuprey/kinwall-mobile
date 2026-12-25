@@ -99,6 +99,7 @@ import Testing
         let defaults = try #require(UserDefaults(suiteName: "WatchExtrasTests"))
         defer { defaults.removePersistentDomain(forName: "WatchExtrasTests") }
         let client = KinwallClient(baseURL: URL(string: "https://ourfamily.example/")!, key: "watch-a")
+        PendingListChanges.use(client.connection, defaults)
         var p = PendingListChanges.load(for: client, defaults)
         p.add("Eggs", to: "L")
         p.save(defaults)

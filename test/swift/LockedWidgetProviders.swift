@@ -26,6 +26,41 @@ func checkLockedWidgetProviders() async {
     let keptChores: [ChoreDay]? = cache.value("Chores.\(day)", for: connection, nil)
     let keptList: ListDetail? = cache.value("List.groceries", for: connection, nil)
     precondition(keptChores?.count == Demo.chores.count && keptList?.list.id == Demo.groceries.list.id)
+    cache.clear()
+    let network = URLSessionConfiguration.ephemeral
+    network.protocolClasses = [UnavailableWidgetNetwork.self]
+    let offline = URLSession(configuration: network)
+    let store = MemoryConnectionStore(connection)
+    let missingChores = await ChoresProvider().entry(ChoresConfig(), store: store, session: offline)
+    precondition(missingChores.offline && missingChores.chores.isEmpty)
+    let missingDefault = await ListProvider().entry(ListConfig(), store: store, session: offline)
+    precondition(missingDefault.offline && missingDefault.list == nil)
+    let missingChosen = await ListProvider().entry(chosen, store: store, session: offline)
+    precondition(missingChosen.offline && missingChosen.list == nil)
+    network.protocolClasses = [EmptyWidgetNetwork.self]
+    let online = URLSession(configuration: network)
+    let emptyChores = await ChoresProvider().entry(ChoresConfig(), store: store, session: online)
+    precondition(!emptyChores.offline && emptyChores.chores.isEmpty)
+    let noLists = await ListProvider().entry(ListConfig(), store: store, session: online)
+    precondition(!noLists.offline && noLists.list == nil)
     // Collected by run.sh: a crash cannot silently count as successful screenshots.
     try! Data("passed".utf8).write(to: URL.documentsDirectory.appending(path: "locked-widget-providers-passed"))
+}
+
+final class UnavailableWidgetNetwork: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}
+
+final class EmptyWidgetNetwork: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("[]".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

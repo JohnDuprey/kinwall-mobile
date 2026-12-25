@@ -32,9 +32,9 @@ struct ChoresProvider: AppIntentTimelineProvider {
     func timeline(for configuration: ChoresConfig, in context: Context) async -> Timeline<ChoresEntry> {
         Timeline(entries: heldInPlace(withNote("Chores", await entry(configuration))), policy: .after(.now.addingTimeInterval(30 * 60)))
     }
-    func entry(_ config: ChoresConfig, store: ConnectionStore = SharedKeychain.widgetStore) async -> ChoresEntry {
+    func entry(_ config: ChoresConfig, store: ConnectionStore = SharedKeychain.widgetStore, session: URLSession = WidgetTapNote.session) async -> ChoresEntry {
         let client: KinwallClient?
-        do { client = try widgetClient(store: store) }
+        do { client = try widgetClient(store: store, session: session) }
         catch is KeychainError { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false, offline: true) }
         catch { client = nil }
         let demo = client == nil && Demo.isOn // the demo family's sample chores (KinwallWidgets.swift)
@@ -43,7 +43,9 @@ struct ChoresProvider: AppIntentTimelineProvider {
         if settings?.on.chores == false { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false, off: true) }
         let tz = settings?.timezone
         let day = HouseholdDate.key(timezone: tz)
-        let all = demo ? Demo.chores : (lastRead("Chores.\(day)", try? await client?.chores(on: day)) ?? [])
+        guard let all = demo ? Demo.chores : lastRead("Chores.\(day)", try? await client?.chores(on: day), from: store) else {
+            return ChoresEntry(date: .now, day: day, chores: [], member: nil, signedOut: false, offline: true)
+        }
         let mine: [ChoreDay]
         let member: MemberEntity?
         var person: Member?
@@ -176,9 +178,9 @@ struct ListProvider: AppIntentTimelineProvider {
     func timeline(for configuration: ListConfig, in context: Context) async -> Timeline<ListEntry> {
         Timeline(entries: heldInPlace(withNote("List", await entry(configuration))), policy: .after(.now.addingTimeInterval(30 * 60)))
     }
-    func entry(_ config: ListConfig, store: ConnectionStore = SharedKeychain.widgetStore) async -> ListEntry {
+    func entry(_ config: ListConfig, store: ConnectionStore = SharedKeychain.widgetStore, session: URLSession = WidgetTapNote.session) async -> ListEntry {
         let client: KinwallClient?
-        do { client = try widgetClient(store: store) }
+        do { client = try widgetClient(store: store, session: session) }
         catch is KeychainError { return ListEntry(date: .now, list: nil, signedOut: false, offline: true) }
         catch { client = nil }
         if client == nil, Demo.isOn { return ListEntry(date: .now, list: Demo.groceries, signedOut: false, demo: true) }
@@ -187,10 +189,20 @@ struct ListProvider: AppIntentTimelineProvider {
         var id = config.list
         if id == nil { // default: Groceries, kept for offline
             var groceries: String?
-            if let client { groceries = try? await FamilyList.groceries(in: client.lists())?.id }
-            id = lastRead("List.default", groceries)
+            if let client {
+                do {
+                    groceries = try await FamilyList.groceries(in: client.lists())?.id
+                    if groceries == nil { return ListEntry(date: .now, list: nil, signedOut: false) }
+                }
+                catch {
+                    guard let kept: String = lastRead("List.default", nil as String?, from: store) else { return ListEntry(date: .now, list: nil, signedOut: false, offline: true) }
+                    id = kept
+                }
+            }
+            if id == nil { id = lastRead("List.default", groceries, from: store) }
         }
-        guard let id, let detail = lastRead("List.\(id)", try? await client?.list(id)) else { return ListEntry(date: .now, list: nil, signedOut: false) }
+        guard let id else { return ListEntry(date: .now, list: nil, signedOut: false) }
+        guard let detail = lastRead("List.\(id)", try? await client?.list(id), from: store) else { return ListEntry(date: .now, list: nil, signedOut: false, offline: true) }
         return ListEntry(date: .now, list: detail, signedOut: false)
     }
 }
