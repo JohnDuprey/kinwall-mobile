@@ -17,6 +17,7 @@ struct ChoresEntry: NotedEntry {
     var demo = false
     /// The family turned chores off.
     var off = false
+    var offline = false
     /// What the last tap came to (WidgetTapNote).
     var note: WidgetTapNote?
     /// Chores ticked a moment ago: they stay in their rows while the done line shows (ListEntry.held).
@@ -31,10 +32,13 @@ struct ChoresProvider: AppIntentTimelineProvider {
     func timeline(for configuration: ChoresConfig, in context: Context) async -> Timeline<ChoresEntry> {
         Timeline(entries: heldInPlace(withNote("Chores", await entry(configuration))), policy: .after(.now.addingTimeInterval(30 * 60)))
     }
-    private func entry(_ config: ChoresConfig) async -> ChoresEntry {
-        let client = try? widgetClient()
+    func entry(_ config: ChoresConfig, store: ConnectionStore = SharedKeychain.widgetStore) async -> ChoresEntry {
+        let client: KinwallClient?
+        do { client = try widgetClient(store: store) }
+        catch is KeychainError { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false, offline: true) }
+        catch { client = nil }
         let demo = client == nil && Demo.isOn // the demo family's sample chores (KinwallWidgets.swift)
-        guard client != nil || demo || widgetKeyUnreadable else { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: true) } // unreadable: the last rows
+        guard client != nil || demo else { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: true) }
         let settings = try? await client?.settings()
         if settings?.on.chores == false { return ChoresEntry(date: .now, day: "", chores: [], member: nil, signedOut: false, off: true) }
         let tz = settings?.timezone
@@ -74,7 +78,7 @@ struct ChoresView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.off { ProblemView(problem: .choresOff) } else {
+        if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.offline { ProblemView(problem: .offline) } else if entry.off { ProblemView(problem: .choresOff) } else {
             let limit = family == .systemLarge ? 8 : family == .systemMedium ? 6 : 3
             let left = entry.chores.filter { !$0.isTicked }.count
             VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : family == .systemSmall ? 5 : 6) {
@@ -158,6 +162,7 @@ struct ListEntry: NotedEntry {
     var demo = false
     /// The family turned lists off.
     var off = false
+    var offline = false
     /// What the last tap came to (WidgetTapNote).
     var note: WidgetTapNote?
     /// Items ticked a moment ago: they stay in their rows, ticked, while the done line shows, so
@@ -171,10 +176,13 @@ struct ListProvider: AppIntentTimelineProvider {
     func timeline(for configuration: ListConfig, in context: Context) async -> Timeline<ListEntry> {
         Timeline(entries: heldInPlace(withNote("List", await entry(configuration))), policy: .after(.now.addingTimeInterval(30 * 60)))
     }
-    private func entry(_ config: ListConfig) async -> ListEntry {
-        let client = try? widgetClient()
+    func entry(_ config: ListConfig, store: ConnectionStore = SharedKeychain.widgetStore) async -> ListEntry {
+        let client: KinwallClient?
+        do { client = try widgetClient(store: store) }
+        catch is KeychainError { return ListEntry(date: .now, list: nil, signedOut: false, offline: true) }
+        catch { client = nil }
         if client == nil, Demo.isOn { return ListEntry(date: .now, list: Demo.groceries, signedOut: false, demo: true) }
-        if client == nil, !widgetKeyUnreadable { return ListEntry(date: .now, list: nil, signedOut: true) } // unreadable: the last rows
+        if client == nil { return ListEntry(date: .now, list: nil, signedOut: true) }
         if let client, await !client.features().lists { return ListEntry(date: .now, list: nil, signedOut: false, off: true) }
         var id = config.list
         if id == nil { // default: Groceries, kept for offline
@@ -213,7 +221,7 @@ struct ListWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
+        if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.offline { ProblemView(problem: .offline) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
             let open = list.items.filter { !$0.done || entry.held.contains("List:\($0.id):true") } // the rows
             let left = list.items.filter { !$0.done }.count
             let limit = (family == .systemLarge ? 9 : 6) - (entry.note == nil ? 0 : entry.note?.failed == true ? 2 : 1)

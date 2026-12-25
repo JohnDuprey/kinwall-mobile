@@ -482,7 +482,7 @@ struct ListsView: View {
 
     private func load() async {
         if state.isLoading, let kept: [FamilyList] = WatchCache.load("lists", for: client) { state = .loaded(kept) } // last time's, then refreshed
-        var pending = PendingListChanges.load()
+        var pending = PendingListChanges.load(for: client)
         if !pending.isEmpty { await pending.flush(client); pending.save() }
         if await !client.features().lists { state = .off; return }
         do {
@@ -502,9 +502,14 @@ struct ListItemsView: View {
     let name: String
     var member: String? = nil
     @State private var items: [ListItem] = []
-    @State private var pending = PendingListChanges.load()
+    @State private var pending: PendingListChanges
     @State private var newItem = ""
     @State private var addError: String?
+
+    init(client: KinwallClient, listId: String, name: String, member: String? = nil) {
+        self.client = client; self.listId = listId; self.name = name; self.member = member
+        _pending = State(initialValue: PendingListChanges.load(for: client))
+    }
 
     var body: some View {
         let shown = pending.applied(to: items, list: listId).filter { member == nil || $0.memberId == nil || $0.memberId == member }

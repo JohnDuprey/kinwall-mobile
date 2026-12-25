@@ -12,6 +12,7 @@ public struct PendingListChanges: Codable, Equatable, Sendable {
         }
     }
     public private(set) var changes: [Change] = []
+    private var owner: String?
     public init() {}
 
     public var isEmpty: Bool { changes.isEmpty }
@@ -44,9 +45,11 @@ public struct PendingListChanges: Codable, Equatable, Sendable {
     /// Sends the waiting changes in order. Stops at the first "can't reach" and keeps it and the rest.
     /// Returns why the server refused any it dropped.
     @discardableResult
-    public mutating func flush(_ client: KinwallClient) async -> [String] {
+    public mutating func flush(_ client: KinwallClient, _ defaults: UserDefaults = .standard) async -> [String] {
         var refused: [String] = []
         while let change = changes.first {
+            // A page can finish an awaited request after sign-out or a new sign-in.
+            if let owner, owner != client.connection.map(LastRead.owner) || owner != defaults.string(forKey: Self.ownerKey) { return refused }
             do {
                 switch change {
                 case let .add(_, listId, title): _ = try await client.addItem(title, to: listId)
@@ -61,10 +64,32 @@ public struct PendingListChanges: Codable, Equatable, Sendable {
     }
 
     private static let key = "pendingListChanges"
-    public static func load(_ defaults: UserDefaults = .standard) -> PendingListChanges {
-        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? PendingListChanges()
+    private static let ownerKey = "pendingListChangesFor"
+    /// Call when the Watch's sign-in changes too: the same key keeps unsent ticks, a new one drops them.
+    public static func use(_ connection: Connection?, _ defaults: UserDefaults = .standard) {
+        guard let connection else { clear(defaults); return }
+        let owner = LastRead.owner(connection)
+        if defaults.string(forKey: ownerKey) != owner {
+            clear(defaults)
+            defaults.set(owner, forKey: ownerKey)
+        }
+    }
+    public static func clear(_ defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: ownerKey)
+    }
+    public static func load(for client: KinwallClient, _ defaults: UserDefaults = .standard) -> PendingListChanges {
+        guard client.connection != nil else { clear(defaults); return PendingListChanges() }
+        use(client.connection, defaults)
+        let owner = client.connection.map(LastRead.owner)
+        var pending = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+        if pending?.owner != owner { pending = nil } // earlier builds have no owner
+        var result = pending ?? PendingListChanges()
+        result.owner = owner
+        return result
     }
     public func save(_ defaults: UserDefaults = .standard) {
+        guard let owner, defaults.string(forKey: Self.ownerKey) == owner else { return }
         defaults.set(try? JSONEncoder().encode(self), forKey: Self.key)
     }
 }

@@ -88,7 +88,11 @@ final class PhoneLink: NSObject, WCSessionDelegate {
 
     override init() {
         super.init()
-        connection = try? store.load()
+        do {
+            connection = try store.load()
+            PendingListChanges.use(connection)
+        } catch is KeychainError { // locked: preserve this sign-in's unsent ticks
+        } catch { PendingListChanges.clear() }
         WCSession.default.delegate = self
         WCSession.default.activate()
     }
@@ -133,6 +137,7 @@ final class PhoneLink: NSObject, WCSessionDelegate {
 
     /// A key from pairing with a code (a Watch with no iPhone).
     func use(_ next: Connection) {
+        PendingListChanges.use(next)
         try? store.save(next); connection = next
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -140,11 +145,13 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     private func apply(_ u: Update) {
         if let data = u.timers { phoneTimers = (try? JSONDecoder().decode([PhoneTimer].self, from: data)) ?? [] }
         if u.signedOut {
+            PendingListChanges.clear()
             try? store.clear(); connection = nil; phoneTimers = []
             WatchCache.clear() // no page of this family stays on the Watch
             WidgetCenter.shared.reloadAllTimelines()
         } else if let server = u.server.flatMap(URL.init(string:)), let key = u.key {
             let next = Connection(baseURL: server, key: key)
+            PendingListChanges.use(next)
             try? store.save(next); connection = next
             WidgetCenter.shared.reloadAllTimelines()
         }
