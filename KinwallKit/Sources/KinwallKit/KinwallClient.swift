@@ -31,7 +31,7 @@ public struct APIError: Error, Equatable, LocalizedError, Sendable {
     /// Kinwall to sign in, rather than "can't reach".
     public static func needsSignIn(_ error: Error) -> Bool { (error as? APIError)?.status == 401 }
     /// The server answered but didn't hand back what was added.
-    public static let notSaved = APIError(status: 0, message: "Kinwall didn't save it. Try again in the app.")
+    public static let notSaved = APIError(status: 0, message: "Kinwall didn't confirm the item. Check the list in the app before adding it again.")
 }
 
 /// Thin async client over Kinwall's REST API. Every call is one request; callers own caching.

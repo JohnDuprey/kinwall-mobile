@@ -66,10 +66,18 @@ Every tap in a widget, Live Activity or the Watch shows at once that it landed, 
 
 - **Controls** only open the app, so the system's own press is their feedback.
 
-Chores and List widgets use their last read rows only when a connection fails. With no cached rows,
+Watch list pages also reload their rows when another page finishes sending one of their changes;
+reading the rows or finding an empty queue does not start another reload. Only an unreachable or
+timed-out send stays queued. A successful response that does not confirm the added item leaves a
+reason instead of automatically posting it again, which could create duplicates.
+
+Chores and List widgets use their last read rows when a connection fails or a proxy answers with
+502, 503 or 504 while the home server restarts. With no cached rows,
 they show the connection message. A server refusal or an unreadable response instead says Kinwall
 couldn't load the chores or lists; a revoked key asks for sign-in. A deleted list says it is no longer
 available and asks you to choose another in **Edit Widget**, even if its old rows were cached.
+A failed tap's own line stays visible even if the follow-up read also fails, including the warning
+to check the list before retrying a save that timed out.
 
 `scripts/widget-shots/run.sh` draws `Chores-tapped`, `Chores-failed`, `List-failed` and the `LAshoppingSaving`, `LAshoppingGot`, `LAshoppingFailed`, `LAmedicationSaving` and `LAmedicationTaken` Live Activities to check these lines at every size.
 

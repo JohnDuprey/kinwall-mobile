@@ -72,6 +72,24 @@ func checkLockedWidgetProviders() async {
         precondition(!failedList.offline && failedList.failure != nil && failedList.list == nil)
     }
     precondition(!widgetReadIsOffline(APIError.notSaved))
+    for protocolClass in [BadGatewayWidgetNetwork.self, RestartingWidgetNetwork.self, GatewayTimeoutWidgetNetwork.self] {
+        network.protocolClasses = [protocolClass]
+        let session = URLSession(configuration: network)
+        for cached in [false, true] {
+            cache.clear()
+            if cached {
+                _ = cache.value("Chores.\(day)", for: connection, Demo.chores)
+                _ = cache.value("List.default", for: connection, "groceries")
+                _ = cache.value("List.groceries", for: connection, Demo.groceries)
+            }
+            let chores = await ChoresProvider().entry(ChoresConfig(), store: store, session: session)
+            precondition(chores.offline == !cached && chores.chores.count == (cached ? Demo.chores.count : 0))
+            let list = await ListProvider().entry(chosen, store: store, session: session)
+            precondition(list.offline == !cached && (list.list != nil) == cached)
+            let defaultList = await ListProvider().entry(ListConfig(), store: store, session: session)
+            precondition(defaultList.offline == !cached && (defaultList.list != nil) == cached)
+        }
+    }
     network.protocolClasses = [RevokedWidgetNetwork.self]
     let revoked = URLSession(configuration: network)
     let signedOutList = await ListProvider().entry(chosen, store: store, session: revoked)
@@ -100,6 +118,15 @@ final class BrokenWidgetNetwork: RefusedWidgetNetwork, @unchecked Sendable {
 }
 final class RevokedWidgetNetwork: RefusedWidgetNetwork, @unchecked Sendable {
     override class var status: Int { 401 }
+}
+final class BadGatewayWidgetNetwork: RefusedWidgetNetwork, @unchecked Sendable {
+    override class var status: Int { 502 }
+}
+final class RestartingWidgetNetwork: RefusedWidgetNetwork, @unchecked Sendable {
+    override class var status: Int { 503 }
+}
+final class GatewayTimeoutWidgetNetwork: RefusedWidgetNetwork, @unchecked Sendable {
+    override class var status: Int { 504 }
 }
 final class GarbledWidgetNetwork: RefusedWidgetNetwork, @unchecked Sendable {
     override class var status: Int { 200 }

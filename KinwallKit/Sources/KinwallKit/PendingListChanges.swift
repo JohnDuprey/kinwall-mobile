@@ -97,6 +97,8 @@ extension ListItem {
     private var sendingAdd: (owner: String, id: String)?
     private var refusalOwner: String?
     private var refusedByList: [String: [String]] = [:]
+    private var settledOwner: String?
+    private var settledByList: [String: Int] = [:]
     private let defaults: UserDefaults
     public init(_ defaults: UserDefaults = .standard) { self.defaults = defaults }
     public func value(for client: KinwallClient) -> PendingListChanges {
@@ -125,6 +127,12 @@ extension ListItem {
         guard value(for: client).owner == refusalOwner else { return }
         refusedByList.removeValue(forKey: list)
     }
+    /// A page reloads when one of its sends settles, including a send started on another page.
+    /// Enqueuing edits, reading rows and empty flushes do not advance this, so reads cannot loop.
+    public func settledCount(for client: KinwallClient, in list: String) -> Int {
+        guard let owner = value(for: client).owner, owner == settledOwner else { return 0 }
+        return settledByList[list, default: 0]
+    }
     @discardableResult public func flush(_ client: KinwallClient) async -> [String] {
         guard !sending else { return [] }
         sending = true
@@ -139,7 +147,7 @@ extension ListItem {
                 case let .add(_, list, title): _ = try await client.addItem(title, to: list)
                 case let .done(list, item, done): try await client.setDone(done, item: item, in: list)
                 }
-            } catch let error as APIError where error.status == 0 { break }
+            } catch let error as APIError where error == .unreachable || error == .timedOut { break }
             catch {
                 guard value(for: client).owner == owner else { break }
                 let reason = (error as? LocalizedError)?.errorDescription ?? "Kinwall didn't save it."
@@ -151,6 +159,8 @@ extension ListItem {
             var latest = value(for: client)
             latest.changes.removeAll { $0 == first }
             latest.save(defaults); revision += 1
+            if settledOwner != owner { settledByList = [:]; settledOwner = owner }
+            settledByList[first.listId, default: 0] += 1
         }
         return refused
     }

@@ -501,6 +501,7 @@ struct ListItemsView: View {
     let name: String
     var member: String? = nil
     @State private var items: [ListItem] = []
+    @State private var readNumber = 0
     private let queue = WatchListQueue.shared
     private var pending: PendingListChanges { queue.value(for: client) }
     @State private var newItem = ""
@@ -544,6 +545,9 @@ struct ListItemsView: View {
         }
         .navigationTitle(name)
         .task { await load() }
+        .onChange(of: queue.settledCount(for: client, in: listId)) { _, _ in
+            Task { await load(flush: false) }
+        }
     }
 
     private func toggle(_ item: ListItem) async {
@@ -568,9 +572,15 @@ struct ListItemsView: View {
     }
 
     private func load(flush: Bool = true) async {
+        readNumber += 1
+        let read = readNumber
         if flush { await queue.flush(client) }
+        guard read == readNumber else { return }
         let cacheKey = "list:\(listId)"
-        if let detail = try? await client.list(listId) {
+        let detail = try? await client.list(listId)
+        // A read started before another page's send must not replace the newer rows afterward.
+        guard read == readNumber else { return }
+        if let detail {
             items = detail.items
             UserDefaults.standard.set(try? JSONEncoder().encode(detail.items), forKey: cacheKey)
         } else if items.isEmpty, let data = UserDefaults.standard.data(forKey: cacheKey), let cached = try? JSONDecoder().decode([ListItem].self, from: data) {

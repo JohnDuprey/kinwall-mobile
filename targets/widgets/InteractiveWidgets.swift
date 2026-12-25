@@ -85,7 +85,10 @@ struct ChoresView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.offline { ProblemView(problem: .offline) } else if let failure = entry.failure { EmptyNote(icon: "exclamationmark.circle", text: failure) } else if entry.off { ProblemView(problem: .choresOff) } else {
+        if entry.signedOut { ProblemView(problem: .signedOut) }
+        else if let note = entry.note, note.failed, entry.failure != nil {
+            TapNoteLine(note: note, problemLines: 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else if entry.offline { ProblemView(problem: .offline) } else if let failure = entry.failure { EmptyNote(icon: "exclamationmark.circle", text: failure) } else if entry.off { ProblemView(problem: .choresOff) } else {
             let limit = family == .systemLarge ? 8 : family == .systemMedium ? 6 : 3
             let left = entry.chores.filter { !$0.isTicked }.count
             VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : family == .systemSmall ? 5 : 6) {
@@ -222,9 +225,10 @@ struct ListProvider: AppIntentTimelineProvider {
     }
 }
 
-/// Only a missing connection gets the offline fallback; an HTTP refusal or bad response does not.
+/// Proxy gateway errors mean the home server cannot be reached during a restart, too.
 func widgetReadIsOffline(_ error: Error) -> Bool {
-    error as? APIError == .unreachable || error as? APIError == .timedOut
+    guard let error = error as? APIError else { return false }
+    return error == .unreachable || error == .timedOut || [502, 503, 504].contains(error.status)
 }
 
 private func failedListRead(_ error: Error) -> ListEntry {
@@ -260,7 +264,10 @@ struct ListWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if entry.signedOut { ProblemView(problem: .signedOut) } else if entry.offline { ProblemView(problem: .offline) } else if let failure = entry.failure { EmptyNote(icon: "exclamationmark.circle", text: failure) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
+        if entry.signedOut { ProblemView(problem: .signedOut) }
+        else if let note = entry.note, note.failed, entry.failure != nil {
+            TapNoteLine(note: note, problemLines: 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        } else if entry.offline { ProblemView(problem: .offline) } else if let failure = entry.failure { EmptyNote(icon: "exclamationmark.circle", text: failure) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
             let open = list.items.filter { !$0.done || entry.held.contains("List:\($0.id):true") } // the rows
             let left = list.items.filter { !$0.done }.count
             let limit = (family == .systemLarge ? 9 : 6) - (entry.note == nil ? 0 : entry.note?.failed == true ? 2 : 1)

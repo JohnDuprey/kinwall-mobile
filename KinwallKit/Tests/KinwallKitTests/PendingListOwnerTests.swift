@@ -56,6 +56,28 @@ import Testing
 }
 
 extension ClientTests {
+    @MainActor @Test func connectionFailuresKeepTheAddForALaterFlush() async throws {
+        let name = "RetryAdd.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let online = KinwallClient(baseURL: base, key: "fake-watch-key", session: stubSession())
+        PendingListChanges.use(online.connection, defaults)
+        let queue = WatchListQueue(defaults)
+        queue.add("Milk", to: "groceries", for: online)
+        for protocolClass in [OfflineProtocol.self, TimedOutListProtocol.self] {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [protocolClass]
+            let client = KinwallClient(baseURL: base, key: "fake-watch-key", session: URLSession(configuration: configuration))
+            #expect(await queue.flush(client).isEmpty)
+            #expect(queue.value(for: client).changes.count == 1)
+            #expect(queue.settledCount(for: client, in: "groceries") == 0)
+        }
+        StubProtocol.seen = []
+        StubProtocol.handler = { _ in (201, Data(#"[{"id":"milk","listId":"groceries","title":"Milk","done":false}]"#.utf8)) }
+        await queue.flush(online)
+        #expect(queue.value(for: online).isEmpty && StubProtocol.seen.count == 1)
+    }
+
     @MainActor @Test(arguments: [200, 403]) func pendingTicksNeverUseAnotherSignInOrContinueAfterSignOut(status: Int) async throws {
         let name = "PendingSending.\(UUID())"
         let d = try #require(UserDefaults(suiteName: name))
@@ -85,6 +107,51 @@ extension ClientTests {
 }
 
 extension ClientTests {
+    @MainActor @Test func unconfirmedAddSettlesInsteadOfPostingAgain() async throws {
+        let name = "UnconfirmedAdd.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let client = KinwallClient(baseURL: base, key: "fake-watch-key", session: stubSession())
+        PendingListChanges.use(client.connection, defaults)
+        let queue = WatchListQueue(defaults)
+        queue.add("Milk", to: "groceries", for: client)
+        StubProtocol.seen = []
+        StubProtocol.handler = { _ in (200, Data("[]".utf8)) }
+        #expect(await queue.flush(client) == [APIError.notSaved.message])
+        #expect(queue.value(for: client).isEmpty)
+        await queue.flush(client)
+        #expect(StubProtocol.seen.count == 1)
+        #expect(queue.refusals(for: client, in: "groceries") == [APIError.notSaved.message])
+    }
+
+    @MainActor @Test func listRefreshChangesOnlyWhenItsSendSettles() async throws {
+        let name = "ListRefresh.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let client = KinwallClient(baseURL: base, key: "fake-watch-key", session: stubSession())
+        PendingListChanges.use(client.connection, defaults)
+        let queue = WatchListQueue(defaults)
+        #expect(queue.settledCount(for: client, in: "groceries") == 0)
+        queue.add("Milk", to: "groceries", for: client)
+        #expect(queue.settledCount(for: client, in: "groceries") == 0)
+        StubProtocol.seen = []
+        StubProtocol.handler = { request in
+            request.httpMethod == "POST"
+                ? (201, Data(#"[{"id":"milk","listId":"groceries","title":"Milk","done":false}]"#.utf8))
+                : (200, Data(#"{"list":{"id":"groceries","name":"Groceries","kind":"shopping","archived":false,"itemCount":1,"openCount":1},"items":[{"id":"milk","listId":"groceries","title":"Milk","done":false}]}"#.utf8))
+        }
+        await queue.flush(client) // a different page owns the sender
+        #expect(queue.settledCount(for: client, in: "groceries") == 1)
+        #expect(queue.settledCount(for: client, in: "another-list") == 0)
+        let rows = try await client.list("groceries").items // the observing page reloads the rows
+        #expect(rows.map(\.id) == ["milk"])
+        await queue.flush(client) // an empty refresh must not start a reload loop
+        #expect(queue.settledCount(for: client, in: "groceries") == 1)
+        #expect(StubProtocol.seen.filter { $0.httpMethod == "GET" }.count == 1)
+        PendingListChanges.clear(defaults)
+        #expect(queue.settledCount(for: client, in: "groceries") == 0)
+    }
+
     @MainActor @Test func sendingAddCannotBeTickedUntilTheServerReturnsIt() async throws {
         let name = "SendingAdd.\(UUID())"
         let d = try #require(UserDefaults(suiteName: name))
@@ -146,6 +213,13 @@ extension ClientTests {
         PendingListChanges.clear(d)
         #expect(queue.refusals(for: client, in: "groceries").isEmpty)
     }
+}
+
+final class TimedOutListProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.timedOut)) }
+    override func stopLoading() {}
 }
 
 extension ClientTests {
