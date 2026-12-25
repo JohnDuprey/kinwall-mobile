@@ -37,6 +37,8 @@ test('link= on this server opens it in the app; a shared recipe as #/r/<x>', () 
   assert.deepEqual(schemeLink(link(`${server}/r/Ab3_x-9`), server), { route: 'r/Ab3_x-9' })
   assert.deepEqual(schemeLink(link(`${server}/r/grandmas-lasagna/`), server), { route: 'r/grandmas-lasagna' })
   assert.deepEqual(schemeLink(link(`${server}:443/r/abc`), server), { route: 'r/abc' })
+  // A family-only link's preview code (?p=) stays out of the app's route.
+  assert.deepEqual(schemeLink(link(`${server}/r/abc?p=Xy12-z`), server), { route: 'r/abc' })
   assert.deepEqual(schemeLink(link(`${server}/#/meals?recipe=r1&orders=1`), server), { route: 'meals?recipe=r1' })
   assert.deepEqual(schemeLink(link(`${server}/#/chores?done=abc`), server), { route: 'chores' })
   assert.deepEqual(schemeLink(link('http://192.168.1.20:8080/r/abc'), 'http://192.168.1.20:8080'), { route: 'r/abc' })
@@ -46,6 +48,8 @@ test('link= anywhere else, or signed out, goes to the browser untouched', () => 
   const other = 'https://another.kinwall.family/r/abc'
   assert.deepEqual(schemeLink(link(other), server), { browser: other })
   assert.deepEqual(schemeLink(link(`${server}/r/abc`), null), { browser: `${server}/r/abc` })
+  assert.deepEqual(schemeLink(link(`${server}/r/abc?p=Xy12-z`), null), { browser: `${server}/r/abc?p=Xy12-z` })
+  assert.deepEqual(schemeLink(link(`${other}?p=Xy12-z`), server), { browser: `${other}?p=Xy12-z` })
   assert.deepEqual(schemeLink(link(`${server}/r/abc`), undefined), { browser: `${server}/r/abc` })
   // This server, but not a page the app opens: the browser, never the web view.
   assert.deepEqual(schemeLink(link(`${server}/#/settings?tab=access`), server), { browser: `${server}/#/settings?tab=access` })

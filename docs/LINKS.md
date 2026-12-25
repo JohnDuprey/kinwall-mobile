@@ -22,9 +22,9 @@ Other pages, and anything that acts or fills in a change (`done=`, `shared=`, `r
 With `link=`:
 
 - **On the server the app is signed in to**, the page opens in the app. A shared recipe,
-  `https://<server>/r/<code or name>`, opens as the family's recipe (the web app's `#/r/<x>`). Other
+  `https://<server>/r/<code or name>`, opens as the family's recipe (the web app's `#/r/<x>`; a family-only link's `?p=` preview code is left off). Other
   pages open when they're one of the pages above.
-- **Anywhere else**, the original address opens in the browser: another Kinwall server, the app
+- **Anywhere else**, the original address opens in the browser, whole (with its `?p=`): another Kinwall server, the app
   signed out or in the demo, or a page on this server the app doesn't open. The app claims no
   https links, so the browser never sends it back to the app by itself, and the same address again within a
   few seconds is dropped. A foreign address never loads in the app or gets its sign-in.
