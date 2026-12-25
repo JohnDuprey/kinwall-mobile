@@ -43,27 +43,6 @@ public struct PendingListChanges: Codable, Equatable, Sendable {
         return out
     }
 
-    /// Sends the waiting changes in order. Stops at the first "can't reach" and keeps it and the rest.
-    /// Returns why the server refused any it dropped.
-    @discardableResult
-    public mutating func flush(_ client: KinwallClient, _ defaults: UserDefaults = .standard) async -> [String] {
-        var refused: [String] = []
-        while let change = changes.first {
-            // A page can finish an awaited request after sign-out or a new sign-in.
-            if let owner, owner != client.connection.map(LastRead.owner) || owner != defaults.string(forKey: Self.ownerKey) { return refused }
-            do {
-                switch change {
-                case let .add(_, listId, title): _ = try await client.addItem(title, to: listId)
-                case let .done(listId, itemId, done): try await client.setDone(done, item: itemId, in: listId)
-                }
-            } catch let e as APIError where e.status == 0 { return refused } catch {
-                refused.append((error as? LocalizedError)?.errorDescription ?? "Kinwall didn't save it.")
-            }
-            changes.removeFirst()
-        }
-        return refused
-    }
-
     private static let key = "pendingListChanges"
     private static let ownerKey = "pendingListChangesFor"
     /// Call when the Watch's sign-in changes too: the same key keeps unsent ticks, a new one drops them.
@@ -115,6 +94,9 @@ extension ListItem {
     public static let shared = WatchListQueue()
     private var revision = 0
     private var sending = false
+    private var sendingAdd: (owner: String, id: String)?
+    private var refusalOwner: String?
+    private var refusedByList: [String: [String]] = [:]
     private let defaults: UserDefaults
     public init(_ defaults: UserDefaults = .standard) { self.defaults = defaults }
     public func value(for client: KinwallClient) -> PendingListChanges {
@@ -126,22 +108,46 @@ extension ListItem {
         queue.add(title, to: list); queue.save(defaults); revision += 1
     }
     public func setDone(_ done: Bool, item: String, in list: String, for client: KinwallClient) {
+        guard !isSending(item: item, for: client) else { return }
         var queue = value(for: client)
         queue.setDone(done, item: item, in: list); queue.save(defaults); revision += 1
+    }
+    /// A local add cannot be cancelled once its POST is in flight. The row is disabled until it returns.
+    public func isSending(item: String, for client: KinwallClient) -> Bool {
+        sendingAdd?.id == item && sendingAdd?.owner == value(for: client).owner
+    }
+    /// Retained across concurrent or empty flushes, until dismissed.
+    public func refusals(for client: KinwallClient, in list: String) -> [String] {
+        guard let owner = value(for: client).owner, owner == refusalOwner else { return [] }
+        return refusedByList[list] ?? []
+    }
+    public func dismissRefusal(for client: KinwallClient, in list: String) {
+        guard value(for: client).owner == refusalOwner else { return }
+        refusedByList.removeValue(forKey: list)
     }
     @discardableResult public func flush(_ client: KinwallClient) async -> [String] {
         guard !sending else { return [] }
         sending = true
-        defer { sending = false }
+        defer { sending = false; sendingAdd = nil }
         var refused: [String] = []
         while let first = value(for: client).changes.first {
+            guard let owner = value(for: client).owner else { break }
+            if refusalOwner != owner { refusedByList = [:]; refusalOwner = owner }
+            if case let .add(id, _, _) = first { sendingAdd = (owner, id) }
             do {
                 switch first {
                 case let .add(_, list, title): _ = try await client.addItem(title, to: list)
                 case let .done(list, item, done): try await client.setDone(done, item: item, in: list)
                 }
             } catch let error as APIError where error.status == 0 { break }
-            catch { refused.append((error as? LocalizedError)?.errorDescription ?? "Kinwall didn't save it.") }
+            catch {
+                guard value(for: client).owner == owner else { break }
+                let reason = (error as? LocalizedError)?.errorDescription ?? "Kinwall didn't save it."
+                refused.append(reason)
+                refusedByList[first.listId, default: []].append(reason)
+            }
+            sendingAdd = nil
+            guard value(for: client).owner == owner else { break }
             var latest = value(for: client)
             latest.changes.removeAll { $0 == first }
             latest.save(defaults); revision += 1

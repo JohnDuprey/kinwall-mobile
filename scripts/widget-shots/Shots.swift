@@ -108,6 +108,7 @@ func familyName(_ f: WidgetFamily) -> String {
             shot("List-signedOut", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: true)) }
             shot("List-locked", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, offline: true)) }
             shot("List-none", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false)) }
+            shot("List-deleted", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, failure: "This list is no longer available. Choose another in Edit Widget.")) }
             shot("List-off", f) { ListWidgetView(entry: ListEntry(date: .now, list: nil, signedOut: false, off: true)) }
         }
         shot("CheckIn", .systemMedium) { CheckInView(entry: CheckInEntry(date: .now, owner: .demo, check: Demo.tempCheck(), hidden: false)).modifier(DemoBadge(on: true)) }

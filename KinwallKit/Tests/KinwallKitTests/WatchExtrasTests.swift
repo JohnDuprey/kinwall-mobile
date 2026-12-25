@@ -109,21 +109,26 @@ import Testing
 
 // In ClientTests' serialized suite: the stub network is shared.
 extension ClientTests {
-    @Test func flushKeepsChangesWhileOfflineAndDropsRefusedOnes() async {
-        var p = PendingListChanges()
-        p.setDone(true, item: "gone", in: "L")
-        p.setDone(true, item: "i2", in: "L")
+    @MainActor @Test func flushKeepsChangesWhileOfflineAndDropsRefusedOnes() async throws {
+        let name = "FlushChanges.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let client = KinwallClient(baseURL: base, key: "k", session: stubSession())
+        PendingListChanges.use(client.connection, defaults)
+        let queue = WatchListQueue(defaults)
+        queue.setDone(true, item: "gone", in: "L", for: client)
+        queue.setDone(true, item: "i2", in: "L", for: client)
         StubProtocol.seen = []
         StubProtocol.handler = { req in req.url!.path.hasSuffix("/gone") ? (404, Data(#"{"error":"not found"}"#.utf8)) : (200, Data("{}".utf8)) }
-        let refused = await p.flush(KinwallClient(baseURL: base, key: "k", session: stubSession()))
+        let refused = await queue.flush(client)
         #expect(refused == ["not found"])
-        #expect(p.isEmpty && StubProtocol.seen.count == 2)
+        #expect(queue.value(for: client).isEmpty && StubProtocol.seen.count == 2)
 
-        p.setDone(true, item: "i3", in: "L")
+        queue.setDone(true, item: "i3", in: "L", for: client)
         let offline = URLSessionConfiguration.ephemeral
         offline.protocolClasses = [OfflineProtocol.self]
-        await p.flush(KinwallClient(baseURL: base, key: "k", session: URLSession(configuration: offline)))
-        #expect(p.changes == [.done(listId: "L", itemId: "i3", done: true)])
+        await queue.flush(KinwallClient(baseURL: base, key: "k", session: URLSession(configuration: offline)))
+        #expect(queue.value(for: client).changes == [.done(listId: "L", itemId: "i3", done: true)])
     }
 }
 

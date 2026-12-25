@@ -56,7 +56,7 @@ import Testing
 }
 
 extension ClientTests {
-    @Test func pendingTicksNeverUseAnotherSignInOrContinueAfterSignOut() async throws {
+    @MainActor @Test(arguments: [200, 403]) func pendingTicksNeverUseAnotherSignInOrContinueAfterSignOut(status: Int) async throws {
         let name = "PendingSending.\(UUID())"
         let d = try #require(UserDefaults(suiteName: name))
         defer { d.removePersistentDomain(forName: name) }
@@ -68,17 +68,83 @@ extension ClientTests {
         pending.setDone(true, item: "eggs", in: "groceries")
         pending.save(d)
         StubProtocol.seen = []
-        await pending.flush(other, d)
+        let queue = WatchListQueue(d)
+        await queue.flush(other)
         #expect(StubProtocol.seen.isEmpty)
-        #expect(pending.changes.count == 2)
+        #expect(queue.value(for: ours).changes == pending.changes)
         StubProtocol.handler = { _ in
             PendingListChanges.clear(d) // the iPhone signs out while the first tick is saving
-            return (200, Data("{}".utf8))
+            return (status, Data("{}".utf8))
         }
-        await pending.flush(ours, d)
+        #expect(await queue.flush(ours).isEmpty)
         #expect(StubProtocol.seen.count == 1)
+        #expect(queue.refusals(for: ours, in: "groceries").isEmpty)
         pending.save(d)
         #expect(PendingListChanges.load(for: ours, d).isEmpty)
+    }
+}
+
+extension ClientTests {
+    @MainActor @Test func sendingAddCannotBeTickedUntilTheServerReturnsIt() async throws {
+        let name = "SendingAdd.\(UUID())"
+        let d = try #require(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        let client = KinwallClient(baseURL: base, key: "fake-watch-key", session: stubSession())
+        PendingListChanges.use(client.connection, d)
+        let queue = WatchListQueue(d)
+        queue.add("Milk", to: "groceries", for: client)
+        guard case let .add(id, _, _) = try #require(queue.value(for: client).changes.first) else {
+            Issue.record("Expected a pending add"); return
+        }
+        #expect(!queue.isSending(item: id, for: client))
+        StubProtocol.seen = []
+        StubProtocol.handler = { _ in
+            let checked = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                #expect(queue.isSending(item: id, for: client))
+                queue.setDone(true, item: id, in: "groceries", for: client)
+                #expect(queue.value(for: client).changes == [.add(id: id, listId: "groceries", title: "Milk")])
+                checked.signal()
+            }
+            #expect(checked.wait(timeout: .now() + 5) == .success)
+            return (201, Data(#"[{"id":"milk","listId":"groceries","title":"Milk","done":false}]"#.utf8))
+        }
+        await queue.flush(client)
+        #expect(!queue.isSending(item: id, for: client))
+        #expect(queue.value(for: client).isEmpty && StubProtocol.seen.count == 1)
+    }
+
+    @MainActor @Test func refusalSurvivesAConcurrentRefreshAndIsScopedToItsSignIn() async throws {
+        let name = "RefusedAdd.\(UUID())"
+        let d = try #require(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        let client = KinwallClient(baseURL: base, key: "fake-watch-key", session: stubSession())
+        PendingListChanges.use(client.connection, d)
+        let queue = WatchListQueue(d)
+        queue.add("Milk", to: "groceries", for: client)
+        StubProtocol.handler = { _ in
+            let refreshed = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                await queue.flush(client)
+                refreshed.signal()
+            }
+            #expect(refreshed.wait(timeout: .now() + 5) == .success)
+            return (403, Data(#"{"error":"This list is read-only."}"#.utf8))
+        }
+        await queue.flush(client) // the overview page does not consume the reason
+        await queue.flush(client) // the item page opens after the refusal
+        #expect(queue.refusals(for: client, in: "groceries") == ["This list is read-only."])
+        #expect(queue.refusals(for: client, in: "another-list").isEmpty)
+        queue.setDone(true, item: "eggs", in: "groceries", for: client)
+        StubProtocol.handler = { _ in (404, Data(#"{"error":"Item no longer exists."}"#.utf8)) }
+        await queue.flush(client)
+        #expect(queue.refusals(for: client, in: "groceries") == ["This list is read-only.", "Item no longer exists."])
+        queue.dismissRefusal(for: client, in: "groceries")
+        #expect(queue.refusals(for: client, in: "groceries").isEmpty)
+        queue.add("Milk", to: "groceries", for: client)
+        await queue.flush(client)
+        PendingListChanges.clear(d)
+        #expect(queue.refusals(for: client, in: "groceries").isEmpty)
     }
 }
 

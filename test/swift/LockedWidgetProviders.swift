@@ -31,6 +31,14 @@ func checkLockedWidgetProviders() async {
     network.protocolClasses = [UnavailableWidgetNetwork.self]
     let offline = URLSession(configuration: network)
     let store = MemoryConnectionStore(connection)
+    _ = cache.value("Chores.\(day)", for: connection, Demo.chores)
+    _ = cache.value("List.default", for: connection, "groceries")
+    _ = cache.value("List.groceries", for: connection, Demo.groceries)
+    let cachedChores = await ChoresProvider().entry(ChoresConfig(), store: store, session: offline)
+    precondition(!cachedChores.offline && cachedChores.chores.count == Demo.chores.count)
+    let cachedList = await ListProvider().entry(ListConfig(), store: store, session: offline)
+    precondition(!cachedList.offline && cachedList.list?.list.id == Demo.groceries.list.id)
+    cache.clear()
     let missingChores = await ChoresProvider().entry(ChoresConfig(), store: store, session: offline)
     precondition(missingChores.offline && missingChores.chores.isEmpty)
     let missingDefault = await ListProvider().entry(ListConfig(), store: store, session: offline)
@@ -43,8 +51,59 @@ func checkLockedWidgetProviders() async {
     precondition(!emptyChores.offline && emptyChores.chores.isEmpty)
     let noLists = await ListProvider().entry(ListConfig(), store: store, session: online)
     precondition(!noLists.offline && noLists.list == nil)
+    network.protocolClasses = [RefusedWidgetNetwork.self]
+    let refused = URLSession(configuration: network)
+    // A deleted list is not a connection failure, with or without previously cached rows.
+    for cached in [false, true] {
+        if cached { _ = cache.value("List.groceries", for: connection, Demo.groceries) }
+        let deleted = await ListProvider().entry(chosen, store: store, session: refused)
+        precondition(!deleted.offline && deleted.list == nil && deleted.failure == "This list is no longer available. Choose another in Edit Widget.")
+    }
+    let refusedChores = await ChoresProvider().entry(ChoresConfig(), store: store, session: refused)
+    precondition(!refusedChores.offline && refusedChores.failure != nil)
+    let refusedDefault = await ListProvider().entry(ListConfig(), store: store, session: refused)
+    precondition(!refusedDefault.offline && refusedDefault.failure != nil)
+    for protocolClass in [BrokenWidgetNetwork.self, GarbledWidgetNetwork.self] {
+        network.protocolClasses = [protocolClass]
+        let session = URLSession(configuration: network)
+        let failedChores = await ChoresProvider().entry(ChoresConfig(), store: store, session: session)
+        precondition(!failedChores.offline && failedChores.failure != nil)
+        let failedList = await ListProvider().entry(chosen, store: store, session: session)
+        precondition(!failedList.offline && failedList.failure != nil && failedList.list == nil)
+    }
+    precondition(!widgetReadIsOffline(APIError.notSaved))
+    network.protocolClasses = [RevokedWidgetNetwork.self]
+    let revoked = URLSession(configuration: network)
+    let signedOutList = await ListProvider().entry(chosen, store: store, session: revoked)
+    precondition(signedOutList.signedOut && !signedOutList.offline)
+    let signedOutChores = await ChoresProvider().entry(ChoresConfig(), store: store, session: revoked)
+    precondition(signedOutChores.signedOut && !signedOutChores.offline)
     // Collected by run.sh: a crash cannot silently count as successful screenshots.
     try! Data("passed".utf8).write(to: URL.documentsDirectory.appending(path: "locked-widget-providers-passed"))
+}
+
+class RefusedWidgetNetwork: URLProtocol, @unchecked Sendable {
+    class var status: Int { 404 }
+    class var body: String { #"{"error":"not found"}"# }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(Self.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+final class BrokenWidgetNetwork: RefusedWidgetNetwork, @unchecked Sendable {
+    override class var status: Int { 500 }
+}
+final class RevokedWidgetNetwork: RefusedWidgetNetwork, @unchecked Sendable {
+    override class var status: Int { 401 }
+}
+final class GarbledWidgetNetwork: RefusedWidgetNetwork, @unchecked Sendable {
+    override class var status: Int { 200 }
+    override class var body: String { "garbled" }
 }
 
 final class UnavailableWidgetNetwork: URLProtocol, @unchecked Sendable {

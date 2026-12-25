@@ -504,7 +504,10 @@ struct ListItemsView: View {
     private let queue = WatchListQueue.shared
     private var pending: PendingListChanges { queue.value(for: client) }
     @State private var newItem = ""
-    @State private var addError: String?
+    private var addError: String? {
+        let reasons = queue.refusals(for: client, in: listId)
+        return reasons.isEmpty ? nil : reasons.joined(separator: "\n")
+    }
 
     init(client: KinwallClient, listId: String, name: String, member: String? = nil) {
         self.client = client; self.listId = listId; self.name = name; self.member = member
@@ -518,7 +521,10 @@ struct ListItemsView: View {
                 TextField("Add an item", text: $newItem) // dictation or Scribble
                     .onSubmit { Task { await add() } }
             }
-            if let addError { Text(addError).font(.footnote).foregroundStyle(.red) }
+            if let addError {
+                Text(addError).font(.footnote).foregroundStyle(.red)
+                Button("Dismiss") { queue.dismissRefusal(for: client, in: listId) }
+            }
             ForEach(shown.sorted { !$0.done && $1.done }) { item in
                 Button {
                     Task { await toggle(item) }
@@ -529,6 +535,7 @@ struct ListItemsView: View {
                     }
                     .padding(.vertical, 4) // big targets for a quick tap in the store
                 }
+                .disabled(queue.isSending(item: item.id, for: client))
                 .primaryTap(item.id == top)
             }
             if pending.changes.contains(where: { $0.listId == listId }) {
@@ -556,7 +563,6 @@ struct ListItemsView: View {
     /// Saves the change on the Watch first, then tries to send everything waiting.
     private func sync() async {
         let refused = await queue.flush(client)
-        addError = refused.first
         if !refused.isEmpty { WKHaptic.play(.failure) }
         await load(flush: false)
     }
