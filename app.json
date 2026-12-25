@@ -146,6 +146,19 @@
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "category": ["BROWSABLE", "DEFAULT"],
+          "data": [
+            { "scheme": "https", "host": "kinwall.family", "pathPrefix": "/r/" },
+            { "scheme": "https", "host": "kinwall.family", "path": "/open" },
+            { "scheme": "https", "host": "*.kinwall.family", "pathPrefix": "/r/" },
+            { "scheme": "https", "host": "*.kinwall.family", "path": "/open" }
+          ]
+        }
       ]
     },
     "plugins": [

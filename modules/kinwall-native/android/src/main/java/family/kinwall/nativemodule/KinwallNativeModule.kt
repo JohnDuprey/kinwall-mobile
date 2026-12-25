@@ -124,6 +124,21 @@ class KinwallNativeModule : Module() {
         for (intent in tries) try { activity.startActivity(intent); break } catch (_: ActivityNotFoundException) {}
       }
     }
+    // A web page the app won't open (src/App.tsx openBrowser) in the phone's browser, named: a plain
+    // VIEW intent would come straight back once Android has verified the app's kinwall.family links.
+    // The default browser (what opens an address no app claims), else the first other one; false
+    // when there's none, so the caller opens a Custom Tab instead.
+    Function("openInBrowser") { url: String ->
+      val uri = Uri.parse(url)
+      if (uri.scheme != "https" && uri.scheme != "http") return@Function false
+      val pm = context.packageManager
+      val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE)
+      val browsers = pm.queryIntentActivities(probe, 0).map { it.activityInfo.packageName }.filter { it != context.packageName }
+      val default = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+      val browser = default?.takeIf { it in browsers } ?: browsers.firstOrNull() ?: return@Function false
+      val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(browser).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      try { context.startActivity(intent); true } catch (_: ActivityNotFoundException) { false }
+    }
     // Edge to edge, the navigation bar is see-through: its buttons follow the page's colors, not
     // the system's light or dark mode (expo-status-bar only does the status bar).
     Function("navigationBar") { dark: Boolean ->

@@ -62,6 +62,8 @@ type KinwallNative = {
   /** Android 13 and later: asks to add a Quick Settings tile ("groceries" or "night"); Android's
    * answer (StatusBarManager TILE_ADD_REQUEST_RESULT_*), -1 where it can't. */
   addTile?(name: string): Promise<number>
+  /** Android: a web page in the phone's browser, by name, so it can't come back to the app (src/App.tsx openBrowser). False when there's no browser. */
+  openInBrowser?(url: string): boolean
   /** Android: a Google Meet video call to a phone number (src/links.ts meetCall), or Meet's Play Store page without it. */
   videoCall?(number: string): void
   /** Android: a short tap on the phone ("tap") or a double buzz ("error"), as touch feedback, so

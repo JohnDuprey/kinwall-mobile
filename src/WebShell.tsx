@@ -26,7 +26,7 @@ import * as Speech from 'expo-speech'
 import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio'
 import { backAction, bridgeMessage, sameDocument, sameOrigin } from './bridge'
 import { printAvailable, routePrint } from './printing'
-import { importContactsScript, meetCall, recipeRouteScript, webPasskeys } from './links'
+import { appClaims, importContactsScript, meetCall, missingRouteUrl, recipeRouteScript, webPasskeys } from './links'
 import { barcodeScript, scanFacing } from './barcode'
 import { Scanner } from './Scanner'
 import { type LoadProblem, createLoadRecovery, createPageProbe, createReconnect, loadProblem, outdatedWebView } from './loadRecovery'
@@ -45,6 +45,8 @@ const MAPS = /^https?:\/\/(maps\.apple\.com|maps\.google\.|www\.google\.[^/]+\/m
 function openOutside(url: string) {
   const meet = meetCall(url)
   if (meet) { KinwallNative?.videoCall?.(meet); return }
+  // Android: a recipe or /open link the app claims would come back from a Custom Tab (src/links.ts appClaims).
+  if (Platform.OS === 'android' && appClaims(url) && KinwallNative?.openInBrowser?.(url)) return
   if (/^https?:/.test(url) && !MAPS.test(url)) WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url).catch(() => {}))
   else Linking.openURL(url).catch(() => {})
 }
@@ -334,7 +336,7 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
     : to === 'night'
     ? `window.dispatchEvent(new Event('kinwall:screensaver-start')); true;`
     : to === 'contacts/import' ? importContactsScript(KinwallNative?.takeSharedContacts?.())
-    : to.startsWith('r/') ? recipeRouteScript(to) ?? 'true;'
+    : to.startsWith('r/') || to.startsWith('recipes/import?') ? recipeRouteScript(to) ?? 'true;'
     : `location.hash = ${JSON.stringify('#/' + to)}; true;`)
   const isKinwall = (u: string) => sameOrigin(u, url)
 
@@ -374,9 +376,9 @@ export function WebShell({ url, session, route, onRouteApplied, onTokens, onSign
         break
       }
       case 'back': if (backTimer.current) back(m.handled === true); break // Android's Back, answered (above)
-      case 'routeMissing': { // recipeRouteScript: a server without the shared-recipe route opens its public page in the browser
-        const r = typeof m.route === 'string' && recipeRouteScript(m.route) ? m.route : null
-        if (r) Linking.openURL(new URL(r, url.endsWith('/') ? url : `${url}/`).href).catch(() => {})
+      case 'routeMissing': { // recipeRouteScript: a server without the shared-recipe route opens the recipe's page in the browser
+        const page = typeof m.route === 'string' ? missingRouteUrl(m.route, url) : null
+        if (page) openOutside(page)
         break
       }
       case 'theme': if (m.color) setTheme(m.color); break
