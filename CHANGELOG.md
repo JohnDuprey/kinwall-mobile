@@ -1,5 +1,55 @@
 # Changelog
 
+## [1.6.0](https://github.com/JohnDuprey/kinwall-mobile/compare/v1.5.0...v1.6.0) (2026-12-25)
+
+
+### New
+
+* **android:** ask for Nearby devices for a home server, ready for API 37 ([#49](https://github.com/JohnDuprey/kinwall-mobile/issues/49)) ([35d0d41](https://github.com/JohnDuprey/kinwall-mobile/commit/35d0d41e427921d7b1b1449f2c31b64c54ae3b4b))
+* **android:** attach an APK signed with the upload key to each release ([#42](https://github.com/JohnDuprey/kinwall-mobile/issues/42)) ([aeea372](https://github.com/JohnDuprey/kinwall-mobile/commit/aeea372271f3fb79f60d2befc24b590834372b6a))
+* **android:** passkeys in the web view on kinwall.family addresses ([#47](https://github.com/JohnDuprey/kinwall-mobile/issues/47)) ([ff9ee27](https://github.com/JohnDuprey/kinwall-mobile/commit/ff9ee270f36e91d9f1d23847b6583808e736cf31))
+* **ios:** give Siri the family's events through the iOS 27 calendar schema ([#44](https://github.com/JohnDuprey/kinwall-mobile/issues/44)) ([0149594](https://github.com/JohnDuprey/kinwall-mobile/commit/0149594f29e28cacb3fbd2166a67342f5fadf3bd))
+* **native:** add Mac Free time helper for standard accounts ([#22](https://github.com/JohnDuprey/kinwall-mobile/issues/22)) ([e73e868](https://github.com/JohnDuprey/kinwall-mobile/commit/e73e868ad935f6c99de1e36281472ba7b99d0c57))
+* **native:** keep bonus Free time past the routine cutoff ([#23](https://github.com/JohnDuprey/kinwall-mobile/issues/23)) ([62c7f30](https://github.com/JohnDuprey/kinwall-mobile/commit/62c7f304e953f89289bbab3d8e18e7412db22a8d))
+* **native:** let the demo try Screen Time on a real iPhone or iPad ([#37](https://github.com/JohnDuprey/kinwall-mobile/issues/37)) ([e3ef6e3](https://github.com/JohnDuprey/kinwall-mobile/commit/e3ef6e3e40c97fd2a43212508013b7f75fbdecc1))
+* **native:** preview the Mac lock screen from Settings ([#27](https://github.com/JohnDuprey/kinwall-mobile/issues/27)) ([38e9345](https://github.com/JohnDuprey/kinwall-mobile/commit/38e934540fed5a05d7fb4daf89da00d5cbdf58f0))
+* **native:** quit and uninstall from Mac Helper settings ([#28](https://github.com/JohnDuprey/kinwall-mobile/issues/28)) ([7cc98a8](https://github.com/JohnDuprey/kinwall-mobile/commit/7cc98a8d27bafec2815036c5714fa8d6727ca006))
+* **native:** simulate Mac Free time and simplify allowed apps ([#25](https://github.com/JohnDuprey/kinwall-mobile/issues/25)) ([95939ba](https://github.com/JohnDuprey/kinwall-mobile/commit/95939ba5a9ad39ece402cfce39ab71f684e8c6ae))
+* **share:** list the family's own recipe types in the recipe Type picker ([#57](https://github.com/JohnDuprey/kinwall-mobile/issues/57)) ([e338ff5](https://github.com/JohnDuprey/kinwall-mobile/commit/e338ff5dceaf409c1f71dc18e2964479b4d9b8fa))
+* **share:** read schedules and receipts in the share sheet ([#45](https://github.com/JohnDuprey/kinwall-mobile/issues/45)) ([9169b8a](https://github.com/JohnDuprey/kinwall-mobile/commit/9169b8a3a0a6cbc25739d52bd628cc173572dba3))
+* **share:** schedules and receipts in the Android share sheet ([#50](https://github.com/JohnDuprey/kinwall-mobile/issues/50)) ([d5a1019](https://github.com/JohnDuprey/kinwall-mobile/commit/d5a1019a19d017b3b5694ddc4db05c52158c54b2))
+* **shell:** open kinwall:// links to a page or a shared recipe ([#66](https://github.com/JohnDuprey/kinwall-mobile/issues/66)) ([509a4e4](https://github.com/JohnDuprey/kinwall-mobile/commit/509a4e4c9251da815a95e714e1e6f3c03fc55966))
+* **shell:** open kinwall.family recipe links in the app ([#68](https://github.com/JohnDuprey/kinwall-mobile/issues/68)) ([60460f8](https://github.com/JohnDuprey/kinwall-mobile/commit/60460f80eec1e8921b6c372b90e780841936d2c5))
+* **widgets:** add Kinwall mark to live activity headers ([#32](https://github.com/JohnDuprey/kinwall-mobile/issues/32)) ([9ceb664](https://github.com/JohnDuprey/kinwall-mobile/commit/9ceb6647b0a90b357f5c21038f57b412e5bde257))
+* **widgets:** answer widget, Live Update and tile taps at once ([#48](https://github.com/JohnDuprey/kinwall-mobile/issues/48)) ([bb85a74](https://github.com/JohnDuprey/kinwall-mobile/commit/bb85a744b9ba3d86ec87894dd3b91e0307035e08))
+* **widgets:** keep pet family members out of people choices ([#41](https://github.com/JohnDuprey/kinwall-mobile/issues/41)) ([59ba517](https://github.com/JohnDuprey/kinwall-mobile/commit/59ba5170f16a17653a2abefcb0a9bc3060a24d80))
+* **widgets:** Live Activity buttons show at once that they were tapped ([#56](https://github.com/JohnDuprey/kinwall-mobile/issues/56)) ([725613c](https://github.com/JohnDuprey/kinwall-mobile/commit/725613c9a6dd223c4717c131f9a0dd4a99e9390d))
+* **widgets:** show at once that a widget, Live Activity or Watch tap landed ([#46](https://github.com/JohnDuprey/kinwall-mobile/issues/46)) ([1bbad49](https://github.com/JohnDuprey/kinwall-mobile/commit/1bbad491fa3308ad938869b2e747dcb274f4f75f))
+
+
+### Fixed
+
+* **ios:** count brunch at the family's brunch time in What's for dinner ([#59](https://github.com/JohnDuprey/kinwall-mobile/issues/59)) ([9798427](https://github.com/JohnDuprey/kinwall-mobile/commit/9798427821896558c3a1a31edcf9dd3e6b0ea2ce))
+* **native:** install the Mac helper with readable modes ([#26](https://github.com/JohnDuprey/kinwall-mobile/issues/26)) ([7e310e6](https://github.com/JohnDuprey/kinwall-mobile/commit/7e310e63e9be81a955c0e94e539a3e8c8f065cd3))
+* **native:** keep Kinwall available from the Mac shield ([#31](https://github.com/JohnDuprey/kinwall-mobile/issues/31)) ([662b927](https://github.com/JohnDuprey/kinwall-mobile/commit/662b927013d5699fa1b2a82a7dd086f6793f2cb8))
+* **native:** keep Mac Free time countdown through daemon restarts and outages ([#35](https://github.com/JohnDuprey/kinwall-mobile/issues/35)) ([9839be2](https://github.com/JohnDuprey/kinwall-mobile/commit/9839be2e2c81761cfe32dccb4f86fd1e897b5a8c))
+* **native:** keep medicine reminders when a refresh can't read them ([#62](https://github.com/JohnDuprey/kinwall-mobile/issues/62)) ([205a17c](https://github.com/JohnDuprey/kinwall-mobile/commit/205a17ca5990427a6ba6c46525ac3b2ee129b1f5))
+* **native:** make the routine shield's mark and button readable in dark mode ([#39](https://github.com/JohnDuprey/kinwall-mobile/issues/39)) ([e5a3adc](https://github.com/JohnDuprey/kinwall-mobile/commit/e5a3adccdc72a3f27674e37dc976ba66b4fd384f))
+* **native:** match Mac helper logo scale to the iOS icon ([#33](https://github.com/JohnDuprey/kinwall-mobile/issues/33)) ([e9e6a0e](https://github.com/JohnDuprey/kinwall-mobile/commit/e9e6a0e021678312a39e346a33a559c574a61b67))
+* **native:** preserve watch saves and widget read errors ([#69](https://github.com/JohnDuprey/kinwall-mobile/issues/69)) ([ca8928c](https://github.com/JohnDuprey/kinwall-mobile/commit/ca8928c1cf9d6dd9c7b125c7d8436260f3c53c9e))
+* **native:** renew push gateway credentials a week early, in the background too ([7d5aec0](https://github.com/JohnDuprey/kinwall-mobile/commit/7d5aec0ac551600c3d2912a08042f3d37dfc0adf))
+* **native:** show locked widgets and scope pending watch changes ([#67](https://github.com/JohnDuprey/kinwall-mobile/issues/67)) ([36796a5](https://github.com/JohnDuprey/kinwall-mobile/commit/36796a560965f18ee3f679cf517b7e0b6bffd0a8))
+* **native:** show Mac shield when free time becomes locked ([#34](https://github.com/JohnDuprey/kinwall-mobile/issues/34)) ([eafe5e5](https://github.com/JohnDuprey/kinwall-mobile/commit/eafe5e5cd25c9f608330d83d3ab639dda8804378))
+* **native:** timestamp Mac helper release signatures ([#24](https://github.com/JohnDuprey/kinwall-mobile/issues/24)) ([e0caac3](https://github.com/JohnDuprey/kinwall-mobile/commit/e0caac3f63f928e7d16a3360ffa3c21ab276d75f))
+* QA fixes for Back after links, offline and error screens, Android 7, release PR checks ([#51](https://github.com/JohnDuprey/kinwall-mobile/issues/51)) ([10d7482](https://github.com/JohnDuprey/kinwall-mobile/commit/10d7482de8da75bd624f2f336b64dfa315505e56))
+* **shell:** finish removing the old keys after a sign-out the server didn't hear ([#61](https://github.com/JohnDuprey/kinwall-mobile/issues/61)) ([3d46453](https://github.com/JohnDuprey/kinwall-mobile/commit/3d464533802d4e20c9a3ac8ceed7fcdedb61f9a3))
+* **watch:** keep a page's last load only for the sign-in that loaded it ([#65](https://github.com/JohnDuprey/kinwall-mobile/issues/65)) ([03a2da2](https://github.com/JohnDuprey/kinwall-mobile/commit/03a2da25f035c299cbbfd015a4caee293bed11f5))
+* **widgets:** end the school bus and other Live Activities on time ([#58](https://github.com/JohnDuprey/kinwall-mobile/issues/58)) ([0639f5d](https://github.com/JohnDuprey/kinwall-mobile/commit/0639f5dee534abffd03e0be39c09bb4900770bad))
+* **widgets:** inset the CarPlay Live Activity card like the system cards ([07284c4](https://github.com/JohnDuprey/kinwall-mobile/commit/07284c414e3345d463657d8c3a69df71b80c116a))
+* **widgets:** offline and double-tap fixes from the Dec 23 QA pass ([#60](https://github.com/JohnDuprey/kinwall-mobile/issues/60)) ([341c8c2](https://github.com/JohnDuprey/kinwall-mobile/commit/341c8c2371a73145c6118f93915539a3d9830b2f))
+* **widgets:** say when a tap is still saving, keep taps in order, and keep rows when the Keychain can't be read ([#64](https://github.com/JohnDuprey/kinwall-mobile/issues/64)) ([ed15593](https://github.com/JohnDuprey/kinwall-mobile/commit/ed1559302878a9054d608225d0cebb1f8514fbeb))
+* **widgets:** stop claiming an empty App Groups list so widgets launch on Mac ([#36](https://github.com/JohnDuprey/kinwall-mobile/issues/36)) ([19540aa](https://github.com/JohnDuprey/kinwall-mobile/commit/19540aa5cb603a3fcc19761489f0948256acb5dd))
+
 ## [1.5.0](https://github.com/JohnDuprey/kinwall-mobile/compare/v1.4.0...v1.5.0) (2026-12-09)
 
 

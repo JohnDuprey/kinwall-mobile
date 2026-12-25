@@ -3,7 +3,10 @@
     "name": "Kinwall",
     "slug": "kinwall",
     "version": "1.6.0",
-    "scheme": ["family.kinwall.app", "kinwall"],
+    "scheme": [
+      "family.kinwall.app",
+      "kinwall"
+    ],
     "icon": "./assets/icon.png",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
@@ -25,7 +28,9 @@
           "NSAllowsArbitraryLoadsInWebContent": true
         },
         "NSSupportsLiveActivities": true,
-        "NSUserActivityTypes": ["family.kinwall.app.open"],
+        "NSUserActivityTypes": [
+          "family.kinwall.app.open"
+        ],
         "NSAlarmKitUsageDescription": "Kinwall rings your cooking timers when they're done, even on silent.",
         "CFBundleSpokenName": "Kin Wall",
         "INAlternativeAppNames": [
@@ -151,12 +156,31 @@
         {
           "action": "VIEW",
           "autoVerify": true,
-          "category": ["BROWSABLE", "DEFAULT"],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
           "data": [
-            { "scheme": "https", "host": "kinwall.family", "pathPrefix": "/r/" },
-            { "scheme": "https", "host": "kinwall.family", "path": "/open" },
-            { "scheme": "https", "host": "*.kinwall.family", "pathPrefix": "/r/" },
-            { "scheme": "https", "host": "*.kinwall.family", "path": "/open" }
+            {
+              "scheme": "https",
+              "host": "kinwall.family",
+              "pathPrefix": "/r/"
+            },
+            {
+              "scheme": "https",
+              "host": "kinwall.family",
+              "path": "/open"
+            },
+            {
+              "scheme": "https",
+              "host": "*.kinwall.family",
+              "pathPrefix": "/r/"
+            },
+            {
+              "scheme": "https",
+              "host": "*.kinwall.family",
+              "path": "/open"
+            }
           ]
         }
       ]
