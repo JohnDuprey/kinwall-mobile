@@ -56,6 +56,28 @@ import Testing
 }
 
 extension ClientTests {
+    @MainActor @Test(arguments: [502, 503, 504], [false, true]) func gatewayFailureKeepsTheChangeUntilKinwallReturns(status: Int, adding: Bool) async throws {
+        let name = "GatewayChange.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let client = KinwallClient(baseURL: base, key: "fake-watch-key", session: stubSession())
+        PendingListChanges.use(client.connection, defaults)
+        let queue = WatchListQueue(defaults)
+        if adding { queue.add("Milk", to: "groceries", for: client) }
+        else { queue.setDone(true, item: "milk", in: "groceries", for: client) }
+        StubProtocol.seen = []
+        StubProtocol.handler = { _ in (status, Data("{}".utf8)) }
+        #expect(await queue.flush(client).isEmpty)
+        #expect(queue.value(for: client).changes.count == 1)
+        #expect(queue.refusals(for: client, in: "groceries").isEmpty)
+        #expect(queue.settledCount(for: client, in: "groceries") == 0)
+        StubProtocol.handler = { request in
+            (200, Data((request.httpMethod == "POST" ? #"[{"id":"milk","listId":"groceries","title":"Milk","done":false}]"# : "{}").utf8))
+        }
+        await queue.flush(client)
+        #expect(queue.value(for: client).isEmpty && StubProtocol.seen.count == 2)
+    }
+
     @MainActor @Test func connectionFailuresKeepTheAddForALaterFlush() async throws {
         let name = "RetryAdd.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))

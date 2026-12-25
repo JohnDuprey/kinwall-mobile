@@ -24,6 +24,12 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
         return "\(what) didn't save. Can't reach Kinwall right now, so try again."
     }
 
+    /// Without rows after a failed reload, "here" cannot show whether the save landed.
+    public func checkingInKinwall() -> Self {
+        guard failed, line.hasSuffix(" may have saved. Check here before trying again.") else { return self }
+        return Self(kind: kind, line: line.replacingOccurrences(of: "Check here before trying again.", with: "Check Kinwall before trying again."), failed: failed, at: at)
+    }
+
     /// A Live Activity button's lines, the moment it's tapped and once it has saved (as Android's
     /// Live Updates say them).
     public static func ticking(_ what: String) -> String { "Ticking off \(what)…" }

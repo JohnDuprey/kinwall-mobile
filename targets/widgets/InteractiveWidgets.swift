@@ -87,7 +87,7 @@ struct ChoresView: View {
     var body: some View {
         if entry.signedOut { ProblemView(problem: .signedOut) }
         else if let note = entry.note, note.failed, entry.failure != nil {
-            TapNoteLine(note: note, problemLines: 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            TapNoteLine(note: note.checkingInKinwall(), problemLines: 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else if entry.offline { ProblemView(problem: .offline) } else if let failure = entry.failure { EmptyNote(icon: "exclamationmark.circle", text: failure) } else if entry.off { ProblemView(problem: .choresOff) } else {
             let limit = family == .systemLarge ? 8 : family == .systemMedium ? 6 : 3
             let left = entry.chores.filter { !$0.isTicked }.count
@@ -227,8 +227,7 @@ struct ListProvider: AppIntentTimelineProvider {
 
 /// Proxy gateway errors mean the home server cannot be reached during a restart, too.
 func widgetReadIsOffline(_ error: Error) -> Bool {
-    guard let error = error as? APIError else { return false }
-    return error == .unreachable || error == .timedOut || [502, 503, 504].contains(error.status)
+    APIError.isUnavailable(error)
 }
 
 private func failedListRead(_ error: Error) -> ListEntry {
@@ -266,7 +265,7 @@ struct ListWidgetView: View {
     var body: some View {
         if entry.signedOut { ProblemView(problem: .signedOut) }
         else if let note = entry.note, note.failed, entry.failure != nil {
-            TapNoteLine(note: note, problemLines: 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            TapNoteLine(note: note.checkingInKinwall(), problemLines: 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else if entry.offline { ProblemView(problem: .offline) } else if let failure = entry.failure { EmptyNote(icon: "exclamationmark.circle", text: failure) } else if entry.off { ProblemView(problem: .listsOff) } else if let list = entry.list {
             let open = list.items.filter { !$0.done || entry.held.contains("List:\($0.id):true") } // the rows
             let left = list.items.filter { !$0.done }.count

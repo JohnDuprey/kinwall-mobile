@@ -2,6 +2,15 @@ import Foundation
 import Testing
 @testable import KinwallKit
 
+@Test func aFailedReloadPointsToKinwallAndKeepsTheNotesLifetime() {
+    let note = WidgetTapNote(kind: "List", line: WidgetTapNote.failure(APIError.timedOut, doing: "Milk"), failed: true)
+    let outside = note.checkingInKinwall()
+    #expect(outside.line == "Milk may have saved. Check Kinwall before trying again.")
+    #expect(outside.at == note.at && outside.shownUntil == note.shownUntil && outside.kind == note.kind && outside.failed)
+    let refused = WidgetTapNote(kind: "List", line: "Milk didn't save. Kinwall said: This list is read-only.", failed: true)
+    #expect(refused.checkingInKinwall() == refused)
+}
+
 @Suite struct WidgetTapNoteTests {
     @Test func aNoteShowsOnlyOnItsWidgetAndOnlyForAWhile() throws {
         let defaults = try #require(UserDefaults(suiteName: "WidgetTapNoteTests.show"))

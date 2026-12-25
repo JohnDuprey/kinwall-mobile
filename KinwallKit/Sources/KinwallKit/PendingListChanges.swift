@@ -147,7 +147,7 @@ extension ListItem {
                 case let .add(_, list, title): _ = try await client.addItem(title, to: list)
                 case let .done(list, item, done): try await client.setDone(done, item: item, in: list)
                 }
-            } catch let error as APIError where error == .unreachable || error == .timedOut { break }
+            } catch where APIError.isUnavailable(error) { break }
             catch {
                 guard value(for: client).owner == owner else { break }
                 let reason = (error as? LocalizedError)?.errorDescription ?? "Kinwall didn't save it."

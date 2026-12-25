@@ -20,6 +20,11 @@ public struct APIError: Error, Equatable, LocalizedError, Sendable {
     /// Maybe sent, but no answer (timed out, the connection dropped, or the system ended the
     /// tap's time): it may have saved. Only a request that never left is `unreachable`.
     public static let timedOut = APIError(status: 0, message: "Kinwall didn't answer in time.")
+    /// No usable connection to Kinwall, including a proxy waiting for a home server to restart.
+    public static func isUnavailable(_ error: Error) -> Bool {
+        guard let error = error as? APIError else { return false }
+        return error == .unreachable || error == .timedOut || [502, 503, 504].contains(error.status)
+    }
     public static func noAnswer(_ error: URLError) -> APIError {
         let neverSent: Set<URLError.Code> = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
             .internationalRoamingOff, .dataNotAllowed, .callIsActive, .appTransportSecurityRequiresSecureConnection, .badURL, .unsupportedURL,
@@ -31,7 +36,7 @@ public struct APIError: Error, Equatable, LocalizedError, Sendable {
     /// Kinwall to sign in, rather than "can't reach".
     public static func needsSignIn(_ error: Error) -> Bool { (error as? APIError)?.status == 401 }
     /// The server answered but didn't hand back what was added.
-    public static let notSaved = APIError(status: 0, message: "Kinwall didn't confirm the item. Check the list in the app before adding it again.")
+    public static let notSaved = APIError(status: 0, message: "Kinwall didn't confirm the save. Check Kinwall before trying again.")
 }
 
 /// Thin async client over Kinwall's REST API. Every call is one request; callers own caching.
