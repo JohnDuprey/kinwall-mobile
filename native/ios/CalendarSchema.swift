@@ -201,9 +201,10 @@ struct EventContext {
     let members: [Member]
     let timeZone: TimeZone
 
-    static func load() async throws -> EventContext? {
+    static func load(using client: KinwallClient? = nil) async throws -> EventContext? {
         if DemoFamily.isOn { return nil }
-        let kinwall = try await eventsClient()
+        let kinwall: KinwallClient
+        if let client { kinwall = client } else { kinwall = try await eventsClient() }
         async let calendars = kinwall.calendars()
         async let members = kinwall.members()
         let tz = (try? await kinwall.settings().timezone).flatMap(TimeZone.init(identifier:)) ?? .current
@@ -222,7 +223,7 @@ struct EventContext {
     /// The events from today through `days` ahead, soonest first.
     func upcoming(days: Int) async throws -> [KinwallEvent] {
         let from = Calendar.current.startOfDay(for: .now)
-        let events = try await explained { try await kinwall.events(from: from, to: from.addingTimeInterval(Double(days) * 86400)) }
+        let events = try await kinwall.events(from: from, to: from.addingTimeInterval(Double(days) * 86400))
         return events.compactMap(entity).sorted { $0.startDate < $1.startDate }
     }
 }
@@ -289,39 +290,52 @@ struct CreateKinwallEventIntent {
 /// The family's next four weeks of events and its lists, as App Intents entities in Spotlight's
 /// semantic index, so Siri and Spotlight find them by meaning ("Maya's dentist", "the grocery list").
 /// Refreshed when the app opens or comes back (at most every 10 minutes), and replaced each time
-/// so deleted events go; a read that fails keeps the last index. Signed out or the demo: nothing is indexed. Sign-out clears it with the
+/// so deleted events go; a failed read keeps the last index except a refused key (401), which clears it.
+/// Signed out or the demo: nothing is indexed. Sign-out clears it with the
 /// rest of Kinwall's Spotlight items (modules/kinwall-native Spotlight.swift). Medicines and the
 /// check-in are never indexed.
 @available(iOS 27.0, *)
 enum SemanticIndex {
-    @MainActor private static var last: Date?
+    @MainActor private static var last: (owner: Connection, date: Date)?
 
     @MainActor static func refresh() {
-        if let last, Date.now.timeIntervalSince(last) < 600 { return }
-        Task.detached {
+        Task {
+            let current = {
+                if DemoFamily.isOn { return nil as Connection? }
+                do { return try await eventsClient().connection }
+                catch KinwallIntentError.signedOut { return nil }
+            }
+            let owner: Connection?
+            do { owner = try await current() } catch { return }
             let index = CSSearchableIndex.default()
-            // A failed read (offline, server down) leaves the last index; the demo (nil) clears it.
-            let loaded: EventContext?
-            do { loaded = try await EventContext.load() } catch { return }
-            guard let context = loaded else {
+            let clear = {
                 try? await index.deleteAppEntities(ofType: KinwallEvent.self)
                 try? await index.deleteAppEntities(ofType: KinwallReminderList.self)
+            }
+            guard let owner else {
+                _ = await SearchIndexRefresh.shared.perform(owner: nil, current: current, parts: [], clear: clear)
+                last = nil
                 return
             }
-            // Only a family that was read counts toward the 10 minutes, so signing in indexes at once.
-            await MainActor.run { last = .now }
-            if let events = try? await context.upcoming(days: 28) {
-                try? await index.deleteAppEntities(ofType: KinwallEvent.self)
-                if !events.isEmpty { try? await index.indexAppEntities(events) }
-            }
-            if await context.kinwall.features().lists {
-                if let lists = try? await context.kinwall.lists().filter({ !$0.archived }) {
+            if let last, last.owner == owner, Date.now.timeIntervalSince(last.date) < 600 { return }
+            let client = KinwallClient(owner)
+            let complete = await SearchIndexRefresh.shared.perform(owner: owner, current: current, parts: [{
+                // Keep APIError status until the shared guard handles refusals.
+                guard let context = try await EventContext.load(using: client) else { return {} }
+                let events = try await context.upcoming(days: 28)
+                return {
+                    try? await index.deleteAppEntities(ofType: KinwallEvent.self)
+                    if !events.isEmpty { try? await index.indexAppEntities(events) }
+                }
+            }, {
+                let settings = try await client.settings()
+                let lists = settings.on.lists ? try await client.lists().filter { !$0.archived } : []
+                return {
                     try? await index.deleteAppEntities(ofType: KinwallReminderList.self)
                     try? await index.indexAppEntities(lists.map(KinwallReminderList.init))
                 }
-            } else {
-                try? await index.deleteAppEntities(ofType: KinwallReminderList.self)
-            }
+            }], clear: clear)
+            if complete { last = (owner, .now) }
         }
     }
 }

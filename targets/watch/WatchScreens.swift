@@ -582,6 +582,7 @@ struct ListItemsView: View {
         guard read == readNumber else { return }
         if let detail {
             items = detail.items
+            queue.didRead(listId, for: client)
             UserDefaults.standard.set(try? JSONEncoder().encode(detail.items), forKey: cacheKey)
         } else if items.isEmpty, let data = UserDefaults.standard.data(forKey: cacheKey), let cached = try? JSONDecoder().decode([ListItem].self, from: data) {
             items = cached
