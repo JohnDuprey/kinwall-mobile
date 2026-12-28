@@ -119,9 +119,10 @@ public struct KinwallClient: Sendable {
     /// caller never says "Added" for a write that didn't happen (an empty or other-list answer).
     /// `skipExisting` (Siri): a name already on the list comes back instead of a second copy, with
     /// `existing` "open", or "reopened" when it was ticked (servers from 2026-09-30 on; older ones add).
-    public func addItem(_ title: String, to listId: String, skipExisting: Bool = false) async throws -> ListItem {
-        let query = skipExisting ? [URLQueryItem(name: "skipExisting", value: "1")] : []
-        let added: [ListItem] = try await send("POST", "api/lists/\(listId)/items", query: query, body: [NewItem(title: title)])
+    /// A queued add supplies its persisted UUID on every attempt. Never combine it with name matching.
+    public func addItem(_ title: String, to listId: String, skipExisting: Bool = false, id: UUID? = nil) async throws -> ListItem {
+        let query = skipExisting && id == nil ? [URLQueryItem(name: "skipExisting", value: "1")] : []
+        let added: [ListItem] = try await send("POST", "api/lists/\(listId)/items", query: query, body: [NewItem(title: title, id: id?.uuidString)])
         guard let item = added.first(where: { $0.listId == listId }) else { throw APIError.notSaved }
         return item
     }
@@ -164,7 +165,7 @@ public struct KinwallClient: Sendable {
     private struct Empty: Encodable {}
     private struct CompleteBody: Encodable { let date: String; let memberId: String?; let operationId: String? }
     private struct Completed: Decodable { let pending: Bool? }
-    private struct NewItem: Encodable { let title: String }
+    private struct NewItem: Encodable { let title: String; var id: String? = nil }
     private struct DoneBody: Encodable { let done: Bool }
     private struct DoseBody: Encodable { let date: String; let time: String; let action: DoseAction }
     private struct PollBody: Encodable { let pairingId: String; let pollToken: String }

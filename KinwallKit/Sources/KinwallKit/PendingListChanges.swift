@@ -11,9 +11,13 @@ public struct PendingListChanges: Codable, Equatable, Sendable {
         public var listId: String {
             switch self { case let .add(_, l, _), let .done(l, _, _): l }
         }
+        fileprivate var isAdd: Bool { if case .add = self { true } else { false } }
     }
     public fileprivate(set) var changes: [Change] = []
     fileprivate var owner: String?
+    // Optional so queues from earlier versions still decode. Scoped and cleared with the queue.
+    fileprivate var acceptsItemIDs: Bool?
+    fileprivate var confirmed: [ListItem]?
     public init() {}
 
     public var isEmpty: Bool { changes.isEmpty }
@@ -35,12 +39,24 @@ public struct PendingListChanges: Codable, Equatable, Sendable {
 
     /// A list's items as the Watch shows them: the server's, with waiting ticks and adds on top.
     public func applied(to items: [ListItem], list listId: String) -> [ListItem] {
-        var out = items.map { item in
+        var rows = items
+        for item in confirmed ?? [] where item.listId == listId && !rows.contains(where: { $0.id == item.id }) { rows.append(item) }
+        var out = rows.map { item in
             for case let .done(l, i, done) in changes.reversed() where l == listId && i == item.id { return item.with(done: done) }
             return item
         }
-        for case let .add(id, l, title) in changes where l == listId { out.append(ListItem(id: id, listId: l, title: title)) }
+        for case let .add(id, l, title) in changes where l == listId {
+            // A read may already contain a POST whose reply was lost.
+            if !out.contains(where: { UUID(uuidString: $0.id) == Self.itemUUID(id) }) {
+                out.append(ListItem(id: id, listId: l, title: title))
+            }
+        }
         return out
+    }
+
+    /// Earlier builds already persisted a UUID with this UI-only prefix. Keep it across upgrades.
+    fileprivate static func itemUUID(_ id: String) -> UUID? {
+        UUID(uuidString: id.hasPrefix("pending-") ? String(id.dropFirst(8)) : id)
     }
 
     private static let key = "pendingListChanges"
@@ -109,6 +125,12 @@ extension ListItem {
         var queue = value(for: client)
         queue.add(title, to: list); queue.save(defaults); revision += 1
     }
+    /// A fresh server read supersedes the POST receipts, including items deleted elsewhere.
+    public func didRead(_ list: String, for client: KinwallClient) {
+        var queue = value(for: client)
+        queue.confirmed?.removeAll { $0.listId == list }
+        queue.save(defaults); revision += 1
+    }
     public func setDone(_ done: Bool, item: String, in list: String, for client: KinwallClient) {
         guard !isSending(item: item, for: client) else { return }
         var queue = value(for: client)
@@ -116,7 +138,8 @@ extension ListItem {
     }
     /// A local add cannot be cancelled once its POST is in flight. The row is disabled until it returns.
     public func isSending(item: String, for client: KinwallClient) -> Bool {
-        sendingAdd?.id == item && sendingAdd?.owner == value(for: client).owner
+        guard let sendingAdd, sendingAdd.owner == value(for: client).owner else { return false }
+        return sendingAdd.id == item || PendingListChanges.itemUUID(sendingAdd.id) == UUID(uuidString: item)
     }
     /// Retained across concurrent or empty flushes, until dismissed.
     public func refusals(for client: KinwallClient, in list: String) -> [String] {
@@ -144,13 +167,22 @@ extension ListItem {
             if case let .add(id, _, _) = first { sendingAdd = (owner, id) }
             do {
                 switch first {
-                case let .add(_, list, title): _ = try await client.addItem(title, to: list)
+                case let .add(id, list, title):
+                    guard let uuid = PendingListChanges.itemUUID(id) else { throw APIError.notSaved }
+                    let item = try await client.addItem(title, to: list, id: uuid)
+                    guard value(for: client).owner == owner else { break }
+                    var latest = value(for: client)
+                    latest.acceptsItemIDs = UUID(uuidString: item.id) == uuid
+                    latest.confirmed = (latest.confirmed ?? []).filter { $0.id != item.id } + [item]
+                    latest.save(defaults)
                 case let .done(list, item, done): try await client.setDone(done, item: item, in: list)
                 }
-            } catch where APIError.isUnavailable(error) { break }
-            catch {
+            } catch {
                 guard value(for: client).owner == owner else { break }
-                let reason = (error as? LocalizedError)?.errorDescription ?? "Kinwall didn't save it."
+                let uncertainOnOldServer = first.isAdd && value(for: client).acceptsItemIDs == false && (error as? APIError) != .unreachable
+                if APIError.isUnavailable(error) && !uncertainOnOldServer { break }
+                let reason = APIError.isUnavailable(error) ? APIError.notSaved.message
+                    : (error as? LocalizedError)?.errorDescription ?? "Kinwall didn't save it."
                 refused.append(reason)
                 refusedByList[first.listId, default: []].append(reason)
             }
