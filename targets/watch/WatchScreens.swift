@@ -111,8 +111,9 @@ struct ChoresView: View {
                         }
                     }
                 } else {
-                    let mine = chores.filter { $0.memberId == personId || $0.isAnyone }.sorted { !$0.isTicked && $1.isTicked }
-                    let top = mine.first { !$0.isTicked && !needsSteps($0) }?.id
+                    let rank = { (c: ChoreDay) in c.isTicked ? 2 : c.optional == true ? 1 : 0 } // left, optional (no school today), done
+                    let mine = chores.filter { $0.memberId == personId || $0.isAnyone }.sorted { rank($0) < rank($1) }
+                    let top = mine.first { $0.isLeft && !needsSteps($0) }?.id
                     if mine.isEmpty { Text("No chores today 🎉").foregroundStyle(.secondary) }
                     ForEach(mine) { chore in
                         choreRow(chore).primaryTap(chore.id == top)
@@ -174,7 +175,10 @@ struct ChoresView: View {
                 HStack {
                     Image(systemName: chore.isTicked ? "checkmark.circle.fill" : "circle").foregroundStyle(chore.isTicked ? .green : .secondary)
                         .contentTransition(.symbolEffect(.replace))
-                    Text("\(chore.emoji ?? "⭐") \(chore.title)").lineLimit(2).strikethrough(chore.isTicked)
+                    VStack(alignment: .leading) {
+                        Text("\(chore.emoji ?? "⭐") \(chore.title)").lineLimit(2).strikethrough(chore.isTicked)
+                        if chore.optional == true { Text("Optional").font(.caption2).foregroundStyle(.secondary) }
+                    }
                     if saving.contains(chore.id) { Spacer(); ProgressView().frame(width: 16) }
                 }
             }

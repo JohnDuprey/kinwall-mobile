@@ -11,7 +11,7 @@ import { ApiError, type Board, type Connection, board, choresOn, completeChore, 
 import { type WidgetPalette, widgetPalette } from './appearance'
 import { savedAppearance, useUi } from './theme'
 import { widgetConnection } from './sharedKey'
-import { DEMO_CHORES, DEMO_GROCERIES, DEMO_PEOPLE, type ListDetail, choreRows, choreTap, dueNow, isTicked, medicinesOn, pickGroceries, takeNowText, tapNote } from './widgetData'
+import { DEMO_CHORES, DEMO_GROCERIES, DEMO_PEOPLE, type ListDetail, choreRows, choreTap, dueNow, isLeft, isTicked, medicinesOn, pickGroceries, takeNowText, tapNote } from './widgetData'
 import type { ChoreDay } from './reminderPlans'
 import KinwallNative from '../modules/kinwall-native'
 
@@ -80,7 +80,7 @@ type ChoresData = { date: string; person: string | null; names: Record<string, s
 function Chores({ p, d, problem, status, ticking }: { p: WidgetPalette; d: ChoresData | null; problem?: string; status?: string; ticking?: string }) {
   const rows = d ? choreRows(d.chores, d.person) : []
   const ticked = (c: ChoreDay) => isTicked(c) || c.id === ticking
-  const left = rows.filter((c) => !ticked(c)).length
+  const left = rows.filter((c) => isLeft(c) && !ticked(c)).length
   const title = d?.person ? `${d.names[d.person] ?? 'My'} chores` : 'Chores'
   return (
     <Frame p={p} to="chores">
@@ -93,7 +93,7 @@ function Chores({ p, d, problem, status, ticking }: { p: WidgetPalette; d: Chore
             const click = c.id === ticking ? {} // saving: a second tap would tick it twice
               : d.demo || !tap.tick ? { clickAction: 'OPEN_URI', clickActionData: link(d.demo ? 'chores' : tap.tick ? 'chores' : tap.open) }
               : { clickAction: 'CHORE', clickActionData: { id: c.id, date: d.date, memberId: tap.memberId, title: c.title } }
-            const who = !d.person && c.memberId ? ` · ${d.names[c.memberId] ?? ''}` : !d.person ? ' · Anyone' : ''
+            const who = (!d.person && c.memberId ? ` · ${d.names[c.memberId] ?? ''}` : !d.person ? ' · Anyone' : '') + (c.optional ? ' · Optional' : '')
             return (
               <FlexWidget key={c.id} style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', backgroundColor: p.card, borderRadius: 10, padding: 8, marginBottom: 4 }} {...click}>
                 <TextWidget text={ticked(c) ? '✅' : (c.emoji ?? '⬜️')} style={{ fontSize: 16, marginRight: 8 }} />

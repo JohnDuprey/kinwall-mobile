@@ -86,13 +86,18 @@ public struct ChoreDay: Codable, Identifiable, Hashable, Sendable {
     public var pending: Bool? = nil
     /// Start on the chore runs a timer this long (minutes); nil for no timer or an older server.
     public var timerMinutes: Double? = nil
+    /// Only required on school days, and this day has none: it can be ticked for its points but is
+    /// never left or late. Nil when it's required, and from servers older than the setting.
+    public var optional: Bool? = nil
     public var isAnyone: Bool { memberId == nil }
     /// Done or waiting for an OK: either way it's ticked, and ticking it again does nothing new.
     public var isTicked: Bool { completed || pending == true }
+    /// Still to do today: not ticked and not optional (what "N left" counts).
+    public var isLeft: Bool { !isTicked && optional != true }
     /// As it shows the moment it's tapped, before Kinwall answers (the Watch's My chores).
     public func ticked(_ on: Bool) -> ChoreDay {
         ChoreDay(id: id, title: title, emoji: emoji, memberId: memberId, points: points, completed: on, completedBy: on ? completedBy : nil,
-                 checklist: checklist, pending: on ? pending : nil, timerMinutes: timerMinutes)
+                 checklist: checklist, pending: on ? pending : nil, timerMinutes: timerMinutes, optional: optional)
     }
 }
 

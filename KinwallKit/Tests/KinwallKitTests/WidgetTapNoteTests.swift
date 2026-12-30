@@ -59,6 +59,15 @@ import Testing
         #expect(open.ticked(true).isTicked)
         #expect(open.ticked(true).title == "Dishes" && open.ticked(true).points == 3)
     }
+
+    @Test func anOptionalChoreIsNeverLeftAndARequiredOneIs() throws {
+        let decode = { (extra: String) in try JSONDecoder().decode(ChoreDay.self, from: Data(#"{"id":"c1","title":"Reading","emoji":null,"memberId":"m2","points":2,"completed":false,"completedBy":null,"checklist":null\#(extra)}"#.utf8)) }
+        let optional = try decode(#","optional":true"#)
+        #expect(!optional.isLeft && !optional.isTicked, "no school today: tickable, not left")
+        #expect(optional.ticked(true).optional == true && optional.ticked(true).isTicked)
+        #expect(try decode(#","optional":false"#).isLeft)
+        #expect(try decode("").isLeft, "an older server without the field: left, as before")
+    }
 }
 
 @Suite struct WidgetTapHoldTests {
