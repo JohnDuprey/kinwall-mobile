@@ -24,7 +24,7 @@ struct ChoresEntry: NotedEntry {
     /// Chores ticked a moment ago: they stay in their rows while the done line shows (ListEntry.held).
     var held: Set<String> = []
     /// Smart Stack: a little while any are left (chores have no time of day to rise toward).
-    var relevance: TimelineEntryRelevance? { TimelineEntryRelevance(score: off ? 0 : Float(chores.filter { !$0.isTicked }.count)) }
+    var relevance: TimelineEntryRelevance? { TimelineEntryRelevance(score: off ? 0 : Float(chores.filter(\.isLeft).count)) }
 }
 
 struct ChoresProvider: AppIntentTimelineProvider {
@@ -64,8 +64,9 @@ struct ChoresProvider: AppIntentTimelineProvider {
             member = nil; mine = config.includeAnyone ? all : all.filter { !$0.isAnyone } // everyone
         }
         let held = WidgetTapNote.held() // ticked a moment ago: still sorted with the open ones (ChoresEntry.held)
-        let down = { (c: ChoreDay) in c.isTicked && !held.contains("Chores:\(c.id):true") }
-        return ChoresEntry(date: .now, day: day, chores: mine.sorted { !down($0) && down($1) }, member: member, signedOut: false, demo: demo)
+        // Left first, then optional ones (no school today) not ticked, then ticked.
+        let rank = { (c: ChoreDay) in c.isTicked && !held.contains("Chores:\(c.id):true") ? 2 : c.optional == true && !c.isTicked ? 1 : 0 }
+        return ChoresEntry(date: .now, day: day, chores: mine.sorted { rank($0) < rank($1) }, member: member, signedOut: false, demo: demo)
     }
 }
 
@@ -90,7 +91,7 @@ struct ChoresView: View {
             TapNoteLine(note: note.checkingInKinwall(), problemLines: 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else if entry.offline { ProblemView(problem: .offline) } else if let failure = entry.failure { EmptyNote(icon: "exclamationmark.circle", text: failure) } else if entry.off { ProblemView(problem: .choresOff) } else {
             let limit = family == .systemLarge ? 8 : family == .systemMedium ? 6 : 3
-            let left = entry.chores.filter { !$0.isTicked }.count
+            let left = entry.chores.filter(\.isLeft).count
             VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : family == .systemSmall ? 5 : 6) {
                 HStack {
                     Text(entry.member.map { "\($0.avatar ?? "") \($0.name)".uppercased() } ?? "CHORES").font(.caption.weight(.heavy)).foregroundStyle(Palette.accent).lineLimit(1)
@@ -116,6 +117,9 @@ struct ChoresView: View {
     /// width (and two lines).
     private var compact: Bool { family == .systemSmall || (family == .systemMedium && entry.chores.count > 3) }
 
+    /// "Optional" after the title on a day with no school, as the web shows it (a word, not a color).
+    private func optionalTag(_ chore: ChoreDay) -> Text { chore.optional == true ? Text(" · Optional").foregroundStyle(.secondary) : Text("") }
+
     /// A chore's row, ticked or not: drawn from the Toggle's state, so a tap shows the tick at once.
     @ViewBuilder private func label(_ chore: ChoreDay, ticked: Bool) -> some View {
         HStack(spacing: compact ? 6 : 8) {
@@ -127,13 +131,13 @@ struct ChoresView: View {
                     else { Text(chore.emoji ?? "⭐").font(.footnote) }
                 }
                 .frame(width: 26, height: 26)
-                Text(chore.title).font(.footnote.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.leading)
+                (Text(chore.title) + optionalTag(chore)).font(.footnote.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.leading)
                     .strikethrough(ticked).foregroundStyle(ticked ? .secondary : .primary)
             } else {
                 Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
                     .font(.title3).foregroundStyle(ticked ? .green : .secondary)
                     .contentTransition(.symbolEffect(.replace))
-                Text("\(chore.emoji ?? "⭐") \(chore.title)").font(.subheadline.weight(.semibold)).lineLimit(1)
+                (Text("\(chore.emoji ?? "⭐") \(chore.title)") + optionalTag(chore)).font(.subheadline.weight(.semibold)).lineLimit(1)
                     .strikethrough(ticked).foregroundStyle(ticked ? .secondary : .primary)
             }
             Spacer(minLength: 0)

@@ -7,6 +7,9 @@ import type { ChoreDay } from './reminderPlans'
  * (KinwallKit ChoreDay.isTicked). */
 export const isTicked = (c: Pick<ChoreDay, 'completed' | 'pending'>) => c.completed || c.pending === true
 
+/** Still to do today: not ticked, and not optional (only required on school days, on a day with none). */
+export const isLeft = (c: Pick<ChoreDay, 'completed' | 'pending' | 'optional'>) => !isTicked(c) && c.optional !== true
+
 /** `catalog`: a shopping list's type; missing from servers older than list types. */
 export type FamilyList = { id: string; name: string; emoji?: string | null; kind: 'todo' | 'shopping' | 'reusable'; catalog?: 'groceries' | 'shopping' | null; isDefault?: boolean; archived: boolean; openCount: number }
 export type ListItem = { id: string; title: string; quantity?: string | null; done: boolean }
@@ -22,10 +25,11 @@ export function pickGroceries(lists: FamilyList[]): FamilyList | null {
   return open.find((l) => groceries(l) && l.isDefault) ?? open.find(groceries) ?? open.find((l) => l.name.trim().toLowerCase() === 'groceries') ?? open.find((l) => l.kind === 'shopping') ?? open[0] ?? null
 }
 
-/** A Chores widget's rows: one person's (with Anyone chores), or everyone's; ones left first. */
+/** A Chores widget's rows: one person's (with Anyone chores), or everyone's; ones left first, then
+ * optional ones not ticked, then ticked. */
 export function choreRows(chores: ChoreDay[], person: string | null): ChoreDay[] {
   const mine = person ? chores.filter((c) => c.memberId === person || c.memberId == null) : chores
-  return [...mine.filter((c) => !isTicked(c)), ...mine.filter(isTicked)]
+  return [...mine.filter(isLeft), ...mine.filter((c) => !isLeft(c) && !isTicked(c)), ...mine.filter(isTicked)]
 }
 
 /** A tap on a chore: tick it here, or open the app (a link's `to=`) where it needs more. An Anyone

@@ -39,15 +39,16 @@ export function doseReminders(h: MedicationDay, now: number): DoseReminder[] {
 }
 
 /** GET /api/chores/day. `pending`: ticked from the widgets' key and waiting for a parent's OK (not
- * `completed`, no points yet); missing from servers older than approvals. */
-export type ChoreDay = { id: string; title: string; emoji?: string | null; memberId: string | null; completed: boolean; pending?: boolean; checklist?: { total: number; done: number } | null }
+ * `completed`, no points yet); missing from servers older than approvals. `optional`: only required
+ * on school days and this day has none, so it can be ticked but is never left; missing otherwise. */
+export type ChoreDay = { id: string; title: string; emoji?: string | null; memberId: string | null; completed: boolean; pending?: boolean; optional?: boolean; checklist?: { total: number; done: number } | null }
 export type ChoreNudge = { title: string; body: string; choreId: string | null }
 
 /** A daily nudge for personal chores and, only when opted in, Anyone chores.
  * Done only fits one personal chore without an open checklist. Shared chores open the app to
  * choose who did it. */
 export function choreNudge(chores: ChoreDay[], person: string, includeAnyone = false): ChoreNudge | null {
-  const mine = chores.filter((c) => (c.memberId === person || (includeAnyone && c.memberId === null)) && !c.completed && !c.pending) // waiting for an OK isn't left
+  const mine = chores.filter((c) => (c.memberId === person || (includeAnyone && c.memberId === null)) && !c.completed && !c.pending && !c.optional) // waiting for an OK, or optional today, isn't left
   if (mine.length === 0) return null
   const one = mine.length === 1 && mine[0]!.memberId === person && !(mine[0]!.checklist && mine[0]!.checklist.done < mine[0]!.checklist.total) ? mine[0]!.id : null
   return { title: `${mine.length} chore${mine.length === 1 ? '' : 's'} left today`, body: mine.slice(0, 3).map((c) => c.title).join(', '), choreId: one }

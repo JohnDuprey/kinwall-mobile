@@ -53,6 +53,27 @@ test("choreNudge: the person's chores left; Done only for a single one without a
   assert.deepEqual(choreNudge([c('a', 'sam'), c('b', 'sam'), c('c', 'sam'), c('d', 'sam')], 'sam'), { title: '4 chores left today', body: 'a, b, c', choreId: null })
 })
 
+test('choreNudge: an optional chore (no school today) is never left; a required one is, and so is one from a server without the flag', () => {
+  const bed = { id: 'bed', title: 'Make bed', memberId: 'sam', completed: false }
+  const reading = { id: 'reading', title: 'Reading', memberId: 'sam', completed: false }
+  assert.equal(choreNudge([{ ...reading, optional: true }], 'sam'), null)
+  assert.deepEqual(choreNudge([bed, { ...reading, optional: true }], 'sam'), { title: '1 chore left today', body: 'Make bed', choreId: 'bed' })
+  assert.deepEqual(choreNudge([bed, { ...reading, optional: false }], 'sam')?.title, '2 chores left today')
+  assert.deepEqual(choreNudge([bed, reading], 'sam')?.title, '2 chores left today') // field missing: as before
+  assert.equal(choreNudge([{ ...reading, memberId: null, optional: true }], 'sam', true), null) // an Anyone chore too
+  // Each day's nudge reads that day's list: required Friday, optional Saturday.
+  assert.equal(choreNudge([reading], 'sam')?.choreId, 'reading')
+  assert.equal(choreNudge([{ ...reading, optional: true }], 'sam'), null)
+})
+
+test('a chore that turns optional after its nudge was set: the refresh cancels the nudge and plans none', () => {
+  const reading = { id: 'reading', title: 'Reading', memberId: 'sam', completed: false }
+  assert.ok(choreNudge([reading], 'sam')) // set earlier: rem:chore:2026-12-26
+  const scheduled = [{ id: 'rem:chore:2026-12-26', person: 'sam' }]
+  assert.deepEqual(replacedReminders(scheduled, [], 'sam'), ['rem:chore:2026-12-26']) // the day's read answered: cancelled
+  assert.equal(choreNudge([{ ...reading, optional: true }], 'sam'), null) // and not scheduled again
+})
+
 test("focusTag: only someone else's event is tagged", () => {
   assert.equal(focusTag(['maya'], 'sam'), 'others')
   assert.equal(focusTag(['maya', 'sam'], 'sam'), undefined)

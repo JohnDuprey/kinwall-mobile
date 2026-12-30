@@ -9,7 +9,7 @@ The app schedules some reminders itself, from the data it already has, so they w
 - **Event reminders**, at each event's reminder times.
 - **Leave-by and start-prep times**, for the person the phone belongs to.
 - **Medicine reminders**, on a person's own phone, without the medicine's name.
-- **The Chore reminder**, once a day on a person's own phone ("2 chores left today"). It's off until you turn it on in the phone's settings (below).
+- **The Chore reminder**, once a day on a person's own phone ("2 chores left today"). It's off until you turn it on in the phone's settings (below). A chore that's only required on school days doesn't count on a day without school (`optional` from `GET /api/chores/day`, read for the day each reminder is for), so a day where that's all that's left gets no reminder, and one already scheduled is taken away at the next refresh.
 
 They're scheduled again each time the app opens, goes to the background, or refreshes in the background. If Kinwall can't be read then, the reminders already scheduled stay as they were: event reminders when the calendar can't be read, medicine reminders when the medicines (or whose phone it is) can't be read, and a day's Chore reminder when that day's chores can't be read. A read that answers still takes away a dose that's been taken, a medicine that's been removed, or medicines turned off. A medicine or Chore reminder kept this way is still dropped once the phone belongs to someone else, and signing out clears them all.
 

@@ -1,7 +1,7 @@
 // node --test test/ (npm test). The Android widgets' rows and taps.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { type FamilyList, choreRows, choreTap, dueNow, isTicked, medicinesOn, pickGroceries, takeNowText, tapNote } from '../src/widgetData.ts'
+import { type FamilyList, choreRows, choreTap, dueNow, isLeft, isTicked, medicinesOn, pickGroceries, takeNowText, tapNote } from '../src/widgetData.ts'
 import type { ChoreDay } from '../src/reminderPlans.ts'
 
 const list = (id: string, name: string, kind: FamilyList['kind'], archived = false, catalog?: FamilyList['catalog']): FamilyList => ({ id, name, kind, catalog, archived, openCount: 0 })
@@ -33,6 +33,13 @@ test('choreRows: one person with Anyone chores, or everyone; ones left first', (
   const all = [chore('done', 'm3', { completed: true }), chore('mine', 'm3'), chore('leo', 'm4'), chore('anyone', null)]
   assert.deepEqual(choreRows(all, 'm3').map((c) => c.id), ['mine', 'anyone', 'done'])
   assert.deepEqual(choreRows(all, null).map((c) => c.id), ['mine', 'leo', 'anyone', 'done'])
+})
+
+test('choreRows and isLeft: an optional chore (no school today) is never left, listed after the ones left', () => {
+  const all = [chore('done', 'm3', { completed: true }), chore('reading', 'm3', { optional: true }), chore('bed', 'm3'), chore('old', 'm3', { optional: false })]
+  assert.deepEqual(choreRows(all, 'm3').map((c) => c.id), ['bed', 'old', 'reading', 'done'])
+  assert.deepEqual(all.filter(isLeft).map((c) => c.id), ['bed', 'old']) // missing or false: left, as before
+  assert.equal(isLeft(chore('reading', 'm3', { optional: true, completed: true })), false)
 })
 
 test('choreTap: ticks where it can, opens the app where it needs more', () => {
