@@ -82,6 +82,15 @@ public class KinwallNativeModule: Module {
         AsyncFunction("tagReminders") { await Reminders.tag() }
         /// Off in iPhone Settings → Kinwall → Live Activities (the web app says so in its Notifications section).
         Function("activitiesEnabled") { ActivityAuthorizationInfo().areActivitiesEnabled }
+        AsyncFunction("pushEncryption") { (live: Bool) -> [String: Any]? in
+            PushStore.announcement(live: live)
+        }
+        AsyncFunction("clearPushEncryption") { PushStore.clear() }
+        Function("openPush") { (json: String) -> [String: String]? in
+            guard let box = try? JSONDecoder().decode(PushBox.self, from: Data(json.utf8)),
+                  let message = try? PushStore.open(box) else { return nil }
+            return ["type": message.type, "server": message.server, "url": message.url ?? ""]
+        }
         Function("pushEnabled") { LiveActivities.pushEnabled }
         Function("appAttestSupported") { AppAttest.supported }
         AsyncFunction("appAttestGenerateKey") { try await AppAttest.generateKey() }

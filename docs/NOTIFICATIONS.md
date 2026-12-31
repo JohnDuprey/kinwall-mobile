@@ -72,3 +72,33 @@ Google Play builds can do the same through `push.kinwall.family` when the server
 ### Live Activity push registration
 
 If a Live Activity's push registration fails, the app keeps the activity and retries after 5 seconds, then increases the retry delay up to one minute while the app can run. Pending activity tokens are also retried when the connection refreshes. A newer token replaces the older one. Signing out, changing servers, or turning off activity push cancels pending retries. Apple still controls delivery once the registration succeeds.
+
+## Sealed server pushes
+
+The signed-in phone tries a local RFC 8291 round trip with its stored key before it
+registers that key. The gateway sees no registration key. The app sends an explicit
+null on failure or key loss, retries a strict older server once without the field,
+and deletes the subscription and keys at sign-out. Offline deletion on the server
+is best effort. Keys rotate after 90 days, with seven days to receive older messages.
+Keep the registration, envelope, text and key material out of logs.
+
+The notification service opens alerts using the shared iOS Keychain after first unlock.
+A tap can retry decryption after unlocking. Silent sync only supplies a server hint to the
+existing authenticated refresh. Android keeps a Keystore-encrypted file outside backups
+and handles data messages once, even in the foreground. Unreadable alerts say
+“New notification” and “Open Kinwall to read it.” Repeats are quiet. Live Activity
+decryption has a separate key and stays disabled pending the locked phone check.
+Use test households to check medicine through Focus, Watch forwarding, Android Doze,
+battery saver, restart, app closed and foreground delivery before enabling a rollout.
+The OS can delay background work. A successful key check alone cannot verify delivery.
+
+On a Mac run the shared vectors from the repository root with
+
+```sh
+xcrun swiftc modules/kinwall-native/ios/SealedPush.swift test/swift/sealed-push/main.swift -o /tmp/kinwall-sealed
+/tmp/kinwall-sealed test/push-fixtures/*.json
+```
+
+After a clean Expo prebuild, run Android tests with
+`(cd android && ./gradlew :kinwall-native:testReleaseUnitTest :app:assembleDebug)`.
+The JSON files in `test/push-fixtures` contain only test material, including RFC 8291 Appendix A.

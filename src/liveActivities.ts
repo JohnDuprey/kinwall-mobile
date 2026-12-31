@@ -61,7 +61,9 @@ const put = (t: ActivityToken, c = device) => {
   return activityPushRetries.register(`${t.kind}:${t.activity ?? ''}`, valid => {
     pushQueue = pushQueue.catch(() => {}).then(async () => {
       if (!c || !valid()) return
-      const result = await registerActivityPush(t, prefs, body => registerGatewayPush<PushStatus>(c, 'api/live-activities/tokens', body, t.kind === 'start' ? 'liveactivity-start' : 'liveactivity-update', valid), error => error instanceof ApiError && error.status === 400)
+      const encryption = await KinwallNative?.pushEncryption?.(true).catch(() => null) ?? null
+      if (!valid()) return
+      const result = await registerActivityPush(t, prefs, body => registerGatewayPush<PushStatus>(c, 'api/live-activities/tokens', { ...body, encryption }, t.kind === 'start' ? 'liveactivity-start' : 'liveactivity-update', valid), error => error instanceof ApiError && error.status === 400)
       if (!result.push) throw new Error('Activity push is not ready')
       if (t.kind === 'update' && updates.get(t.activity ?? '') === t) updates.delete(t.activity ?? '')
     })

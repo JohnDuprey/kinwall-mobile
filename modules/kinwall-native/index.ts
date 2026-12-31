@@ -34,6 +34,9 @@ type KinwallNative = {
   activitiesEnabled(): boolean
   /** This signed build carries the APNs entitlement. */
   pushEnabled?(): boolean
+  pushEncryption?(live: boolean): Promise<import('../../src/pushEncryption').PushEncryption | null>
+  clearPushEncryption?(): Promise<void>
+  openPush?(box: string): { type: string; server: string; url?: string } | null
   androidGatewaySupported?(): boolean
   androidGatewayPublicKey?(): Promise<{ publicKey: string; keyId: string }>
   androidGatewayProof?(clientData: string): Promise<{ integrityToken: string; signature: string }>

@@ -88,3 +88,23 @@ test('native push: an unchanged registration is not sent again until it is due',
   await session.register('bb') // turned off and on again
   assert.equal(sent.length, 6)
 })
+
+test('key loss withdraws immediately even with an unchanged medicine subscription', async () => {
+  const calls: unknown[] = []
+  let lost = false
+  const session = new NativePushSession({
+    encryption: async () => lost ? null : { v: 1, k: 'key', p256dh: 'point', auth: 'secret' },
+    register: async (_, token, encryption) => {
+      calls.push(encryption?.k ?? null)
+      return { push: true, subscription: { id: token }, encryptionKeyId: encryption?.k ?? null }
+    },
+    remove: async () => {}, changed: () => {},
+  })
+  session.setDevice({ baseURL: 'https://family.example', key: 'one' })
+  await session.register('phone')
+  await session.register('phone')
+  lost = true
+  await session.register('phone')
+  assert.deepEqual(calls, ['key', null])
+  assert.equal(session.registration?.push, true)
+})

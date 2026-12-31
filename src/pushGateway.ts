@@ -1,3 +1,4 @@
+import { putPush } from './pushEncryption'
 import * as SecureStore from 'expo-secure-store'
 import KinwallNative from '../modules/kinwall-native'
 import { api, type Connection } from './api'
@@ -33,7 +34,7 @@ export function registerGatewayPush<T extends PushStatus>(c: Connection, path: '
   return registerPush(c, body, kind, {
     register: async payload => {
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000)
-      try { return await api<T>(c.baseURL, c.key, 'PUT', path, payload, controller.signal) }
+      try { return await putPush(payload, body => api<T>(c.baseURL, c.key, 'PUT', path, body, controller.signal)) }
       finally { clearTimeout(timer) }
     },
     enroll: input => client.get(input), revoke: input => client.revoke(input), current,

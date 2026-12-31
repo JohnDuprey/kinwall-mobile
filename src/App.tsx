@@ -1,3 +1,4 @@
+import { openedPush } from './pushEncryption'
 import * as Linking from 'expo-linking'
 import * as Notifications from 'expo-notifications'
 import * as WebBrowser from 'expo-web-browser'
@@ -147,8 +148,13 @@ export default function App() {
     const r = tapped?.notification.request.content.data?.route
     if (typeof r === 'string') setRoute(r)
     else {
-      const link = tapped?.notification.request.content.data?.url
-      const source = tapped?.notification.request.content.data?.server
+      const { trigger, content } = tapped.notification.request
+      // Before first unlock the extension may not have had its key. APNs still
+      // supplies the original sealed envelope in Expo's trigger payload.
+      const sealed = trigger && 'payload' in trigger ? trigger.payload?.sealed : undefined
+      const hint = content.data?.url ? content.data : openedPush(sealed, 'alert', KinwallNative?.openPush)
+      const link = hint?.url
+      const source = hint?.server
       const next = typeof link === 'string' && server ? notificationRoute(link, server, typeof source === 'string' ? source : undefined) : null
       if (next) setRoute(next)
     }

@@ -70,6 +70,24 @@ const withKinwallKit = (config) =>
     // compiles the module's attributes too (ActivityKit matches them by name), and Got it's intent.
     const widgets = root.props.targets.find((t) => PBXNativeTarget.is(t) && t.props.productName === 'KinwallWidgets')
     if (!widgets) throw new Error('withKinwallKit: no KinwallWidgets target')
+    addFile(widgets, 'modules/kinwall-native/ios/SealedActivity.swift')
+    const notifications = root.props.targets.find(t => t.props.productName === 'KinwallNotifications')
+    if (!!notifications !== PUSH) throw new Error('Unexpected notification service configuration')
+    for (const file of ['SealedPush.swift', 'PushStore.swift']) {
+      addFile(widgets, 'modules/kinwall-native/ios/' + file)
+      if (notifications) addFile(notifications, 'modules/kinwall-native/ios/' + file)
+    }
+    if (probe) {
+      for (const target of [app, widgets]) {
+        addFile(target, 'scripts/push-probe/Probe.swift')
+        for (const c of target.props.buildConfigurationList.props.buildConfigurations) {
+          if (c.props.name !== 'Debug') continue
+          const settings = c.props.buildSettings
+          settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS = '$(inherited) DEBUG PUSH_PROBE' + (target === app ? ' PROBE_HOST' : '')
+          if (target === widgets) settings.CODE_SIGN_ENTITLEMENTS = '../scripts/push-probe/Probe.entitlements'
+        }
+      }
+    }
     // The Controls (targets/widgets/Controls.swift) run the open-the-app intents, which iOS runs in the app.
     for (const file of ['modules/kinwall-native/ios/KinwallActivityAttributes.swift', 'native/ios/LiveActivityIntents.swift', 'native/ios/OpenIntents.swift']) addFile(widgets, file)
     const routine = root.props.targets.find((t) => PBXNativeTarget.is(t) && t.props.productName === 'KinwallRoutineMonitor')
@@ -86,7 +104,7 @@ const withKinwallKit = (config) =>
 
 // Paid capabilities are opt-in; official TestFlight entry points enable them. KinwallPush and
 // KinwallTimeSensitive describe the entitlements this native build actually carries.
-const { push: PUSH, timeSensitive: TIME_SENSITIVE, apnsEnvironment, appAttest, domains } = require('./membership').membership(process.env)
+const { probe, push: PUSH, timeSensitive: TIME_SENSITIVE, apnsEnvironment, appAttest, domains } = require('./membership').membership(process.env)
 // Time Sensitive reminders (leave-by and medicine break through a Focus) need their entitlement,
 // which the Personal Team's profile doesn't carry: a paid team (KINWALL_PUSH=1), or
 // KINWALL_TIME_SENSITIVE=1 to try it on another, adds it and sets KinwallTimeSensitive, which
@@ -94,6 +112,7 @@ const { push: PUSH, timeSensitive: TIME_SENSITIVE, apnsEnvironment, appAttest, d
 const withLocalOnly = (config) => {
   config = withInfoPlist(config, (c) => { c.modResults.CFBundleVersion = '$(CURRENT_PROJECT_VERSION)'; c.modResults.KinwallPush = PUSH; c.modResults.KinwallTimeSensitive = TIME_SENSITIVE; c.modResults.KinwallAppAttest = appAttest; return c })
   return withEntitlementsPlist(config, (c) => {
+    if (probe) (c.modResults['com.apple.security.application-groups'] ??= []).push('group.family.kinwall.push')
     if (!PUSH) delete c.modResults['aps-environment']
     else c.modResults['aps-environment'] = apnsEnvironment
     if (appAttest) c.modResults['com.apple.developer.devicecheck.appattest-environment'] = 'production'
@@ -280,6 +299,6 @@ const withLocalNetwork = (config) =>
   })
 
 // Mods run newest-first, so register ours before apple-targets' and it runs once the targets exist.
-module.exports = (config) => withTargets(withKinwallKit(withLocalOnly(withAppHooks(withSceneLifecycle(withSpacesInPath(withShortcuts(withExactAlarms(withShareIntent(withLockScreenWidgets(withLocalNetwork(config)))))))))), {})
+module.exports = (config) => withTargets(withKinwallKit(withLocalOnly(withAppHooks(withSceneLifecycle(withSpacesInPath(withShortcuts(withExactAlarms(withShareIntent(withLockScreenWidgets(withLocalNetwork(config)))))))))), { match: PUSH ? '*' : '!(notifications)' })
 module.exports.lockScreenWidgets = lockScreenWidgets
 module.exports.localNetworkPermission = localNetworkPermission

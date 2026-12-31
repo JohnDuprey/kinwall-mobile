@@ -1,0 +1,28 @@
+{
+  "now": 2000000001,
+  "key": {
+    "p256dh": "BGSq1YN_MNeDgMtfRDsQvRofTfjwP23WTC5y5aXBUbSgqs0c1uxNSHAs0IfcxQglJpnXt0oviJEY4QX3XlgZQi0",
+    "privateKey": "ow1x12EmZO3oHozCdOniqhJ-EEg4DVFIVIq4AOWNIyE",
+    "auth": "yVJgcezRRcfPiUNQcgreTQ",
+    "k": "lySGwOnST8g"
+  },
+  "sealed": {
+    "v": 1,
+    "k": "lySGwOnST8g",
+    "c": "iWwPa_PdQ8L6eiy5rHyGHAAAEABBBDmB7Wb8gLAmJ0dUN5ZhpYlufz3jEEaVCbo_QzxQ2CdSp5E0gmI-j_lT4gOYbIuStG602-84sfmfsgdNXOZwdxKwAdHPNnMMI5kO_cpLMHIzbM2LMwwmw5qxcIrfHOrTZ3tSQfQTMnMAy0YImdNR04B3XZkj-id9E2faPaqnCSgul41XPEcxUH4qYvN-4aoNAYIKgeuRSg6WQGM2jNM3bkM57dXg0Cgnzux5lrsv2NzPz6H4ykPcM9K9GrIfCbNZ6BGcQYk9QIh-y7_hIWdkGqHoUQPig5xcx58_bZDvv0uUkgU1FXC7-RhjA10WSjTmZlyWfFirEN3HBapqoEqCQgypuKdGkmc_MAAq75t_lwjtKg76E5EkSzgDWwwd5ztKqDawYUlCJupXbvvVEwKfx8XkXtNVny1Tr4UQEpPPLZzRPeRbZFMAWQoymvDnmnO9r_mWnGJADDPjS4B5w8lgeFuiVDBGBIfZcpvls6G1xe6W2pjjIhPbz-EYY6d-1Seh4d0IbJdQ4tnn4OpwqcsIMaM-Rus4BFej_zWFZTFO-oRSTZtvuQc0X3NOTtZGJCI61WxYC0eGTmOwX4BAq1fcwbYDwrh4HP715nStdZ0D_y1VwX6cSzu5tJVeihcAlIiOxtihP1QTPV79qW8FOQzezqDmGsmggKcq3GXLOm03sFoWgh_lyWxAhiWu9b5fucTqMrsVBenZ_jje1-KI_i2EbN3mV3r3mh27Fx28RwaXaeqW3LRwyvzvfz8rbKuC4B07A_ZvNl8yiMtBtDCE6mdUxSyD"
+  },
+  "expected": {
+    "v": 1,
+    "id": "f19db25d-833b-4ff8-b249-a769f4ca8e43",
+    "at": 2000000000,
+    "exp": 2000003600,
+    "server": "https://example.invalid",
+    "type": "alert",
+    "title": "Practice",
+    "body": "⚽️ 🧑🏽‍🚀 café",
+    "url": "/#/calendar",
+    "tag": "example"
+  },
+  "padded": 512,
+  "outcome": "open"
+}

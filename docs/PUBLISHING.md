@@ -22,10 +22,21 @@ Store uploads also depend on account access; a successful app build alone does n
    category (Productivity or Lifestyle), age rating questionnaire (4+ expected), and the App
    Privacy "nutrition label" (match `docs/PRIVACY-MANIFEST.md`: family data sent to the family's own
    server, linked to the user, not used for tracking).
-4. Export compliance: the app only uses standard HTTPS, so it's exempt; set
-   `ITSAppUsesNonExemptEncryption` to `false` in the iOS config so each build doesn't ask.
+4. Review the current export compliance answer (`ITSAppUsesNonExemptEncryption` is false)
+   and any reporting obligations before release. The app now uses system CryptoKit for sealed push in addition to HTTPS.
 5. Signing: let EAS manage certificates and profiles (`eas credentials`), or Xcode's automatic
    signing with the paid team.
+
+**Notification service**
+
+Push builds also need the explicit App ID `family.kinwall.app.notifications` and development
+and distribution profiles with the same Keychain access group as the phone
+(`$(AppIdentifierPrefix)family.kinwall.shared`). Verify automatic signing created them, or create
+them manually on the same team. Keep Push and Time Sensitive on the phone. The service
+requires no filtering entitlement. For the sandbox Debug probe alone, register
+`group.family.kinwall.push` and assign it to the app and `family.kinwall.app.widgets`, then
+refresh those development profiles. Keep the existing Routine group intact. Check the
+extension is embedded in the signed app and test Focus and Watch forwarding before release.
 
 **Routine mode (Screen Time)**
 
