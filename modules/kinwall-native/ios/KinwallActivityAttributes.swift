@@ -129,8 +129,10 @@ public struct KinwallActivityAttributes: ActivityAttributes {
     public var endsAt: Date?
     public var colors: Colors?
     public var dose: Dose?
+    /// Opaque grouping value sent only inside sealed medicine attributes.
+    public var person: String?
 
-    public init(kind: String, name: String, listId: String? = nil, eventId: String? = nil, activity: String? = nil, endsAt: Date? = nil, colors: Colors? = nil, dose: Dose? = nil) {
-        self.kind = kind; self.name = name; self.listId = listId; self.eventId = eventId; self.activity = activity; self.endsAt = endsAt; self.colors = colors; self.dose = dose
+    public init(kind: String, name: String, listId: String? = nil, eventId: String? = nil, activity: String? = nil, endsAt: Date? = nil, colors: Colors? = nil, dose: Dose? = nil, person: String? = nil) {
+        self.kind = kind; self.name = name; self.listId = listId; self.eventId = eventId; self.activity = activity; self.endsAt = endsAt; self.colors = colors; self.dose = dose; self.person = person
     }
 }

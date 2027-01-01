@@ -21,8 +21,17 @@ public class KinwallNativeModule: Module {
     private func emitActivityToken(_ token: [String: Any]) {
         let key = (token["kind"] as? String ?? "") + ":" + (token["activity"] as? String ?? "")
         activityTokenLock.lock()
-        activityTokens[key] = token
-        if activityTokens.count > 16, let old = activityTokens.keys.first(where: { $0 != key && !$0.hasPrefix("start:") }) { activityTokens.removeValue(forKey: old) }
+        if token["discarded"] as? Bool == true {
+            if activityTokens[key]?["instance"] as? String == token["instance"] as? String { activityTokens.removeValue(forKey: key) }
+        } else {
+            activityTokens[key] = token
+            if activityTokens.count > 8 {
+                let alternatives = activityTokens.keys.sorted().filter { $0 != key && !$0.hasPrefix("start:") }
+                if let old = alternatives.first(where: { !$0.hasPrefix("update:medication:") }) ?? alternatives.first {
+                    activityTokens.removeValue(forKey: old)
+                }
+            }
+        }
         activityTokenLock.unlock()
         sendEvent("activityToken", token)
     }
@@ -77,6 +86,7 @@ public class KinwallNativeModule: Module {
             if kind == nil || kind == "cooking" { try await CookingTimerControls.clear() }
             if let kind { await LiveActivities.end(kind: kind) } else { await LiveActivities.endAll() }
         }
+        AsyncFunction("activityMedicineOwnership") { (owned: Bool) -> [String] in await LiveActivities.setMedicineOwnership(owned) }
         AsyncFunction("activityEndStale") { await LiveActivities.endStale() }
         /// After src/reminders.ts schedules: the Focus tag and Time Sensitive (Reminders.swift).
         AsyncFunction("tagReminders") { await Reminders.tag() }

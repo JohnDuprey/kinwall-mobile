@@ -29,6 +29,7 @@ type KinwallNative = {
   activitySet(kind: string, payload: string, colors: { bg: string; fg: string; accent: string } | null): Promise<void>
   /** No kind: every one (sign-out). */
   activityEnd(kind: string | null): Promise<void>
+  activityMedicineOwnership?(owned: boolean): Promise<string[]>
   activityEndStale(): Promise<void>
   /** Live Activities allowed in iPhone Settings; on Android, notifications and the countdowns' channel on. */
   activitiesEnabled(): boolean
@@ -87,7 +88,7 @@ type KinwallNative = {
   activityPushTokens?(): ActivityToken[]
   addListener(event: 'activityToken', listener: (t: ActivityToken) => void): EventSubscription
 }
-export type ActivityToken = { kind: 'start' | 'update'; token: string; activity?: string; endsAt?: string }
+export type ActivityToken = { kind: 'start' | 'update'; token: string; activity?: string; endsAt?: string; instance?: string; discarded?: boolean }
 
 /** On Android (android/: the keys and the countdowns as ongoing notifications) the widget and Watch
  * calls do nothing: widgets there render from JavaScript (src/widgets.tsx), and there's no Watch. */

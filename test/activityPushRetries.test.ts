@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { activityUpdateConnection } from '../src/activityPushPreferences.ts'
 import { ActivityPushRetries } from '../src/activityPushRetries.ts'
 
 const turn = () => new Promise<void>(resolve => setImmediate(resolve))
@@ -81,4 +82,39 @@ test('a foreign Activity token waits for a recovery trigger instead of polling',
  assert.equal(attempts,1)
  await retries.retryBlocked()
  assert.equal(attempts,2)
+})
+
+test('three medicine tokens retry independently under the original sign-in before the page opens', async t => {
+ t.mock.timers.enable({apis:['setTimeout','Date'],now:0})
+ const retries = new ActivityPushRetries()
+ t.after(() => retries.clear())
+ const sent: string[] = []
+ let page: string | null = null
+ const enqueue = (person: string, value: string) => {
+  let first = true
+  const token = {kind:'update' as const, activity:'medication:' + person, endsAt:'2027-01-01T12:00:00Z'}
+  return retries.register(person, async () => {
+   const connection = await activityUpdateConnection(token, page, async () => 'original-sign-in', async () => 'widgets')
+   sent.push([connection, person, value].join('/'))
+   if (first) { first = false; throw new Error('offline') }
+  }, () => true)
+ }
+ await Promise.all([enqueue('alex','a'), enqueue('maya','b'), enqueue('leo','c')])
+ page = 'page-key'
+ t.mock.timers.tick(5000); await turn()
+ assert.deepEqual(sent, ['original-sign-in/alex/a','original-sign-in/maya/b','original-sign-in/leo/c',
+                         'original-sign-in/alex/a','original-sign-in/maya/b','original-sign-in/leo/c'])
+})
+
+test('discarding a duplicate cancels only its pending retry', async t => {
+ t.mock.timers.enable({apis:['setTimeout','Date'],now:0})
+ const retries = new ActivityPushRetries()
+ t.after(() => retries.clear())
+ const sent: string[] = []
+ for (const id of ['discarded', 'survivor']) {
+  await retries.register(id, async () => { sent.push(id); throw new Error('offline') }, () => true)
+ }
+ retries.cancel('discarded')
+ t.mock.timers.tick(5000); await turn()
+ assert.deepEqual(sent, ['discarded','survivor','survivor'])
 })

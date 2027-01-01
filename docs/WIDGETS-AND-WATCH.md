@@ -116,8 +116,11 @@ The web app updates or ends its medication Live Activity immediately, independen
 confirmation animation. A failed save leaves reminders intact. This needs the updated web app;
 local-alert cancellation also needs an updated mobile build. It does not enable remote APNs push.
 
-When the server starts a medicine Live Activity by push while the app shows the same dose, or
-Apple delivers it twice, the app keeps one card (`LiveActivities.coalesce`, as for followed events).
+On iPhone and iPad, a compatible server can show up to three medicine cards, one per person. iOS
+stacks the cards on the Lock Screen and decides how many fit. The earliest due dose for each person
+gets the buttons. Taken and Snooze act on that dose, and the count covers only that person's other
+due doses. Android still shows one ongoing medicine notification for the earliest eligible dose,
+with a count of the other due doses across the device's eligible people.
 
 **Apple Watch and CarPlay:** from iOS 18 every activity also has a small layout (`supplementalActivityFamilies([.small])`, `SmallActivity`): the icon and subject, the state big, and one detail line. Every layout follows the system's own activities (a coffee order: "Starbucks / Got it!"): on the Lock Screen a small line saying what it is over the subject ("Medicine / Maya's medicine", "Leave for / Soccer Practice"), the state big (the countdown when time is the point, words when it isn't: "Due now", the item to get), one line under it ("Take by 12:00 PM"), and round action buttons on the right (`RoundActions`). Cooking timers include the same Pause/Start icon as the phone, reusing its Live Activity intent. Medicine has no buttons on the Watch (two full-width buttons didn't fit the Smart Stack card), so a tap opens it; **Taken** and **Snooze** stay on the phone. CarPlay disables interactive controls. Medicine uses the phone's headline and privacy choices. On iOS 17 the activities are as before. Real paired-Watch button delivery still needs device verification. Tapping one in the Smart Stack opens the Watch app (watchOS 11.1 and later, `WKSupportsLiveActivityLaunchAttributeTypes` in `targets/watch/Info.plist`) instead of the system's "Open on iPhone" card: a timer opens Timers, a shopping trip Lists, and the others Today.
 
@@ -126,27 +129,24 @@ Checked in the iOS 27 Simulator (iPhone 17 Pro) with the demo: the cooking timer
 #### Medicine activities while the app is closed
 
 Medicine push-to-start uses the existing ActivityKit token channel, independently of `leaveByPush`.
-Signing out or changing servers retires the old server's start registration after any in-flight
-registration, before discarding the old sign-in, and revokes its gateway capability as well.
-The web app sends `medicineActivityPush` with the medicine switch, medicine-name choice and explicit
-kids-on-this-phone choice. Native permission checks disable registration when notifications or Live
-Activities are off. A start token stays registered while either travel or medicine starts are wanted;
-turning one off does not unregister the other. Old servers rejecting the new `preferences` field
-retain their previous travel registration and require a server update for medicine starts.
+The phone advertises `medicationPerPerson` when it can open sealed cards and register each card's
+token with the same sign-in, including when iOS wakes the app in the background. OAuth reuses its
+existing protected sign-in. Pairing keeps the device key in app-only, device-only Keychain storage
+readable after first unlock. Sign-out and changing servers remove this enrollment, retire start
+registration after in-flight writes and revoke its gateway capability.
 
-Native medicine attributes now include the same opaque dose/window/visibility identifier used by
-the server and request an update token. The token listener inventories existing activities, and the
-native module caches the latest tokens for replay after JavaScript subscribes. Background page
-messages cannot start or dismiss a medicine activity: the server owns that state while iOS suspends
-the page. In the foreground the existing local activity still updates immediately.
+A compatible server owns medicine cards even while the app is open. The phone retires any old
+single card as it enrolls and reconciles arrivals by the opaque person value inside the sealed
+card. The web page's foreground medicine messages cannot stop or replace these cards. The
+phone retries each current update token independently. The web app's medicine switch, name choice,
+explicit kids-on-this-phone choice and system notification permissions still apply.
 
-The server starts a single earliest due dose per device, includes the count of other doses in its
-headline, updates at the gentle follow-up point, and ends on Taken, Skip, snooze, window expiry,
-feature disable or device-choice changes. Personal snoozes affect only that grown-up’s phone;
-shared snoozes apply to everyone. Re-enabling medicine activities and correcting a dose back to
-Not marked may restart it. Unchanged token refreshes and unchanged content do not replay alerts.
-The family’s name-privacy choice defaults off, kids require explicit parent opt-in, and another
-grown-up’s medicines are never included.
+An older server can keep the single-card registration. If it also rejects the event preference,
+the app falls back to that server's older registration format. Without a working Live Activity key,
+the foreground phone can show a generic medicine card that opens Kinwall. When the key is
+available, the single foreground card seals its display details and dose just like a pushed card.
+The family's choice to show medicine names defaults off. Personal snoozes apply to that grown-up's
+phone. Shared snoozes apply across devices.
 
 Requires an updated `KINWALL_PUSH=1` iOS build, iOS 17.2+, and working direct APNs or gateway delivery.
 Open the updated app once to register the device. iOS controls push delivery and the activity lifetime.

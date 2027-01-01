@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store'
-import { type Tokens, clearTokens, loadTokens, refresh, saveTokens } from './oauth'
-import { needsRefresh, refreshed } from './tokenRefresh'
+import { type Tokens, clearTokens, loadTokens, saveTokens } from './oauth'
+import { needsRefresh } from './tokenRefresh'
 import { clearReminders } from './reminders'
 import { clearSpotlight } from './spotlight'
 import { removeLater, revokeWidgetKey, shareKey, watchSignOut } from './sharedKey'
@@ -36,17 +36,7 @@ export async function choosePairing(): Promise<Session> {
 }
 
 export { needsRefresh }
-
-let refreshing: Promise<Tokens | null> | null = null
-/** Tokens good for at least five minutes, refreshing if needed (`force`: now, e.g. the server
- * rejected keys that look fine). Null when the grant is gone (revoked, or the refresh token
- * expired): the caller signs out. One refresh at a time here (refresh tokens rotate); the share
- * sheet and Siri refresh apart from it (src/tokenRefresh.ts). */
-export function freshTokens(t: Tokens, force = false): Promise<Tokens | null> {
-  if (!force && !needsRefresh(t)) return Promise.resolve(t)
-  refreshing ??= refreshed(t, force, { load: loadTokens, refresh, save: saveTokens }).finally(() => { refreshing = null })
-  return refreshing
-}
+export { freshTokens } from './oauth'
 
 let signingOut: Promise<void> | null = null
 /** Back to the sign-in screen, ending the OAuth grant on the server. Everything on this device goes
