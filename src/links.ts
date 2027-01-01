@@ -1,3 +1,4 @@
+import { routeWaitScript } from './routeWait.ts'
 import { villageInviteAddress } from './villageInvite.ts'
 
 // The app's own links (family.kinwall.app:/open?…) from widgets, Live Activities, reminders and
@@ -303,9 +304,12 @@ function sharedAddress(raw: string | null): string | null {
  * sharedRecipeRoute): opens it when the web app has the shared-recipe route (it lists "r" in
  * <html data-routes>, and has the import sheet), else asks the app to open the recipe's page in the
  * browser instead (an older server would show Home). */
-export function recipeRouteScript(route: string): string | null {
-  if (!missingRouteUrl(route, 'https://x.invalid')) return null
-  return `try { if ((document.documentElement.dataset.routes || '').split(/\\s+/).indexOf('r') >= 0) location.hash = ${JSON.stringify('#/' + route)}; else window.webkit.messageHandlers.kinwall.postMessage({ type: 'routeMissing', route: ${JSON.stringify(route)} }) } catch (e) {} true;`
+export function recipeRouteScript(route: string, server: string, id: number): string | null {
+  if (!missingRouteUrl(route, server)) return null
+  return routeWaitScript('recipe', new URL(server).origin, 'r', `
+    if (supported) location.hash = ${JSON.stringify('#/' + route)};
+    else window.webkit.messageHandlers.kinwall.postMessage({ type: 'routeMissing', id: ${JSON.stringify(id)}, route: ${JSON.stringify(route)} });
+  `)
 }
 
 /** The page to open in the browser when the web app lacks a recipeRouteScript route: this server's

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { createLinkInbox, schemeLink } from '../src/links.ts'
+import { createLinkInbox, recipeRouteScript, schemeLink } from '../src/links.ts'
+import { cancelRouteWaitScript } from '../src/routeWait.ts'
 import { createVillageInviteHandoff, villageInviteScript, safeLastRoute, safeLoadDetail } from '../src/villageInvite.ts'
 
 const server = 'https://ours.example'
@@ -53,9 +54,10 @@ function runScript(url: string, routes: string, origin = server, pathname = '/')
   const messages: unknown[] = []
   const location = { origin, pathname, hash: '#/home' }
   runInNewContext(villageInviteScript({ id: 1, server, url }), {
+    clearTimeout,
     location,
     document: { documentElement: { dataset: { routes } } },
-    window: { webkit: { messageHandlers: { kinwall: { postMessage: (m: unknown) => messages.push(m) } } } },
+    window: { addEventListener() {}, removeEventListener() {}, webkit: { messageHandlers: { kinwall: { postMessage: (m: unknown) => messages.push(m) } } } },
   })
   return { hash: location.hash, messages: JSON.parse(JSON.stringify(messages)) }
 }
@@ -74,6 +76,58 @@ test('an old, unrelated or plugin page never gets the invite in its hash', () =>
   assert.deepEqual(runScript(invite, 'r village-invite', 'https://inviter.example'), { hash: '#/home', messages: [] })
   assert.deepEqual(runScript(invite, 'r village-invite', server, '/plugins/check'), { hash: '#/home', messages: [] })
 })
+
+for (const kind of ['village', 'recipe'] as const) {
+  test(kind + ' waits for the advertised route and stops at its deadline or on cancellation', () => {
+    const script = kind === 'village' ? villageInviteScript({ id: 1, server, url: invite })
+      : recipeRouteScript('r/abc', server, 1)!
+    for (const outcome of ['late', 'absent', 'missing', 'origin', 'unload', 'cancel']) {
+      let now = 0
+      let tick: (() => void) | undefined
+      let pagehide: (() => void) | undefined
+      const sent: Record<string, unknown>[] = []
+      const location = { origin: server, pathname: '/', hash: '' }
+      const dataset: { routes?: string } = {}
+      const context = {
+        Date: { now: () => now },
+        setTimeout: (run: () => void) => { tick = run },
+        clearTimeout: () => { tick = undefined },
+        document: { documentElement: { dataset } },
+        location,
+        window: {
+          addEventListener: (_event: string, run: () => void) => { pagehide = run },
+          removeEventListener: () => { pagehide = undefined },
+          webkit: { messageHandlers: { kinwall: { postMessage: (m: Record<string, unknown>) => sent.push(m) } } },
+        },
+      }
+      runInNewContext(script, context)
+      assert.equal(location.hash, '')
+      assert.deepEqual(sent, [])
+      if (outcome === 'origin') location.origin = 'https://replacement.example'
+      if (outcome === 'unload') pagehide?.()
+      if (outcome === 'cancel') runInNewContext(cancelRouteWaitScript(kind), context)
+      if (outcome === 'missing') dataset.routes = kind === 'village' ? 'r' : 'village-invite'
+      else if (outcome !== 'absent') dataset.routes = 'r village-invite'
+      now = 250
+      tick?.()
+      if (outcome === 'absent') {
+        assert.deepEqual(sent, [])
+        now = 5000
+        tick?.()
+      }
+      assert.equal(tick, undefined, outcome)
+      assert.equal(pagehide, undefined, outcome)
+      assert.equal(location.hash, outcome === 'late'
+        ? kind === 'village' ? '#/settings?tab=family&section=village&invite=' + encodeURIComponent(invite) : '#/r/abc'
+        : '', outcome)
+      if (outcome === 'missing' || outcome === 'absent' || (outcome === 'late' && kind === 'village')) {
+        assert.equal(sent.length, 1, outcome)
+        assert.equal(sent[0]?.id, 1)
+        assert.equal(sent[0]?.type, kind === 'village' ? 'villageInviteResult' : 'routeMissing')
+      } else assert.deepEqual(sent, [], outcome)
+    }
+  })
+}
 
 function harness() {
   const browser: string[] = []

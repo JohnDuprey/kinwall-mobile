@@ -99,8 +99,10 @@ Kinwall. The browser handles visits to the other family's server.
   WebShell (`recipeRouteScript`) checks it once the page has loaded, for `r/<x>` and the import
   sheet alike; without it the page posts `routeMissing` and the app opens the recipe's page
   (`missingRouteUrl`) in the browser.
-- The web app advertises the `village-invite` token in `<html data-routes>`. After the signed-in
-  WebView loads, the app checks the token and origin before setting the hash. Settings takes the
+- The web app advertises the `village-invite` token in `<html data-routes>`. The WebView waits
+  up to five seconds for that attribute after load, for recipes and Village invites. A published
+  list without the token falls back immediately. The script checks the origin before acting
+  and cancels on page departure or when the native handoff ends. Settings takes the
   invite from `#/settings?tab=family&section=village&invite=…` and replaces the hash with the
   ordinary Village route. The WebView bridge reports only the handoff ID and whether it applied.
 - Try one: `xcrun simctl openurl booted 'kinwall://open?to=chores'`, or

@@ -26,6 +26,7 @@ import * as Speech from 'expo-speech'
 import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio'
 import { backAction, bridgeMessage, sameDocument, sameOrigin } from './bridge'
 import { printAvailable, routePrint } from './printing'
+import { cancelRouteWaitScript } from './routeWait'
 import { type VillageInvite, type createVillageInviteHandoff, safeLastRoute, safeLoadDetail, villageInviteScript } from './villageInvite'
 import { appClaims, importContactsScript, meetCall, missingRouteUrl, recipeRouteScript, webPasskeys } from './links'
 import { barcodeScript, scanFacing } from './barcode'
@@ -131,6 +132,18 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
   const pending = useRef<string | null>(null)
   const canGoBack = useRef(false)
   const origin = new URL(url).origin
+  const recipeSerial = useRef(0)
+  const waitingRecipe = useRef<number | null>(null)
+  useEffect(() => {
+    return () => {
+      waitingRecipe.current = null
+      web.current?.injectJavaScript(cancelRouteWaitScript('recipe'))
+    }
+  }, [url])
+  const stopRouteWaits = () => {
+    waitingRecipe.current = null
+    web.current?.injectJavaScript(cancelRouteWaitScript('recipe') + cancelRouteWaitScript('village'))
+  }
   useEffect(() => {
     setRoutineConnection(null, session.mode === 'demo')
     const timer = setInterval(() => { if (AppState.currentState === 'active') refreshRoutine() }, 30000) // each poll is two server reads; a finished chore unlocks within 30 s
@@ -167,6 +180,7 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
     rememberRoute(u)
   }
   const restart = (at?: string) => {
+    stopRouteWaits()
     clearTimeout(loadCheck.current)
     pageProbe.cancel()
     loadRecovery.cancel()
@@ -250,7 +264,7 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
     const tick = async () => {
       if (AppState.currentState !== 'active' || !needsRefresh(session.tokens)) return
       const next = await freshTokens(session.tokens)
-      if (!next) { onSignedOut(); return }
+      if (!next) { stopRouteWaits(); onSignedOut(); return }
       onTokens(next)
       web.current?.injectJavaScript(`if (location.origin === ${JSON.stringify(origin)}) localStorage.setItem('kinwall.apiKey', ${JSON.stringify(next.accessToken)}); true;`)
       // No page load follows, so no 'key' message: routine mode and the Watch get the new key here,
@@ -315,7 +329,9 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
     if (failed) { villageHandoff.result(invite.id, false); return }
     if (loading || !web.current || sentInvite.current === invite.id) return
     sentInvite.current = invite.id
-    web.current.injectJavaScript(villageInviteScript(invite))
+    const target = web.current
+    target.injectJavaScript(villageInviteScript(invite))
+    return () => target.injectJavaScript(cancelRouteWaitScript('village'))
   }, [invite, loading, failed, url, session.mode, villageHandoff])
 
   // Android: Back asks the page first (a cancelable 'kinwall:back' on window, which web/src closes
@@ -351,12 +367,25 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
   // 'night' (Siri, Control Center): the event the header's 🌙 Night screen button sends (web/src/Screensaver.tsx SAVER_START_EVENT).
   // 'contacts/import' (Android's share sheet): the shared vCard MainActivity left with the native module.
   // A full URL on this server (a provider sign-in's callback, src/providerReturn.ts): load it here.
-  const go = (to: string) => web.current?.injectJavaScript(/^https?:/.test(to) ? (isKinwall(to) ? `location.href = ${JSON.stringify(to)}; true;` : 'true;')
-    : to === 'night'
-    ? `window.dispatchEvent(new Event('kinwall:screensaver-start')); true;`
-    : to === 'contacts/import' ? importContactsScript(KinwallNative?.takeSharedContacts?.())
-    : to.startsWith('r/') || to.startsWith('recipes/import?') ? recipeRouteScript(to) ?? 'true;'
-    : `location.hash = ${JSON.stringify('#/' + to)}; true;`)
+  const go = (to: string) => {
+    if (waitingRecipe.current !== null) {
+      waitingRecipe.current = null
+      web.current?.injectJavaScript(cancelRouteWaitScript('recipe'))
+    }
+    if (to.startsWith('r/') || to.startsWith('recipes/import?')) {
+      const id = ++recipeSerial.current
+      const script = recipeRouteScript(to, url, id)
+      if (script) {
+        waitingRecipe.current = id
+        web.current?.injectJavaScript(script)
+      }
+      return
+    }
+    web.current?.injectJavaScript(/^https?:/.test(to) ? (isKinwall(to) ? `location.href = ${JSON.stringify(to)}; true;` : 'true;')
+      : to === 'night' ? `window.dispatchEvent(new Event('kinwall:screensaver-start')); true;`
+      : to === 'contacts/import' ? importContactsScript(KinwallNative?.takeSharedContacts?.())
+      : `location.hash = ${JSON.stringify('#/' + to)}; true;`)
+  }
   const isKinwall = (u: string) => sameOrigin(u, url)
 
   // What the last 'key' synced (server and key): Android ends a load on every tab tap, so the same
@@ -397,6 +426,8 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
       case 'back': if (backTimer.current) back(m.handled === true); break // Android's Back, answered (above)
       case 'villageInviteResult': villageHandoff.result(m.id, m.applied === true); break
       case 'routeMissing': { // recipeRouteScript: a server without the shared-recipe route opens the recipe's page in the browser
+        if (waitingRecipe.current === null || m.id !== waitingRecipe.current) break
+        waitingRecipe.current = null
         const page = typeof m.route === 'string' ? missingRouteUrl(m.route, url) : null
         if (page) openOutside(page)
         break
@@ -487,7 +518,7 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
           renewing.current = false
         }
         endAllActivities(); setActivityDevice(null); synced.current = null
-        onSignedOut(); break
+        stopRouteWaits(); onSignedOut(); break
       case 'nativePush':
         if (session.mode === 'demo') return
         if (m.on) {
@@ -523,10 +554,11 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
   const bar = statusBarSurface(look, systemDark, bg)
   useEffect(() => { if (Platform.OS === 'android') KinwallNative?.navigationBar(dark) }, [dark])
   // Changing the server signs this device out (a paired phone loses its pairing): say so first.
-  const changeServer = () => session.mode === 'demo' ? onChangeServer() : Alert.alert(
+  const switchServer = () => { stopRouteWaits(); onChangeServer() }
+  const changeServer = () => session.mode === 'demo' ? switchServer() : Alert.alert(
     'Sign out and change server?',
     'This signs this device out of Kinwall. To use it again, sign in or pair it again.',
-    [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: onChangeServer }])
+    [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: switchServer }])
   const view = failed ? (
     <View style={ui.root}><View style={ui.screen}>
       <Text style={ui.title} accessibilityRole="header">{failed.title}</Text>

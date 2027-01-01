@@ -1,3 +1,5 @@
+import { routeWaitScript } from './routeWait.ts'
+
 // The public link from kinwall's server/src/village.ts and web/src/villageInvite.ts.
 const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const PUBLIC_INVITE_PATH = /^[^/?#@%]+\/#\/village\?code=[A-Za-z0-9]{5}(?:-[A-Za-z0-9]{5}){3}(?:&name=([A-Za-z0-9_-]{1,320}))?$/
@@ -76,11 +78,10 @@ export function villageInviteScript(invite: VillageInvite): string {
   const source = new URL(invite.url)
   const hash = source.origin === origin ? source.hash
     : '#/settings?tab=family&section=village&invite=' + encodeURIComponent(invite.url)
-  return `try { if (location.origin === ${JSON.stringify(origin)} && location.pathname.indexOf('/plugins/') !== 0) {
-    var supported = (document.documentElement.dataset.routes || '').split(/\\s+/).indexOf('village-invite') >= 0;
+  return routeWaitScript('village', origin, 'village-invite', `
     if (supported) location.hash = ${JSON.stringify(hash)};
     window.webkit.messageHandlers.kinwall.postMessage({ type: 'villageInviteResult', id: ${JSON.stringify(invite.id)}, applied: supported });
-  } } catch (e) {} true;`
+  `)
 }
 
 function privateVillageRoute(text: string): boolean {
