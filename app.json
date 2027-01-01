@@ -45,7 +45,8 @@
         ],
         "com.apple.developer.family-controls": true,
         "com.apple.security.application-groups": [
-          "group.family.kinwall.routine"
+          "group.family.kinwall.routine",
+          "group.family.kinwall.push"
         ]
       },
       "privacyManifests": {
