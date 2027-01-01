@@ -102,7 +102,9 @@ struct IslandBottom: View {
                     if context.attributes.kind != "medication", !context.headline.localizedCaseInsensitiveContains(context.attributes.name) {
                         Text(context.attributes.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    if let status = context.s.status { Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                    if let status = context.s.status { Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        // The island offers too little height and a medicine's failure would stay on one line.
+                        .fixedSize(horizontal: false, vertical: context.attributes.kind == "medication") }
                     else if context.attributes.kind == "shopping" { ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary) }
                     else if let line = context.stepLine { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                     else if context.attributes.kind == "medication", textSize <= .large { Text(context.medicationLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
@@ -245,7 +247,7 @@ extension ActivityCard {
 
     var medicine: MedicineTitle { MedicineTitle(s.title) }
     /// A dose just marked, in the few seconds its card stays: no countdown and no "+1 more".
-    var taken: Bool { attributes.kind == "medication" && s.status == WidgetTapNote.taken }
+    var taken: Bool { attributes.kind == "medication" && s.saysTaken }
     var moreDoses: String? { taken ? nil : medicine.more }
     /// The expanded island can't grow with large text, so a medicine's stops here (the Lock Screen's doesn't).
     /// With a status line (why a save failed, in two lines) it stops at the default size.

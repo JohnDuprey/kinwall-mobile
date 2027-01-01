@@ -68,4 +68,10 @@ let localOpened = neutral.opened(local) { PushRing(current: sample) }
 precondition(localOpened.attributes.dose == oldOpened.attributes.dose && localOpened.state.title == "Maya")
 let keyless = neutral.opened(local) { nil }
 precondition(keyless.attributes.dose == nil && keyless.state.title == KinwallActivityAttributes.closedTitle)
+// The app's sweep ends only a card whose dose was saved, not one still saving or that failed.
+typealias State = KinwallActivityAttributes.ContentState
+precondition(State(title: "Maya", status: State.taken, busy: true).saysTaken)
+for status in [nil, "Saving…", "Snoozing…", "Taken didn't save. Can't reach Kinwall right now."] {
+    precondition(!State(title: "Maya", status: status, busy: status == nil ? nil : true).saysTaken)
+}
 print("Sealed push checks passed")

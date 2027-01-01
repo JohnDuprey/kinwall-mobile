@@ -141,7 +141,7 @@ struct MarkDoseActivityIntent: LiveActivityIntent {
         var shown: [(Activity<KinwallActivityAttributes>, ActivityContent<KinwallActivityAttributes.ContentState>)] = []
         for activity in mine where matches(activity) {
             var s = activity.content.state
-            s.status = WidgetTapNote.taken
+            s.status = KinwallActivityAttributes.ContentState.taken
             s.statusUntil = nil
             // No buttons while it stays: the card just read may predate "Saving…".
             s.busy = true

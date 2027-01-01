@@ -203,7 +203,8 @@ import UIKit
             // no update token the server can't end it. Opening Kinwall takes it away.
             let lost = activity.attributes.kind == "sealed" && s.title == Attributes.closedTitle && (try? PushStore.liveRing()) != nil
             let over = (s.event.flatMap { date($0.endsAt) }.map { $0 <= now } ?? false) || (a.endsAt.map { $0 <= now } ?? false) || (a.kind == "medication" && (activity.content.staleDate.map { $0 <= now } ?? false)) || (a.kind == "cooking" && (s.date.map { $0.addingTimeInterval(30 * 60) <= now } ?? false)) || (a.kind == "shopping" && (activity.content.staleDate.map { $0 <= now } ?? false))
-            if over || lost { await close(activity) }
+            // A taken card the intent didn't get to end (the app closed in between) goes now.
+            if over || lost || s.saysTaken { await close(activity) }
         }
     }
 

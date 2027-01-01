@@ -51,6 +51,9 @@ public struct KinwallActivityAttributes: ActivityAttributes {
         /// How long a button's failure line outlasts the page's updates: a button's wake reloads the
         /// app's page about 2 s later, and its update would wipe the reason before it could be read.
         public static let failureFor: TimeInterval = 60
+        /// The status Taken leaves once the dose is saved: the card has nothing left to do.
+        public static let taken = "💊 Marked as taken"
+        public var saysTaken: Bool { status == Self.taken }
 
         /// The page's update, still saying why the last button's save failed while that's fresh and
         /// the activity is on the same item. A done line, or a later success, isn't kept.
