@@ -35,7 +35,6 @@ public struct WidgetTapNote: Codable, Equatable, Sendable {
     public static func ticking(_ what: String) -> String { "Ticking off \(what)…" }
     public static func got(_ what: String) -> String { "✓ Got \(what)" }
     public static let saving = "Saving…"
-    public static let taken = "💊 Marked as taken"
 
     // MARK: Taps on hold
 
