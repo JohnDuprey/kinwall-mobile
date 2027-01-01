@@ -83,7 +83,15 @@ struct IslandBottom: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(context.headline).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                    // A medicine's "+1 more" keeps its full width; the headline beside it wraps or shrinks.
+                    if context.attributes.kind == "medication" {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(context.medicine.headline).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                            if let more = context.medicine.more { Text(more).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize() }
+                        }
+                    } else {
+                        Text(context.headline).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                    }
                     // The recipe, store or event, unless the headline already says it (a medicine's says whose).
                     if context.attributes.kind != "medication", !context.headline.localizedCaseInsensitiveContains(context.attributes.name) {
                         Text(context.attributes.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -228,12 +236,15 @@ extension ActivityCard {
         }
     }
 
+    var medicine: MedicineTitle { MedicineTitle(s.title) }
+
     /// The small line over the subject: what kind of thing this is.
     var kindLine: String {
         switch attributes.kind {
         case "cooking": attributes.name // the recipe, or "Timer"
         case "shopping": "Shopping at"
-        case "medication": attributes.name.localizedCaseInsensitiveCompare("Medicine") == .orderedSame ? "Reminder" : "Medicine"
+        // Their other due doses go on this short line, where a long name or large text can't cut it off.
+        case "medication": [attributes.name.localizedCaseInsensitiveCompare("Medicine") == .orderedSame ? "Reminder" : "Medicine", medicine.more].compactMap { $0 }.joined(separator: " · ")
         case "leave": due ? "Time to go" : "Leave for"
         case "prep": due ? "Time to start" : "Start prep for"
         case "bus": "School bus"
@@ -254,7 +265,7 @@ extension ActivityCard {
     /// The big state in words, for kinds where time isn't the point; nil shows the countdown.
     var stateWords: String? {
         switch attributes.kind {
-        case "medication": s.detail == "late" ? "Still time" : "Due now"
+        case "medication": s.status == WidgetTapNote.taken ? "Taken" : s.detail == "late" ? "Still time" : "Due now"
         case "shopping": s.count == 0 ? "All done" : (s.title.isEmpty ? "\(s.count) left" : s.title)
         default: nil
         }

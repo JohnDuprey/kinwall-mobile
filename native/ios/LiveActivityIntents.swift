@@ -135,6 +135,9 @@ struct MarkDoseActivityIntent: LiveActivityIntent {
             if action == "snooze" { await activity.end(nil, dismissalPolicy: .immediate); continue }
             var s = activity.content.state
             s.status = WidgetTapNote.taken
+            s.statusUntil = nil
+            // No buttons for the seconds it stays: the card just read may predate "Saving…".
+            s.busy = true
             await activity.end(ActivityContent(state: s, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(4)))
         }
         return .result()
