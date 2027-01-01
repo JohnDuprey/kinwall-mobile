@@ -40,6 +40,8 @@ class KinwallNativeModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("KinwallNative")
+    AsyncFunction("pushEncryption") { live: Boolean -> if (live) null else PushStore.announcement(context) }
+    AsyncFunction("clearPushEncryption") { PushStore.clear(context) }
     Function("printSupported") { PagePrinting.supported(context) }
     AsyncFunction("printCurrentPage") { viewTag: Int, title: String ->
       val activity = checkNotNull(appContext.currentActivity) { "The app is not open." }

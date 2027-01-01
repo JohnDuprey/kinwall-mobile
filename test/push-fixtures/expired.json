@@ -1,0 +1,28 @@
+{
+  "now": 2000000001,
+  "key": {
+    "p256dh": "BGSq1YN_MNeDgMtfRDsQvRofTfjwP23WTC5y5aXBUbSgqs0c1uxNSHAs0IfcxQglJpnXt0oviJEY4QX3XlgZQi0",
+    "privateKey": "ow1x12EmZO3oHozCdOniqhJ-EEg4DVFIVIq4AOWNIyE",
+    "auth": "yVJgcezRRcfPiUNQcgreTQ",
+    "k": "lySGwOnST8g"
+  },
+  "sealed": {
+    "v": 1,
+    "k": "lySGwOnST8g",
+    "c": "somnYMJGsM14BM_-yBin8AAAEABBBCPs91SeEhaOzKur4bFAehPRQw4K10yjnb0v5nmnJGm0nt2oWh7eS7mwOv1zHs9oObviVnYNAY-2uLd9WudNMLcJH3fF8W6SCLc7uAnb4O3GZN7GUSp4tmODKzyza07OA_3TkqfLNAbZtddGcMzR4hrJ0UoIc3x8HwJ517gW-Z4bdwk8bxbJq4T5T8r5pOBuSGXedJzdMgiwQ06C5i2a02bQ8vZb5kIiWNTC2vOS0G4c5S41ZFB7-9nQqmTCV_CXE5JpdjAAgY9nZ-h-qLyTTxMrSb8sG86jG-wX5cUHx9GtxbgnDm_dQ63PoPvEP46R2BnlwbzNDk_X08KEDyV3CFsH32aIuvine8wU7WHk_657kE7rn6_33Ei2LFETljpOdm1BGFza5OI8lNAp0OQkKilFPZPBuB8Bj8iBof9MPTUlQNDXzP9DqDY3cqXCz1Nr3aEiK22vZPQ6E-YrBJXDJu3EiT0CKkUD-2BH2F-8qyZ9_Tkwsrxq3tgRsC-J0HG2PwIBTBCLwtEnhzuKG0jOqVVdBJ1aJ392dS_LYQgaDetI6Ut5dnkgebO9cfD1iBNKk66mrPBd52dc1D00PtVNF3Vmxt-zWIIGj7S7hFaza9L778SjcSl7psFWhYalk9otxbY_hqwHlJ7r9VWjwnLdOBoz6MQrgfCGOEZ3kguYlaraJyAbDWLeamo2PP1e9Qj78JcmT2-SSOyGzOj1Tzr0TJARssEyfG0Tpv0gKCgP2O-6MJDCeQAwVLamWeT4ZEfFaKteyGBAbtkMU7poPFt6BvkG"
+  },
+  "expected": {
+    "v": 1,
+    "id": "caba32a5-e628-4b91-89c4-bf717292119a",
+    "at": 1600000000,
+    "exp": 1600003600,
+    "server": "https://example.invalid",
+    "type": "alert",
+    "title": "Practice",
+    "body": "Time to go",
+    "url": "/#/calendar",
+    "tag": "example"
+  },
+  "padded": 512,
+  "outcome": "expired"
+}

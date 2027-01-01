@@ -7,8 +7,8 @@ import { api, ApiError, type Connection } from './api'
 import { type LeaveByEvent, type LeaveByPerson, leaveByAlarms } from './leaveBy'
 import { registerGatewayPush, revokeGatewayToken } from './pushGateway'
 import type { PushStatus } from './pushGatewayRegistration'
-import { activityPushPreferences, activityPushWanted, endsOnServer, registerActivityPush, retireActivityPush } from './activityPushPreferences'
-import { widgetConnection } from './sharedKey'
+import { activityPushPreferences, activityPushReady, activityPushWanted, endsOnServer, registerActivityPush, retireActivityPush } from './activityPushPreferences'
+import { onGrantRevoked, widgetConnection } from './sharedKey'
 
 // The Live Activities on iPhone (modules/kinwall-native/ios/LiveActivities.swift draws nothing
 // itself; targets/widgets/LiveActivities.swift does): the web app says what to show
@@ -61,8 +61,10 @@ const put = (t: ActivityToken, c = device) => {
   return activityPushRetries.register(`${t.kind}:${t.activity ?? ''}`, valid => {
     pushQueue = pushQueue.catch(() => {}).then(async () => {
       if (!c || !valid()) return
-      const result = await registerActivityPush(t, prefs, body => registerGatewayPush<PushStatus>(c, 'api/live-activities/tokens', body, t.kind === 'start' ? 'liveactivity-start' : 'liveactivity-update', valid), error => error instanceof ApiError && error.status === 400)
-      if (!result.push) throw new Error('Activity push is not ready')
+      const encryption = await KinwallNative?.pushEncryption?.(true).catch(() => null) ?? null
+      if (!valid()) return
+      const result = await registerActivityPush(t, prefs, body => registerGatewayPush<PushStatus>(c, 'api/live-activities/tokens', { ...body, encryption }, t.kind === 'start' ? 'liveactivity-start' : 'liveactivity-update', valid), error => error instanceof ApiError && error.status === 400)
+      if (!activityPushReady(result, encryption)) throw new Error('Activity push is not ready')
       if (t.kind === 'update' && updates.get(t.activity ?? '') === t) updates.delete(t.activity ?? '')
     })
     return pushQueue.then(() => {})
@@ -80,6 +82,7 @@ const flush = () => {
     else void put(token)
   }
 }
+onGrantRevoked(server => { if (device?.baseURL === server) flush() })
 export function setActivityDevice(c: Connection | null) {
   if (!c || (device && device.baseURL !== c.baseURL)) {
     if (device) retireDevice(device)
@@ -116,6 +119,7 @@ function syncActivityPreferences() {
 export function setLeaveByPush(on: boolean) { leaveByWanted = on; syncActivityPreferences() }
 export function setMedicineActivityPush(value: unknown) { medicineWanted = value; syncActivityPreferences() }
 export function setActivityPushAllowed(on: boolean) { allowed = on; syncActivityPreferences() }
+export function retryBlockedActivityPush() { if (allowed) void activityPushRetries.retryBlocked() }
 const activityToken = (t: ActivityToken) => { if (t.kind === 'start') start = t; else updates.set(t.activity ?? '', t); flush() }
 KinwallNative?.addListener('activityToken', activityToken)
 for (const token of KinwallNative?.activityPushTokens?.() ?? []) activityToken(token)

@@ -22,10 +22,28 @@ Store uploads also depend on account access; a successful app build alone does n
    category (Productivity or Lifestyle), age rating questionnaire (4+ expected), and the App
    Privacy "nutrition label" (match `docs/PRIVACY-MANIFEST.md`: family data sent to the family's own
    server, linked to the user, not used for tracking).
-4. Export compliance: the app only uses standard HTTPS, so it's exempt; set
-   `ITSAppUsesNonExemptEncryption` to `false` in the iOS config so each build doesn't ask.
+4. Review the current export compliance answer (`ITSAppUsesNonExemptEncryption` is false)
+   and any reporting obligations before release. The app now uses system CryptoKit for sealed push in addition to HTTPS.
 5. Signing: let EAS manage certificates and profiles (`eas credentials`), or Xcode's automatic
    signing with the paid team.
+
+**Notification service**
+
+Push builds also need the explicit App ID `family.kinwall.app.notifications` and development
+and distribution profiles with the same Keychain access group as the phone
+(`$(AppIdentifierPrefix)family.kinwall.shared`). Verify automatic signing created them, or create
+them manually on the same team. Keep Push and Time Sensitive on the phone. The service
+requires no filtering entitlement. Keep the existing Routine group intact. Check the
+extension is embedded in the signed app and test Focus and Watch forwarding before release.
+
+**Live Activity key**
+
+Every iOS build needs the App Group `group.family.kinwall.push`, assigned to `family.kinwall.app`
+and `family.kinwall.app.widgets` only. Before the first build that has it, register the group on
+the paid team, add it to both App IDs (App Store Connect's API can't assign groups, so automatic
+signing in CI isn't expected to), and regenerate their development and distribution profiles. The
+app keeps the key that opens sealed Live Activities in a file there: iOS doesn't let a Live
+Activity's drawing code use the Keychain. Without the group the app announces no Live Activity key.
 
 **Routine mode (Screen Time)**
 
@@ -33,9 +51,9 @@ Routine mode requires the App Group `group.family.kinwall.routine`, assigned to
 `family.kinwall.app`, `family.kinwall.app.routine-monitor` and `family.kinwall.app.routine-shield`
 on the paid team. All three identifiers need Family Controls distribution approval. Regenerate provisioning profiles after
 assigning the group. The widgets, share and Watch widget targets keep their entitlements in a
-`.entitlements` file beside `expo-target.config.js` (only the shared Keychain), so they don't inherit
-the App Group. Don't give them an `entitlements` object in the config instead: that copies the App
-Group in, and an empty `com.apple.security.application-groups` list stops the extension from
+`.entitlements` file beside `expo-target.config.js` (the shared Keychain, plus the widgets' Live
+Activity key group), so they don't inherit the Routine group. Don't give them an `entitlements`
+object in the config instead: that copies the app's App Groups in, and an empty `com.apple.security.application-groups` list stops the extension from
 launching on a Mac (the provisioning profile doesn't provision the key, so it never runs).
 
 **App icons and App Intents**

@@ -22,7 +22,7 @@ import UIKit
     /// leave-by time that came) is still there too, as is an ended one waiting out its dismissal
     /// policy, so ending or replacing the kind ends them as well.
     static func onScreen(_ kind: String) -> [Activity<Attributes>] {
-        Activity<Attributes>.activities.filter { group(kind).contains($0.attributes.kind) && $0.activityState != .dismissed }
+        Activity<Attributes>.activities.filter { group(kind).contains($0.opened.attributes.kind) && $0.activityState != .dismissed }
     }
 
     /// Cooking timers (their finishes, ms since 1970) whose activity the person took away: swiped
@@ -60,11 +60,11 @@ import UIKit
         if kind == "event", let key = attributes.activity, UserDefaults.standard.bool(forKey: "dismissed:" + key) { return }
         var current: Activity<Attributes>?
         for activity in onScreen(kind).sorted(by: { $0.id < $1.id }) {
-            if current == nil, activity.activityState != .ended, same(activity.attributes, attributes) { current = activity }
+            if current == nil, activity.activityState != .ended, same(activity.opened.attributes, attributes) { current = activity }
             else { await close(activity) }
         }
         // A button's failure line outlasts the page's next update (ContentState.keepingFailure).
-        let next = ActivityContent(state: state.keepingFailure(of: current?.content.state), staleDate: stale)
+        let next = ActivityContent(state: state.keepingFailure(of: current?.opened.state), staleDate: stale)
         if kind == "cooking" {
             let timers = cookingTimers(json)
             lastTimers = timers
@@ -73,7 +73,9 @@ import UIKit
             if state.done { if let current { await close(current, next, after: .now.addingTimeInterval(doneFor)) }; return }
             if current == nil && timers.isSubset(of: seenOff) { return }
         }
-        if let current { await current.update(next); return }
+        // A card the server started sealed keeps its attributes inside the sealed block: the page's
+        // plain state would leave it unable to open. The server's own updates keep it current.
+        if let current { if current.attributes.kind != "sealed" { await current.update(next) }; return }
         let push = pushEnabled && attributes.activity != nil
         let activity = try Activity.request(attributes: attributes, content: next, pushType: push ? .token : nil)
         if push { watchToken(activity, onToken) }
@@ -83,7 +85,7 @@ import UIKit
 
     nonisolated private static func watchEventDismissal(_ activity: Activity<Attributes>) {
         Task { for await status in activity.activityStateUpdates where status == .dismissed {
-            if let key = activity.attributes.activity { UserDefaults.standard.set(true, forKey: "dismissed:" + key) }
+            if let key = activity.opened.attributes.activity { UserDefaults.standard.set(true, forKey: "dismissed:" + key) }
             return
         } }
     }
@@ -103,7 +105,7 @@ import UIKit
     /// page next says it's done. `at`: the timer's finish, ms since 1970.
     public static func timerStopped(at: Double) async {
         seenOff.insert(at)
-        for activity in onScreen("cooking") where activity.content.state.date.map({ abs($0.timeIntervalSince1970 * 1000 - at) < 1000 }) ?? false {
+        for activity in onScreen("cooking") where activity.opened.state.date.map({ abs($0.timeIntervalSince1970 * 1000 - at) < 1000 }) ?? false {
             await close(activity)
         }
     }
@@ -131,9 +133,12 @@ import UIKit
 
     private static func removeStale(now: Date) async {
         for activity in Activity<Attributes>.activities where activity.activityState == .active || activity.activityState == .stale {
-            let a = activity.attributes, s = activity.content.state
+            let a = activity.opened.attributes, s = activity.opened.state
+            // A sealed card the app can't open either, with its key readable: it never will, and with
+            // no update token the server can't end it. Opening Kinwall takes it away.
+            let lost = activity.attributes.kind == "sealed" && s.title == Attributes.closedTitle && (try? PushStore.liveRing()) != nil
             let over = (s.event.flatMap { date($0.endsAt) }.map { $0 <= now } ?? false) || (a.endsAt.map { $0 <= now } ?? false) || (a.kind == "cooking" && (s.date.map { $0.addingTimeInterval(30 * 60) <= now } ?? false)) || (a.kind == "shopping" && (activity.content.staleDate.map { $0 <= now } ?? false))
-            if over { await close(activity) }
+            if over || lost { await close(activity) }
         }
     }
 
@@ -145,8 +150,8 @@ import UIKit
         if #available(iOS 17.2, *) {
             Task { for await data in Activity<Attributes>.pushToStartTokenUpdates { onToken(["kind": "start", "token": hex(data)]) } }
         }
-        for activity in Activity<Attributes>.activities where activity.attributes.activity != nil { watchToken(activity, onToken) }
-        Task { for await activity in Activity<Attributes>.activityUpdates where activity.attributes.activity != nil { watchToken(activity, onToken) } }
+        for activity in Activity<Attributes>.activities where activity.opened.attributes.activity != nil { watchToken(activity, onToken) }
+        Task { for await activity in Activity<Attributes>.activityUpdates where activity.opened.attributes.activity != nil { watchToken(activity, onToken) } }
     }
 
     /// Kinds the server can start by push while the app shows one too.
@@ -158,25 +163,26 @@ import UIKit
     private static func coalesce(_ kind: String, preferred: String?) async {
         let cards = onScreen(kind)
         let keep = EventActivityCoordinator.keeper(cards.map {
-            .init(id: $0.id, activity: $0.attributes.activity, running: ($0.activityState == .active || $0.activityState == .stale) && !UserDefaults.standard.bool(forKey: "dismissed:" + ($0.attributes.activity ?? "")))
+            .init(id: $0.id, activity: $0.opened.attributes.activity, running: ($0.activityState == .active || $0.activityState == .stale) && !UserDefaults.standard.bool(forKey: "dismissed:" + ($0.opened.attributes.activity ?? "")))
         }, preferred: preferred)
         for card in cards where card.id != keep { await close(card) }
     }
 
     nonisolated private static func watchToken(_ activity: Activity<Attributes>, _ onToken: @escaping ([String: Any]) -> Void) {
-        let kind = activity.attributes.kind
+        let kind = activity.opened.attributes.kind
+        guard kind != "sealed" else { return }
         if kind == "event" { watchEventDismissal(activity) }
         if coalesced.contains(kind) {
-            Task { @MainActor in try? await eventWork.perform { await coalesce(kind, preferred: activity.attributes.activity) } }
+            Task { @MainActor in try? await eventWork.perform { await coalesce(kind, preferred: activity.opened.attributes.activity) } }
         }
         Task {
             for await data in activity.pushTokenUpdates {
-                var token: [String: Any] = ["kind": "update", "token": hex(data), "activity": activity.attributes.activity ?? ""]
-                if let ends = activity.attributes.endsAt { token["endsAt"] = ISO8601DateFormatter().string(from: ends) }
+                var token: [String: Any] = ["kind": "update", "token": hex(data), "activity": activity.opened.attributes.activity ?? ""]
+                if let ends = activity.opened.attributes.endsAt { token["endsAt"] = ISO8601DateFormatter().string(from: ends) }
                 if coalesced.contains(kind) {
                     let registered = token
                     try? await eventWork.perform {
-                        await coalesce(kind, preferred: activity.attributes.activity)
+                        await coalesce(kind, preferred: activity.opened.attributes.activity)
                         // A duplicate's late token must never replace the survivor's server token.
                         if activity.activityState == .active || activity.activityState == .stale { onToken(registered) }
                     }
@@ -247,5 +253,12 @@ import UIKit
         default:
             return nil
         }
+    }
+}
+
+
+private extension Activity where Attributes == KinwallActivityAttributes {
+    var opened: (attributes: KinwallActivityAttributes, state: KinwallActivityAttributes.ContentState) {
+        attributes.opened(content.state)
     }
 }

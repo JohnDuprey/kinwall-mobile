@@ -19,3 +19,10 @@ test('membership features: release builds opt into production APNs and hosted as
   assert.equal(membership({ KINWALL_PUSH: '1' }).apnsEnvironment, 'development')
   assert.throws(() => membership({ KINWALL_PUSH: '1', KINWALL_APNS_ENV: 'typo' }))
 })
+
+test('locked phone probe needs explicit opt-in and sandbox APNs', () => {
+  const env = { KINWALL_PUSH_PROBE: '1', KINWALL_PUSH: '1' }
+  assert.equal(membership(env).probe, true)
+  assert.equal(membership({ ...env, KINWALL_APNS_ENV: 'production' }).probe, false)
+  assert.equal(membership({ KINWALL_PUSH: '1' }).probe, false)
+})

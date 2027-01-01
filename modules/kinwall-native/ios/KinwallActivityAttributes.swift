@@ -11,6 +11,11 @@ public struct KinwallActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
         /// Cooking: the timer's name. Shopping: the item to get now ("" when all done). Leave / prep: the headline.
         /// Medication: the web app's headline ("Time for Maya's medicine").
+        struct Envelope: Codable, Hashable {
+            let v: Int
+            let k, c: String
+        }
+        var sealed: Envelope?
         public var title: String
         /// Cooking: "Step 3 · Simmer". Shopping: that item's aisle. Leave / prep: the "now" line.
         /// Medication: "due" or "late" (still inside its window).

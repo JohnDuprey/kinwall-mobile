@@ -42,12 +42,13 @@ npx expo run:android
 Keep the variable set during prebuild, Metro and the native build so the embedded Expo config
 matches the Firebase-enabled native app. The page cannot change it. The Expo config sets
 `android.googleServicesFile` and `extra.androidNativePush`. No Firebase file, service-account key,
-signing identity or token belongs in git. This uses the existing expo-notifications FCM receiver
-and `getDevicePushTokenAsync`, not Expo Push Service. The build must have Google Play services.
+signing identity or token belongs in git. KinwallMessagingService extends the Expo FCM service
+and keeps Expo token delivery and `getDevicePushTokenAsync`. The build must have Google Play services.
 See Expo's [direct FCM guide](https://docs.expo.dev/push-notifications/sending-notifications-custom/)
 and [Firebase configuration](https://docs.expo.dev/push-notifications/fcm-credentials/).
 
-A configured build attempts **PUT /api/push/android** with `{ token, deviceName: 'Kinwall Android' }`.
+A configured build attempts **PUT /api/push/android** with `{ token, deviceName: 'Kinwall Android', encryption }`.
+The [sealed push check](NOTIFICATIONS.md#sealed-server-pushes) supplies the key or null.
 The server implements this endpoint and the full native FCM alert sender. A 404 or failed first registration leaves local scheduling enabled and never reports
 push ready; a temporary renewal failure preserves an already working registration. Raw FCM tokens must
 never be posted to the APNs route, browser Web Push registration or Apple App Attest gateway.
@@ -98,7 +99,11 @@ Android app and is distinct from the server's private FCM signing credentials.
 - The web native-push explanation and unavailable-delivery text are platform-aware, with German
   translations. The New chores switch saves the existing server preference.
 
-For the installed expo-notifications receiver, send a visible FCM HTTP v1 message with localized
+After a key announcement send only high priority data messages with the JSON envelope in
+`data.sealed` and a 3600 second lifetime. Kinwall selects the channel after decryption and
+posts once in both foreground and background. Taps go through the same family check.
+
+For legacy registration, send a visible FCM HTTP v1 message with localized
 `notification.title` = “New chore” and `notification.body` = chore title. Use
 `android.priority: 'HIGH'`, `android.ttl: '3600s'` (a TTL of 0 drops the alert while the device sleeps), and
 `android.notification: { channel_id: 'new_chores', tag: 'chore:new:<id>', sound: 'default' }`.

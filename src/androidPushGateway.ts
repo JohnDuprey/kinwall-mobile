@@ -1,3 +1,4 @@
+import { putPush } from './pushEncryption'
 import * as SecureStore from 'expo-secure-store'
 import * as Crypto from 'expo-crypto'
 import KinwallNative from '../modules/kinwall-native'
@@ -38,12 +39,12 @@ const client = new AndroidGatewayEnrollmentClient({
   },
 })
 
-export function registerAndroidGatewayPush<T extends PushStatus>(c: Connection, body: { token: string; deviceName: string }, current: () => boolean): Promise<T> {
+export function registerAndroidGatewayPush<T extends PushStatus>(c: Connection, body: { token: string; deviceName: string; encryption: import('./pushEncryption').PushEncryption | null }, current: () => boolean): Promise<T> {
   return registerAndroidPush(c, body, {
     client, current,
     register: async payload => {
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000)
-      try { return await api<T>(c.baseURL, c.key, 'PUT', 'api/push/android', payload, controller.signal) }
+      try { return await putPush(payload, body => api<T>(c.baseURL, c.key, 'PUT', 'api/push/android', body, controller.signal)) }
       finally { clearTimeout(timer) }
     },
   })

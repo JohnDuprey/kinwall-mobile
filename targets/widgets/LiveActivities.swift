@@ -10,6 +10,18 @@ import WidgetKit
 // (Text(timerInterval:)); when a timer or leave-by time passes, the activity goes stale and says
 // "Done" or "Leave now" without an update.
 
+struct ActivityCard {
+    let attributes: KinwallActivityAttributes
+    let state: KinwallActivityAttributes.ContentState
+    let isStale: Bool
+    init(_ raw: ActivityViewContext<KinwallActivityAttributes>) {
+        let card = raw.attributes.opened(raw.state)
+        attributes = card.attributes
+        state = card.state
+        isStale = raw.isStale
+    }
+}
+
 struct KinwallLiveActivity: Widget {
     /// iOS 18 and later add a small layout (SmallActivity) for the Apple Watch Smart Stack (iOS 18)
     /// and the CarPlay Dashboard (iOS 26), which otherwise get a generic one.
@@ -22,15 +34,24 @@ struct KinwallLiveActivity: Widget {
     }
 
     /// The Lock Screen view is the parameter: from iOS 18 it's one that also draws the small family.
-    static func configuration(_ lockScreen: @escaping (ActivityViewContext<KinwallActivityAttributes>) -> some View) -> some WidgetConfiguration {
-        ActivityConfiguration(for: KinwallActivityAttributes.self) { context in
-            lockScreen(context)
+    static func configuration(_ lockScreen: @escaping (ActivityCard) -> some View) -> some WidgetConfiguration {
+        ActivityConfiguration(for: KinwallActivityAttributes.self) { raw in
+            let context = ActivityCard(raw)
+            Group {
+                #if PUSH_PROBE
+                if context.attributes.kind == "probe" { Text(PushProbe.result(context.state.title)) }
+                else { lockScreen(context) }
+                #else
+                lockScreen(context)
+                #endif
+            }
                 // The system's own background (light or dark with the phone) and text: the accent only
                 // marks the countdown and the main button, as in the Dynamic Island.
                 .activityBackgroundTint(nil)
                 .widgetURL(context.s.event?.link ?? context.attributes.link)
-        } dynamicIsland: { context in
-            DynamicIsland {
+        } dynamicIsland: { raw in
+            let context = ActivityCard(raw)
+            return DynamicIsland {
                 // The leading region is narrow beside the camera: only the icon there, and what it's
                 // about gets the island's full width below.
                 DynamicIslandExpandedRegion(.leading) {
@@ -57,7 +78,7 @@ struct KinwallLiveActivity: Widget {
 /// The expanded Dynamic Island under the icon and countdown: the headline with what it's about under
 /// it in one block, the cooking timer's button beside the block, then any other buttons.
 struct IslandBottom: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 12) {
@@ -86,7 +107,7 @@ struct IslandBottom: View {
 
 @available(iOS 18.0, *)
 struct FamilyActivity: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     @Environment(\.activityFamily) private var family
     var body: some View {
         if family == .small { SmallActivity(context: context) } else { LockScreenActivity(context: context) }
@@ -97,7 +118,7 @@ struct FamilyActivity: View {
 /// its Pause/Start icon; medicine has no buttons (they don't fit), so a tap opens it instead. A
 /// medicine stays the web app's headline, never its name. CarPlay disables interactive elements.
 struct SmallActivity: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     var body: some View {
         // The Lock Screen's layout cut down (as CarPlay shows a coffee order: "Starbucks / Got it!"):
         // the subject, then the state big, and a cooking timer's round button on the right.
@@ -105,7 +126,10 @@ struct SmallActivity: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(context.attributes.icon).font(.footnote)
-                    Text(context.subject).font(.footnote.weight(.semibold)).lineLimit(1)
+                    Text(context.subject)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(context.showsTrailing ? 1 : 2)
+                        .minimumScaleFactor(context.showsTrailing ? 1 : 0.7)
                 }
                 ActivityState(context: context).font(.title2.weight(.semibold)).minimumScaleFactor(0.7)
                 if let detail = context.s.status ?? context.detailLine { Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
@@ -121,7 +145,7 @@ struct SmallActivity: View {
 /// The big state: the countdown (or "Done", "Now", a paused timer's time left), or words when time
 /// isn't the point.
 struct ActivityState: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     var body: some View {
         Group {
             if let words = context.stateWords { Text(words).foregroundStyle(.primary) }
@@ -134,7 +158,7 @@ struct ActivityState: View {
 /// The Lock Screen's actions as round icon buttons on the right (Taken and Snooze, Got it and Open,
 /// Pause or Start, Stop showing), each with its words for VoiceOver.
 struct RoundActions: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     var body: some View {
         HStack(spacing: 10) {
             switch context.attributes.kind {
@@ -185,8 +209,10 @@ extension KinwallActivityAttributes {
     }
 }
 
-extension ActivityViewContext<KinwallActivityAttributes> {
+extension ActivityCard {
     var s: KinwallActivityAttributes.ContentState { state }
+    /// When a sealed card has no timing data, keep the title without a countdown or "Now".
+    var showsTrailing: Bool { attributes.kind != "sealed" || s.date != nil || s.left != nil }
     /// Past its time: a timer that's up, a leave-by or start-prep time that has come.
     var due: Bool { s.left == nil && (isStale || s.done || (s.date.map { $0 <= .now } ?? false)) }
     /// A cooking timer's headline and countdown (KinwallKit CookingLine).
@@ -196,7 +222,7 @@ extension ActivityViewContext<KinwallActivityAttributes> {
         switch attributes.kind {
         case "cooking": s.left != nil ? "Paused: \(s.title)" : due ? "Done: \(s.title)" : cooking.headline
         case "shopping": s.count == 0 ? "All done at \(attributes.name)" : s.title.isEmpty ? "\(s.count) left" : s.title
-        case "event": s.title
+        case "event", "sealed": s.title
         case "medication": s.title // the web app's headline ("Time for Maya's medicine")
         default: due ? (s.detail ?? "Time to go") : s.title
         }
@@ -220,7 +246,7 @@ extension ActivityViewContext<KinwallActivityAttributes> {
     var subject: String {
         switch attributes.kind {
         case "cooking": s.title // the timer: "Rice", "10 min"
-        case "event": s.title
+        case "event", "sealed": s.title
         default: attributes.name
         }
     }
@@ -247,6 +273,7 @@ extension ActivityViewContext<KinwallActivityAttributes> {
         case "prep": return due ? s.title : s.date.map { "Start by \(time($0))" }
         case "event": return s.event?.location
         case "shopping": return nil // ShoppingLineView
+        case "sealed": return nil
         default: return s.title == attributes.name ? s.detail : s.title
         }
     }
@@ -275,7 +302,7 @@ extension ActivityViewContext<KinwallActivityAttributes> {
 
 /// The countdown, or what the activity counts.
 struct Trailing: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     /// A widget's live countdown fills its row, so it needs telling which edge to keep to.
     var alignment: TextAlignment = .trailing
     var body: some View {
@@ -285,7 +312,7 @@ struct Trailing: View {
             Text(Duration.seconds(ceil(left / 1000)).formatted(.time(pattern: left >= 3_600_000 ? .hourMinuteSecond : .minuteSecond))).monospacedDigit()
         } else if let date = context.s.date, !context.due {
             Text(timerInterval: Date.now...max(date, .now), countsDown: true).monospacedDigit().multilineTextAlignment(alignment)
-        } else {
+        } else if context.showsTrailing {
             Text(context.attributes.kind == "cooking" ? "Done" : "Now")
         }
     }
@@ -294,7 +321,7 @@ struct Trailing: View {
 // MARK: - Lock Screen
 
 struct LockScreenActivity: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     var body: some View {
         // Laid out like the system's own activities (a coffee order, a ride): the icon, a small line
         // saying what this is and the subject; then the state big, one line under it, and round
@@ -345,7 +372,7 @@ struct LockScreenActivity: View {
 /// "Dairy · then Dishwasher tablets (Aisle 17)": only the next item's name gives way when it's long,
 /// never where things are. Nothing once the trip is done.
 struct ShoppingLineView: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     var body: some View {
         let line = context.shoppingLine
         if context.s.count > 0, !line.text.isEmpty {
@@ -361,7 +388,7 @@ struct ShoppingLineView: View {
 
 /// Taken and Snooze 10 min (MarkDoseActivityIntent, native/ios/LiveActivityIntents.swift).
 struct DoseButtons: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     var body: some View {
         if let dose = context.attributes.dose {
             HStack(spacing: 10) {
@@ -382,7 +409,7 @@ struct DoseButtons: View {
 
 /// Got it ticks the next item (GotItIntent, native/ios/LiveActivityIntents.swift); Open opens shopping mode.
 struct ShoppingButtons: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     var body: some View {
         HStack(spacing: 10) {
             // On a combined trip the item can be on the other list: its entry carries that list's id.
@@ -420,7 +447,7 @@ extension Color {
 }
 
 struct EventStopButton: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     var body: some View {
         if let e = context.s.event {
             Button(intent: StopEventActivityIntent(eventId: e.eventId, occurrenceStart: e.occurrenceStart ?? "")) { Text("Stop showing") }.buttonStyle(.bordered)
@@ -429,7 +456,7 @@ struct EventStopButton: View {
 }
 
 struct CookingTimerButton: View {
-    let context: ActivityViewContext<KinwallActivityAttributes>
+    let context: ActivityCard
     /// 44 in the Dynamic Island; 56 on the Lock Screen; 40 in the small (Watch, CarPlay) card.
     var size: CGFloat = 44
     var body: some View {

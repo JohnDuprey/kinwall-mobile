@@ -1,10 +1,11 @@
 import { renewWithin, type GatewayKind } from './gatewayEnrollment.ts'
+import { foreignPushToken } from './pushEncryption.ts'
 
 type Connection = { baseURL: string; key: string }
 /** Why push stayed off, for the web settings: the server has no public address, the app or phone
  * couldn't be verified (or the gateway was out of reach), or the server didn't take the credential. */
 export type PushProblem = 'address' | 'device' | 'server'
-export type PushStatus = { push: boolean; delivery?: 'direct' | 'gateway' | 'unavailable'; gatewayExpiresAt?: number; gatewayAvailable?: boolean; gatewayServer?: string | null; problem?: PushProblem }
+export type PushStatus = { push: boolean; encryptionKeyId?: string | null; delivery?: 'direct' | 'gateway' | 'unavailable'; gatewayExpiresAt?: number; gatewayAvailable?: boolean; gatewayServer?: string | null; problem?: PushProblem }
 type Body = { token: string; [key: string]: unknown; gateway?: { credential: string } | null }
 type Dependencies<T extends PushStatus, K extends string> = {
   register(body: Body): Promise<T>
@@ -36,11 +37,12 @@ export async function registerPush<T extends PushStatus, K extends GatewayKind |
     if (deps.current && !deps.current()) { await deps.revoke(input); return { ...registered, push: false } }
     if (!registered.push) { await deps.revoke(input); return { ...registered, problem: 'server' } }
     return registered
-  } catch {
+  } catch (error) {
     // Failed enrollment cannot turn off local reminders. Revoke any newly issued capability
     // if the server handoff failed, including an ambiguous timeout after it accepted the body.
     if (issued) {
       await deps.revoke(input).catch(() => {})
+      if (foreignPushToken(error)) throw error
       return { ...first, push: false, problem: 'server' }
     }
     const kept = first.push && first.delivery === 'gateway' && (first.gatewayExpiresAt ?? 0) <= Date.now() ? { ...first, push: false } : first

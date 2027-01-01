@@ -11,6 +11,9 @@ enum AppHooks {
     /// Siri learns the family's list, store, people and chore names (SiriIntents.swift entities)
     /// for its phrases; again whenever the app comes back, since they change.
     static func launched() {
+        #if PUSH_PROBE
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { PushProbe.start() }
+        #endif
         NotificationActions.start() // the reminders' Snooze, Taken and Done
         CookingAlarms.stopIntent = { StopCookingTimerIntent(at: $0) } // a cooking alarm's Stop ends its Live Activity
         KinwallShortcuts.updateAppShortcutParameters()

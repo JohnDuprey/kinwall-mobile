@@ -88,3 +88,106 @@ test('native push: an unchanged registration is not sent again until it is due',
   await session.register('bb') // turned off and on again
   assert.equal(sent.length, 6)
 })
+
+test('key loss withdraws immediately even with an unchanged medicine subscription', async () => {
+  const calls: unknown[] = []
+  let lost = false
+  const session = new NativePushSession({
+    encryption: async () => lost ? null : { v: 1, k: 'key', p256dh: 'point', auth: 'secret' },
+    register: async (_, token, encryption) => {
+      calls.push(encryption?.k ?? null)
+      return { push: true, subscription: { id: token }, encryptionKeyId: encryption?.k ?? null }
+    },
+    remove: async () => {}, changed: () => {},
+  })
+  session.setDevice({ baseURL: 'https://family.example', key: 'one' })
+  await session.register('phone')
+  await session.register('phone')
+  lost = true
+  await session.register('rotated-phone')
+  assert.deepEqual(calls, ['key', null])
+  assert.equal(session.registration?.push, true)
+})
+
+test('a revocation answer racing the first registration retries only after its rejection', async () => {
+  const { ApiError } = await import('../src/api.ts')
+  const c = { baseURL: 'https://family.example', key: 'new-sign-in' }
+  let reject!: (error: Error) => void
+  let attempts = 0
+  const session = new NativePushSession({
+    register: async () => {
+      if (++attempts === 1) return new Promise((_, fail) => { reject = fail })
+      return { push: true, subscription: { id: 'phone' } }
+    },
+    remove: async () => {}, changed: () => {},
+  })
+  session.setDevice(c)
+  const registering = session.register('same-provider-token')
+  await new Promise(resolve => setImmediate(resolve))
+  const revoked = session.retryBlocked(c.baseURL)
+  reject(new ApiError(403, 'Different device'))
+  await Promise.all([registering, revoked])
+  assert.equal(attempts, 2)
+  assert.equal(session.registration?.push, true)
+})
+
+for (const [description, confirmation, expected, requests] of [
+  ['matching', { encryptionKeyId: 'phone-key' }, 'phone-key', 1],
+  ['missing', {}, undefined, 1],
+  ['different', { encryptionKeyId: 'other-key' }, undefined, 2],
+  ['null', { encryptionKeyId: null }, undefined, 2],
+] as const) {
+  test(`native push: ${description} confirmation controls encryption status without disabling push`, async () => {
+    let count = 0
+    let response: { encryptionKeyId?: string | null } = { encryptionKeyId: 'old-key' }
+    let key = 'old-key'
+    const session = new NativePushSession({
+      encryption: async () => ({ v: 1, k: key, p256dh: 'point', auth: 'secret' }),
+      register: async () => {
+        count++
+        return { push: true, subscription: { id: 'phone' }, ...response }
+      },
+      remove: async () => {}, changed: () => {},
+    })
+    session.setDevice({ baseURL: 'https://family.example', key: 'test' })
+    await session.register('token')
+    assert.equal(session.registration?.encryptionKeyId, 'old-key')
+
+    key = 'phone-key'
+    response = confirmation
+    await session.register('token')
+    await session.register('token')
+    assert.equal(session.registration?.encryptionKeyId, expected)
+    assert.equal(session.registration?.push, true)
+    assert.equal(count, 1 + requests)
+  })
+}
+
+test('a foreign token keeps local reminders enabled and retries the unchanged key after release', async () => {
+  const { ApiError } = await import('../src/api.ts')
+  const c = { baseURL: 'https://family.example', key: 'new-sign-in' }
+  const encryption = { v: 1 as const, k: 'phone-key', p256dh: 'point', auth: 'secret' }
+  const announcements: unknown[] = []
+  let refused = true
+  const session = new NativePushSession({
+    encryption: async () => encryption,
+    register: async (_, __, key) => {
+      announcements.push(key)
+      if (refused) throw new ApiError(403, 'Different device')
+      return { push: true, subscription: { id: 'phone' }, encryptionKeyId: encryption.k }
+    },
+    remove: async () => {}, changed: () => {}, now: () => 100,
+  })
+  session.setDevice(c)
+  session.registration = { baseURL: c.baseURL, id: 'phone', push: true, encryptionKeyId: encryption.k }
+  await session.register('same-provider-token')
+  assert.equal(pushRegistrationActive(session.registration, c.baseURL), false)
+  assert.equal(session.registration?.encryptionKeyId, undefined)
+  await session.register('same-provider-token')
+  await session.retryBlocked('https://other.example')
+  assert.deepEqual(announcements, [encryption])
+  refused = false
+  await session.retryBlocked(c.baseURL)
+  assert.deepEqual(announcements, [encryption, encryption])
+  assert.equal(pushRegistrationActive(session.registration, c.baseURL), true)
+})

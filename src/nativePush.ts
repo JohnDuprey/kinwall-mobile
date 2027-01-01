@@ -9,6 +9,7 @@ import { NativePushSession, pushRegistrationActive, type PushRegistration } from
 import { registerGatewayPush, revokeGatewayServer, flushGatewayRevocations } from './pushGateway'
 import { registerAndroidGatewayPush, revokeAndroidGatewayServer, flushAndroidGatewayRevocations } from './androidPushGateway'
 import type { PushStatus } from './pushGatewayRegistration'
+import { onGrantRevoked } from './sharedKey'
 
 const SAVED = 'nativePushRegistration', DISABLED = 'nativePushDisabledFor'
 // Background reminder refreshes run while locked. Keep this registration metadata readable then
@@ -38,12 +39,13 @@ async function request<T>(c: Connection, method: string, path: string, body?: un
   finally { clearTimeout(timer) }
 }
 const session = new NativePushSession({
-  register: (c, token) => {
+  encryption: async () => await KinwallNative?.pushEncryption?.(false).catch(() => null) ?? null,
+  register: (c, token, encryption) => {
     const kind = transport()
     if (!kind) throw new Error('Native push unavailable')
     return registerNativeToken<PushStatus & { subscription: { id: string } }>(kind, token, Platform.OS === 'ios' && Platform.isPad, {
-      apple: body => registerGatewayPush(c, 'api/push/native', body, 'alert', () => wanted?.baseURL === c.baseURL && wanted.key === c.key),
-      android: body => registerAndroidGatewayPush(c, body, () => wanted?.baseURL === c.baseURL && wanted.key === c.key && canRegister),
+      apple: body => registerGatewayPush(c, 'api/push/native', { ...body, encryption }, 'alert', () => wanted?.baseURL === c.baseURL && wanted.key === c.key),
+      android: body => registerAndroidGatewayPush(c, { ...body, encryption }, () => wanted?.baseURL === c.baseURL && wanted.key === c.key && canRegister),
     })
   },
   remove: async (c, id) => {
@@ -55,6 +57,11 @@ const session = new NativePushSession({
     try { if (r) SecureStore.setItem(SAVED, JSON.stringify(r), STORAGE); else SecureStore.setItem(SAVED, 'null', STORAGE) } catch {}
     for (const f of listeners) f()
   },
+})
+onGrantRevoked(server => {
+  if (canRegister && wanted?.baseURL === server && SecureStore.getItem(DISABLED) !== server) {
+    session.retryBlocked(server).catch(() => {})
+  }
 })
 
 /** Called after permission and on resume. Android uses its own Play Integrity enrollment for raw FCM tokens.
@@ -99,6 +106,7 @@ export async function clearNativePush(): Promise<void> {
   canRegister = false
   wanted = null
   const removed = session.clear().catch(() => {}) // the server's copy, 10 s per request (request above)
+  await KinwallNative?.clearPushEncryption?.().catch(() => {})
   // This device's side first, so a sign-out offline isn't left waiting on the server for it.
   await Notifications.dismissAllNotificationsAsync().catch(() => {})
   await SecureStore.deleteItemAsync(SAVED).catch(() => {})

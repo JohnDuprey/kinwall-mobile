@@ -11,9 +11,9 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import type { Tokens } from './oauth'
 import { doseChanged, refreshReminders, refreshRemindersOnResume, requestPermission } from './reminders'
-import { nativePushAvailable, onNativePushChange, savedNativePush, setNativePushEnabled, syncNativePush } from './nativePush'
+import { nativePushAvailable, onNativePushChange, remoteMedicineReminders, savedNativePush, setNativePushEnabled, syncNativePush } from './nativePush'
 import { type Surface, activityColors, frameColors, parseAppearance } from './appearance'
-import { setEventActivities, activitiesEnabled, endActivity, endAllActivities, setActivityDevice, setLeaveByPush, setMedicineActivityPush, setActivityPushAllowed, showActivity } from './liveActivities'
+import { setEventActivities, activitiesEnabled, endActivity, endAllActivities, retryBlockedActivityPush, setActivityDevice, setLeaveByPush, setMedicineActivityPush, setActivityPushAllowed, showActivity } from './liveActivities'
 import * as Notifications from 'expo-notifications'
 import { hideSplash, saveAppearance, savedAppearance, useUi } from './theme'
 import { type Session, freshTokens, needsRefresh } from './session'
@@ -297,7 +297,13 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
   const syncPushPage = () => web.current?.injectJavaScript(nativePushPageScript(url, savedNativePush(), session.mode !== 'demo' && nativePushAvailable()))
   useEffect(() => {
     syncPushPage()
-    return onNativePushChange(syncPushPage)
+    let remote = remoteMedicineReminders(url)
+    return onNativePushChange(() => {
+      syncPushPage()
+      const ready = remoteMedicineReminders(url)
+      if (ready !== remote && savedNativePush()?.baseURL === url) refreshReminders().catch(() => {})
+      remote = ready
+    })
   }, [url, session.mode])
 
   // Live Activities may have been turned on or off in iPhone Settings meanwhile: tell the page. A
@@ -310,6 +316,7 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
       if (s !== 'active') return
       web.current?.injectJavaScript(`try { window.kinwallNative.liveActivities = ${JSON.stringify(activitiesEnabled())}; window.dispatchEvent(new Event('kinwallnative')) } catch (e) {} true;`)
       setActivityPushAllowed(activitiesEnabled() === true && (await Notifications.getPermissionsAsync()).granted)
+      retryBlockedActivityPush()
       syncNativePush().catch(() => {}).finally(refreshRemindersOnResume) // the push registration skips itself when unchanged (nativePushSession.ts)
       if (heldLeaveBy.current && (await Notifications.getPermissionsAsync()).granted) showActivity('leaveBy', heldLeaveBy.current, activityColors(frameNow.current))
     })
