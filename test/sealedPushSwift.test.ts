@@ -15,7 +15,7 @@ test('CryptoKit opens the shared sealed push fixtures and checks rotation and me
     const attributes = join(dir, 'KinwallActivityAttributes.swift')
     const shims = join(dir, 'Shims.swift')
     writeFileSync(attributes, readFileSync(join(native, 'KinwallActivityAttributes.swift'), 'utf8').replace('import ActivityKit\n', ''))
-    writeFileSync(shims, 'public protocol ActivityAttributes {}\nenum PushStore { static let liveEnabled = true; static func liveRing() throws -> PushRing? { nil } }\n')
+    writeFileSync(shims, 'public protocol ActivityAttributes: Codable {}\nenum PushStore { static let liveEnabled = true; static func liveRing() throws -> PushRing? { nil } }\n')
     execFileSync('xcrun', ['swiftc', attributes, shims, join(native, 'SealedPush.swift'), join(native, 'SealedActivity.swift'), 'test/swift/sealed-push/main.swift', '-o', binary])
     assert.match(execFileSync(binary, fixtures.map(file => join('test/push-fixtures', file)), { encoding: 'utf8' }), /Sealed push checks passed/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
