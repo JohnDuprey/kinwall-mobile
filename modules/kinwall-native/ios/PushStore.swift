@@ -3,7 +3,7 @@ import Security
 
 // The host is the only key writer. Extension readers see one atomic Keychain item per ring.
 enum PushStore {
-    static let liveEnabled = false
+    static let liveEnabled = true
     private static let lock = NSLock()
     private static func query(_ name: String) throws -> [String: Any] {
         guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String, !prefix.isEmpty, !prefix.hasPrefix("$(") else { throw PushError.storage }
