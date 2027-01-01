@@ -7,7 +7,7 @@ The app opens three kinds of links.
   `family.kinwall.app:/provider-return`). These can act: tick a chore, check what was shared, fill in a receipt.
 - **`kinwall:`** is for links from anywhere else, such as a web page, a message or a QR code. Any
   app can claim a short scheme and any web page can fire one, so these links only open a page. They
-  never tick, save or fill in anything, and sign-in never uses them.
+  never tick or save anything, and sign-in never uses them. A Village invite can fill in a review.
 - **`https://<family>.kinwall.family/…`**, a family's own web addresses, tapped in Messages, Mail
   or anywhere else: recipe links (`/r/<name>`), `/open` and `/#/` pages. They open the app instead
   of the browser (see below).
@@ -46,10 +46,9 @@ which needs the site's `assetlinks.json` to carry `handle_all_urls` and the app'
 | Link | What it opens |
 |---|---|
 | `kinwall://open?to=<page>` | A page: `home`, `calendar` (Home), `chores`, `lists`, `meals`, `contacts`, `upkeep`, `groceries` or `groceries/shop`. `list=`, `recipe=` and `contact=` pick one, as the widgets do (`to=lists&list=<id>`). |
-| `kinwall://open?link=<https address>` | A Kinwall page by its web address, URL-encoded. |
+| `kinwall://open?link=<URL-encoded address>` | A Kinwall page or Village invite by its web address. |
 
-Other pages, and anything that acts or fills in a change (`done=`, `shared=`, `receipt=`,
-`checkin=`, `pair=`…), are ignored: the link does nothing, or opens the page alone.
+Actions like `done=`, `shared=`, `receipt=`, `checkin=` and `pair=` are ignored.
 
 With `link=`:
 
@@ -67,6 +66,23 @@ With `link=`:
 - **An older server** that doesn't have the shared-recipe page yet: the recipe's public page opens in
   the browser instead of the app landing on Home.
 
+## Village invites
+
+On a phone, tap **Open in the Kinwall app** on the invite page. The app opens **Settings → Family →
+Village** on the Kinwall where you're signed in, with the invite filled in. A parent reviews it and
+taps **Join**. Your own family's invite opens the invite page with a message that it's yours.
+
+If you're signed out, in the demo, changing servers, or your Kinwall can't open the Village handoff,
+the original invite opens in the browser with its fragment intact. Tap **Continue in the browser**
+or **Copy invite** on the invite page. If your Kinwall is older, paste the link into **Village** on
+your own Kinwall. On an older invite page, copy the whole address, including the part after `#`.
+
+The app accepts a single `link=` argument containing the URL-encoded HTTP or HTTPS invite. The
+address ends in `/#/village?code=<code>` with an optional base64url `&name=<name>`. The app keeps
+its current server and sign-in, hands the invite over in memory, and leaves invite details out of
+its restart route and error details. A cross-family invite is passed to Settings on your own
+Kinwall. The browser handles visits to the other family's server.
+
 ## For developers
 
 - `src/links.ts` `schemeLink` parses `kinwall:` links (tests: `test/schemeLink.test.ts`) and
@@ -83,6 +99,10 @@ With `link=`:
   WebShell (`recipeRouteScript`) checks it once the page has loaded, for `r/<x>` and the import
   sheet alike; without it the page posts `routeMissing` and the app opens the recipe's page
   (`missingRouteUrl`) in the browser.
+- The web app advertises the `village-invite` token in `<html data-routes>`. After the signed-in
+  WebView loads, the app checks the token and origin before setting the hash. Settings takes the
+  invite from `#/settings?tab=family&section=village&invite=…` and replaces the hash with the
+  ordinary Village route. The WebView bridge reports only the handoff ID and whether it applied.
 - Try one: `xcrun simctl openurl booted 'kinwall://open?to=chores'`, or
   `adb shell am start -a android.intent.action.VIEW -d 'kinwall://open?to=chores'`. For Android's
   verified links before the site lists the app's key, approve them on an emulator:

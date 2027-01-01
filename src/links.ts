@@ -1,3 +1,5 @@
+import { villageInviteAddress } from './villageInvite.ts'
+
 // The app's own links (family.kinwall.app:/open?…) from widgets, Live Activities, reminders and
 // shares, as the web app's route. No React Native imports, so test/links.test.ts runs it under node.
 
@@ -131,9 +133,9 @@ export function webPasskeys(server: string): boolean {
 
 /** What a kinwall:// link does (App.tsx): a route in this app's web view, or an https page for the
  * browser. Any app or web page can claim or fire a short scheme, so these only ever navigate: no
- * done=, shared=, receipt= or anything else that acts or fills in a change, and never sign-in
- * (src/oauth.ts and src/providerReturn.ts keep family.kinwall.app). */
-export type SchemeLink = { route: string } | { browser: string }
+ * done=, shared=, receipt= or sign-in (src/oauth.ts and src/providerReturn.ts keep family.kinwall.app).
+ * A Village invite only prefills the web app's review. */
+export type SchemeLink = { route: string } | { browser: string } | { villageInvite: string }
 
 // The pages a kinwall://open?to= link may open, and the selections it may carry (both only navigate).
 const SCHEME_PAGES = new Set(['home', 'calendar', 'chores', 'lists', 'meals', 'contacts', 'upkeep', 'groceries', 'groceries/shop'])
@@ -148,10 +150,48 @@ const SCHEME_PICKS = ['list', 'recipe', 'contact']
 export function schemeLink(link: string, server: string | null | undefined): LinkAction | null {
   const m = /^kinwall:(?:\/\/)?open\/?\?(.*)$/i.exec(link)
   if (!m || link.length > 4000) return null
-  const q = new URLSearchParams(m[1])
-  if (q.has('link')) return q.has('to') || q.getAll('link').length !== 1 ? null : schemeAddress(q.get('link')!, server)
+  const query = m[1]!
+  const q = new URLSearchParams(query)
+  if (q.has('link')) {
+    const values = q.getAll('link')
+    if (q.has('to') || values.length !== 1) return null
+    const raw = values[0]!
+    const invite = /^kinwall:\/\/open\?link=[^&#]+$/i.test(link) && !/[\\\s\p{Cc}]/u.test(link) ? villageInviteAddress(raw) : null
+    return invite ? { villageInvite: invite } : schemeAddress(raw, server)
+  }
   const route = schemePage(q.get('to'), q)
   return route ? { route } : null
+}
+
+/** Native URL events may arrive before the saved session is ready. The launch URL can also be
+ * reported as an event, so compare Village links just during the one initial lookup. */
+export function createLinkInbox(getInitialURL: () => Promise<string | null>) {
+  let listener: ((url: string) => void) | null = null
+  let launch: 'unread' | 'reading' | 'read' = 'unread'
+  const early: string[] = []
+  const drain = () => {
+    if (listener) early.splice(0).forEach(listener)
+  }
+  return {
+    receive(url: string) {
+      if (!listener || launch === 'reading') early.push(url)
+      else listener(url)
+    },
+    listen(open: (url: string) => void, openInitial: (url: string) => void) {
+      listener = open
+      if (launch === 'unread') {
+        launch = 'reading'
+        const finishLaunch = (url: string | null) => {
+          launch = 'read'
+          const duplicate = url && early.includes(url) && 'villageInvite' in (schemeLink(url, null) ?? {})
+          drain()
+          if (url && !duplicate) openInitial(url)
+        }
+        getInitialURL().then(finishLaunch, () => finishLaunch(null)).catch(() => {})
+      } else if (launch === 'read') drain()
+      return () => { listener = null }
+    },
+  }
 }
 
 function schemePage(to: string | null, q: URLSearchParams): string | null {
