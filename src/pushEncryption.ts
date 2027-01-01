@@ -3,6 +3,10 @@ import { ApiError } from './api.ts'
 export type PushEncryption = { v: 1; k: string; p256dh: string; auth: string }
 type Hint = { type: string; server: string; url?: string }
 
+/** The registration endpoints also use 403 for permissions unrelated to token ownership. */
+export const foreignPushToken = (error: unknown) =>
+  error instanceof ApiError && error.status === 403 && error.message === 'Different device'
+
 /** An omitted confirmation is a legacy registration. An explicit disagreement can be retried. */
 export function pushKeyConfirmation(encryption: PushEncryption | null, keyId: string | null | undefined) {
   if (keyId === undefined) return 'unconfirmed'

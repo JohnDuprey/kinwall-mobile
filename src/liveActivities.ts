@@ -8,7 +8,7 @@ import { type LeaveByEvent, type LeaveByPerson, leaveByAlarms } from './leaveBy'
 import { registerGatewayPush, revokeGatewayToken } from './pushGateway'
 import type { PushStatus } from './pushGatewayRegistration'
 import { activityPushPreferences, activityPushReady, activityPushWanted, endsOnServer, registerActivityPush, retireActivityPush } from './activityPushPreferences'
-import { widgetConnection } from './sharedKey'
+import { onGrantRevoked, widgetConnection } from './sharedKey'
 
 // The Live Activities on iPhone (modules/kinwall-native/ios/LiveActivities.swift draws nothing
 // itself; targets/widgets/LiveActivities.swift does): the web app says what to show
@@ -82,6 +82,7 @@ const flush = () => {
     else void put(token)
   }
 }
+onGrantRevoked(server => { if (device?.baseURL === server) flush() })
 export function setActivityDevice(c: Connection | null) {
   if (!c || (device && device.baseURL !== c.baseURL)) {
     if (device) retireDevice(device)
@@ -118,6 +119,7 @@ function syncActivityPreferences() {
 export function setLeaveByPush(on: boolean) { leaveByWanted = on; syncActivityPreferences() }
 export function setMedicineActivityPush(value: unknown) { medicineWanted = value; syncActivityPreferences() }
 export function setActivityPushAllowed(on: boolean) { allowed = on; syncActivityPreferences() }
+export function retryBlockedActivityPush() { if (allowed) void activityPushRetries.retryBlocked() }
 const activityToken = (t: ActivityToken) => { if (t.kind === 'start') start = t; else updates.set(t.activity ?? '', t); flush() }
 KinwallNative?.addListener('activityToken', activityToken)
 for (const token of KinwallNative?.activityPushTokens?.() ?? []) activityToken(token)

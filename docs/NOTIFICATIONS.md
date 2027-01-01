@@ -83,6 +83,10 @@ is best effort. Keys rotate after 90 days, with seven days to receive older mess
 The phone treats alert encryption as confirmed only when the server echoes the phone's
 alert key ID. Live Activities check their separate key ID. Servers that omit the
 confirmation can still register tokens, and the phone retries an explicit mismatch.
+If a push token still belongs to a previous sign-in, local reminders stay available
+while the app waits to register. An OAuth sign-out queues grant revocation in secure
+storage if the server is unreachable. When it answers the revocation, the app can
+retry registration without changing the push key.
 Keep the registration, envelope, text and key material out of logs.
 
 The notification service opens alerts using the shared iOS Keychain after first unlock.

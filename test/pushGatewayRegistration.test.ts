@@ -127,3 +127,18 @@ test('push registration: says why push stayed off', async () => {
   assert.equal((await run({})).problem, 'server')
   assert.equal((await run({ register: async body => { if (body.gateway) throw new Error('400'); return { ...unavailable, gatewayAvailable: true } } })).problem, 'server')
 });
+
+test('a foreign token rejection during gateway handoff is preserved after cleanup', async () => {
+  const { ApiError } = await import('../src/api.ts')
+  const rejected = new ApiError(403, 'Different device')
+  let revoked = false
+  await assert.rejects(registerPush(c, { token }, 'alert', {
+    register: async body => {
+      if (body.gateway) throw rejected
+      return { push: false, delivery: 'unavailable' }
+    },
+    enroll: async () => ({ credential: 'fake', expiresAt: Date.now() + 86400000 }),
+    revoke: async () => { revoked = true },
+  }), error => error === rejected)
+  assert.equal(revoked, true)
+})

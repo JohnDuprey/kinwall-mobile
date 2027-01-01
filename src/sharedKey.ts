@@ -62,6 +62,11 @@ const removals: Box = {
   get: async () => (KinwallNative ? KinwallNative.keychainGet(PENDING, false) : null),
   set: async (v) => { if (KinwallNative) await KinwallNative.keychainSet(PENDING, false, v) },
 }
+const grantRevoked = new Set<(baseURL: string) => void>()
+export const onGrantRevoked = (listener: (baseURL: string) => void) => {
+  grantRevoked.add(listener)
+  return () => { grantRevoked.delete(listener) }
+}
 const send: Send = async (r) => {
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), 10_000)
@@ -70,7 +75,11 @@ const send: Send = async (r) => {
     const res = r.kind === 'key'
       ? await fetch(url, { method: 'DELETE', headers: { Accept: 'application/json', Authorization: `Bearer ${r.key}` }, signal: ctl.signal })
       : await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: r.refreshToken, client_id: r.clientId }).toString(), signal: ctl.signal })
-    return await answered(r.kind, url, res)
+    const done = await answered(r.kind, url, res)
+    if (done && r.kind === 'grant') for (const listener of grantRevoked) {
+      try { listener(r.baseURL) } catch { /* Registration can retry independently of cleanup. */ }
+    }
+    return done
   } catch { return false } finally { clearTimeout(timer) }
 }
 /** Writes the removal down, then sends it once `ready` settles (or tries again when the app next

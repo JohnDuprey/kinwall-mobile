@@ -69,3 +69,16 @@ test('queued registration checks sign-out again before sending credentials',asyn
  retries.clear();resume();await pending
  assert.equal(sent,false)
 })
+
+test('a foreign Activity token waits for a recovery trigger instead of polling',async t=>{
+ const {ApiError}=await import('../src/api.ts')
+ t.mock.timers.enable({apis:['setTimeout','Date'],now:0})
+ const retries=new ActivityPushRetries()
+ t.after(()=>retries.clear())
+ let attempts=0
+ await retries.register('start',async()=>{if(++attempts===1)throw new ApiError(403,'Different device')},()=>true)
+ t.mock.timers.tick(120000);await turn()
+ assert.equal(attempts,1)
+ await retries.retryBlocked()
+ assert.equal(attempts,2)
+})

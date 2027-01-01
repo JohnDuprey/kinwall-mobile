@@ -9,6 +9,7 @@ import { NativePushSession, pushRegistrationActive, type PushRegistration } from
 import { registerGatewayPush, revokeGatewayServer, flushGatewayRevocations } from './pushGateway'
 import { registerAndroidGatewayPush, revokeAndroidGatewayServer, flushAndroidGatewayRevocations } from './androidPushGateway'
 import type { PushStatus } from './pushGatewayRegistration'
+import { onGrantRevoked } from './sharedKey'
 
 const SAVED = 'nativePushRegistration', DISABLED = 'nativePushDisabledFor'
 // Background reminder refreshes run while locked. Keep this registration metadata readable then
@@ -56,6 +57,11 @@ const session = new NativePushSession({
     try { if (r) SecureStore.setItem(SAVED, JSON.stringify(r), STORAGE); else SecureStore.setItem(SAVED, 'null', STORAGE) } catch {}
     for (const f of listeners) f()
   },
+})
+onGrantRevoked(server => {
+  if (canRegister && wanted?.baseURL === server && SecureStore.getItem(DISABLED) !== server) {
+    session.retryBlocked(server).catch(() => {})
+  }
 })
 
 /** Called after permission and on resume. Android uses its own Play Integrity enrollment for raw FCM tokens.
