@@ -55,11 +55,11 @@ struct KinwallLiveActivity: Widget {
                 // The leading region is narrow beside the camera: only the icon there, and what it's
                 // about gets the island's full width below.
                 DynamicIslandExpandedRegion(.leading) {
-                    Text(context.attributes.icon).font(.title3).padding(.leading, 4)
+                    Text(context.attributes.icon).font(.title3).padding(.leading, 4).dynamicTypeSize(...context.islandTextCap)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Trailing(context: context).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: 110, alignment: .trailing)
-                        .foregroundStyle(ActivityTheme.accentOnDark).padding(.trailing, 4)
+                        .foregroundStyle(ActivityTheme.accentOnDark).padding(.trailing, 4).dynamicTypeSize(...context.islandTextCap)
                 }
                 DynamicIslandExpandedRegion(.bottom) { IslandBottom(context: context) }
             } compactLeading: {
@@ -79,15 +79,21 @@ struct KinwallLiveActivity: Widget {
 /// it in one block, the cooking timer's button beside the block, then any other buttons.
 struct IslandBottom: View {
     let context: ActivityCard
+    /// The phone's own text size: the cap below applies to what's inside, not to this.
+    @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     // A medicine's "+1 more" keeps its full width; the headline beside it wraps or shrinks.
-                    if context.attributes.kind == "medication" {
+                    // Taken: whose, and the line below says so.
+                    if context.taken {
+                        Text(context.attributes.name).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                    } else if context.attributes.kind == "medication" {
+                        // One line: iOS cuts the island off at about 160 points, from the bottom, where the buttons are.
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(context.medicine.headline).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
-                            if let more = context.medicine.more { Text(more).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize() }
+                            Text(context.medicine.headline).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                            if let more = context.moreDoses { Text(more).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize() }
                         }
                     } else {
                         Text(context.headline).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
@@ -96,10 +102,10 @@ struct IslandBottom: View {
                     if context.attributes.kind != "medication", !context.headline.localizedCaseInsensitiveContains(context.attributes.name) {
                         Text(context.attributes.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    if let status = context.s.status { Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                    if let status = context.s.status { Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(context.attributes.kind == "medication" && textSize > .large ? 1 : 2) }
                     else if context.attributes.kind == "shopping" { ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary) }
                     else if let line = context.stepLine { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
-                    else if context.attributes.kind == "medication" { Text(context.medicationLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                    else if context.attributes.kind == "medication", textSize <= .large { Text(context.medicationLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if context.attributes.kind == "cooking" { CookingTimerButton(context: context) }
@@ -110,6 +116,7 @@ struct IslandBottom: View {
             else if context.attributes.kind == "medication" { DoseButtons(context: context) }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+        .dynamicTypeSize(...context.islandTextCap)
     }
 }
 
@@ -237,6 +244,11 @@ extension ActivityCard {
     }
 
     var medicine: MedicineTitle { MedicineTitle(s.title) }
+    /// A dose just marked, in the few seconds its card stays: no countdown and no "+1 more".
+    var taken: Bool { attributes.kind == "medication" && s.status == WidgetTapNote.taken }
+    var moreDoses: String? { taken ? nil : medicine.more }
+    /// The expanded island can't grow with large text, so a medicine's stops here (the Lock Screen's doesn't).
+    var islandTextCap: DynamicTypeSize { attributes.kind == "medication" ? .xLarge : .accessibility5 }
 
     /// The small line over the subject: what kind of thing this is.
     var kindLine: String {
@@ -244,7 +256,7 @@ extension ActivityCard {
         case "cooking": attributes.name // the recipe, or "Timer"
         case "shopping": "Shopping at"
         // Their other due doses go on this short line, where a long name or large text can't cut it off.
-        case "medication": [attributes.name.localizedCaseInsensitiveCompare("Medicine") == .orderedSame ? "Reminder" : "Medicine", medicine.more].compactMap { $0 }.joined(separator: " · ")
+        case "medication": [attributes.name.localizedCaseInsensitiveCompare("Medicine") == .orderedSame ? "Reminder" : "Medicine", moreDoses].compactMap { $0 }.joined(separator: " · ")
         case "leave": due ? "Time to go" : "Leave for"
         case "prep": due ? "Time to start" : "Start prep for"
         case "bus": "School bus"
@@ -265,7 +277,7 @@ extension ActivityCard {
     /// The big state in words, for kinds where time isn't the point; nil shows the countdown.
     var stateWords: String? {
         switch attributes.kind {
-        case "medication": s.status == WidgetTapNote.taken ? "Taken" : s.detail == "late" ? "Still time" : "Due now"
+        case "medication": taken ? "Taken" : s.detail == "late" ? "Still time" : "Due now"
         case "shopping": s.count == 0 ? "All done" : (s.title.isEmpty ? "\(s.count) left" : s.title)
         default: nil
         }
@@ -317,7 +329,8 @@ struct Trailing: View {
     /// A widget's live countdown fills its row, so it needs telling which edge to keep to.
     var alignment: TextAlignment = .trailing
     var body: some View {
-        if context.attributes.kind == "shopping" {
+        if context.taken {
+        } else if context.attributes.kind == "shopping" {
             Text("\(context.s.count) left").monospacedDigit()
         } else if let left = context.s.left {
             Text(Duration.seconds(ceil(left / 1000)).formatted(.time(pattern: left >= 3_600_000 ? .hourMinuteSecond : .minuteSecond))).monospacedDigit()

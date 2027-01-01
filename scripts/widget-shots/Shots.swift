@@ -57,13 +57,21 @@ func familyName(_ f: WidgetFamily) -> String {
     }
     // The expanded Dynamic Island: a top row like the system's (icon, countdown), then IslandBottom.
     let island = VStack(spacing: 6) {
-        HStack { Text(c.attributes.icon).font(.title3).padding(.leading, 4); Spacer(); Trailing(context: c).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: 110, alignment: .trailing).foregroundStyle(ActivityTheme.accentOnDark).padding(.trailing, 4) }
+        HStack { Text(c.attributes.icon).font(.title3).padding(.leading, 4).dynamicTypeSize(...c.islandTextCap); Spacer(); Trailing(context: c).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: 110, alignment: .trailing).foregroundStyle(ActivityTheme.accentOnDark).padding(.trailing, 4).dynamicTypeSize(...c.islandTextCap) }
         IslandBottom(context: c)
     }
-    .padding(.horizontal, 18).padding(.vertical, 16).frame(width: 371).background(.black).clipShape(RoundedRectangle(cornerRadius: 44, style: .continuous))
-    .padding(12).background(Color(white: 0.5)).environment(\.colorScheme, .dark)
-    let ri = ImageRenderer(content: island); ri.scale = 2
-    if let png = ri.uiImage?.pngData() { try? png.write(to: dir.appending(path: "LA\(name)-x-island.png")) }
+    .padding(.horizontal, 18).padding(.vertical, 16).frame(width: 371)
+    // A medicine's is also drawn at large text, cut at the 160 points iOS allows: its buttons must be whole.
+    let medicine = c.attributes.kind == "medication"
+    let sizes: [(String, DynamicTypeSize)] = [("island", .large)] + (medicine ? [("island_xxxl", .xxxLarge), ("island_ax5", .accessibility5)] : [])
+    for (tag, size) in sizes {
+        let cut = island.fixedSize(horizontal: false, vertical: true)
+            .frame(height: medicine ? 160 : nil, alignment: .top)
+            .background(.black).clipShape(RoundedRectangle(cornerRadius: 44, style: .continuous))
+            .padding(12).background(Color(white: 0.5)).environment(\.colorScheme, .dark).environment(\.dynamicTypeSize, size)
+        let ri = ImageRenderer(content: cut); ri.scale = 2
+        if let png = ri.uiImage?.pngData() { try? png.write(to: dir.appending(path: "LA\(name)-x-\(tag).png")) }
+    }
     let small = SmallActivity(context: c).frame(width: 170, height: 76).overlay { Rectangle().strokeBorder(.red.opacity(0.4), lineWidth: 0.5) }
         .background(Color(white: 0.12)).padding(12).background(.black).environment(\.colorScheme, .dark)
     let r = ImageRenderer(content: small); r.scale = 2
@@ -148,6 +156,7 @@ func familyName(_ f: WidgetFamily) -> String {
         activity("shoppingFailed", ShotContext(attributes: A(kind: "shopping", name: "Market Basket", listId: "l1"), state: .init(title: "Dish soap", detail: "Cleaning", count: 5, itemId: "i1", queue: [A.Entry(id: "i1", title: "Dish soap", aisle: "Cleaning")] + after, status: WidgetTapNote.failure(APIError.unreachable, doing: "Dish soap"))))
         activity("medicationSaving", ShotContext(attributes: A(kind: "medication", name: "Medicine", endsAt: .now.addingTimeInterval(3600), dose: .init(medicationId: "m1", date: "2026-12-05", time: "08:00")), state: .init(title: "Time for Maya's medicine", detail: "due", date: .now.addingTimeInterval(3600), status: WidgetTapNote.saving, busy: true)))
         activity("medicationMore", ShotContext(attributes: A(kind: "medication", name: "Maximiliana Alexandra's medicine", endsAt: .now.addingTimeInterval(3600), dose: .init(medicationId: "m1", date: "2026-12-05", time: "08:00")), state: .init(title: "Time for Maximiliana Alexandra's medicine · +2 more", detail: "due", date: .now.addingTimeInterval(3600))))
+        activity("medicationMoreFailed", ShotContext(attributes: A(kind: "medication", name: "Maximiliana Alexandra's medicine", endsAt: .now.addingTimeInterval(3600), dose: .init(medicationId: "m1", date: "2026-12-05", time: "08:00")), state: .init(title: "Time for Maximiliana Alexandra's medicine · +2 more", detail: "due", date: .now.addingTimeInterval(3600), status: "Taken didn't save. Can't reach Kinwall right now.")))
         activity("medicationTaken", ShotContext(attributes: A(kind: "medication", name: "Medicine", endsAt: .now.addingTimeInterval(3600), dose: .init(medicationId: "m1", date: "2026-12-05", time: "08:00")), state: .init(title: "Time for Maya's medicine", detail: "due", date: .now.addingTimeInterval(3600), status: WidgetTapNote.taken, busy: true)))
         activity("shoppingDone", ShotContext(attributes: A(kind: "shopping", name: "Market Basket", listId: "l1"), state: .init(title: "", count: 0)))
         activity("leave", ShotContext(attributes: A(kind: "leave", name: "Soccer Practice", endsAt: .now.addingTimeInterval(1800)), state: .init(title: "Soccer Practice at 5:00 PM", detail: "Time to go", date: .now.addingTimeInterval(600))))

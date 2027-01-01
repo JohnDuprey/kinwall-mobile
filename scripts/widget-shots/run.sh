@@ -4,7 +4,8 @@
 # are compiled together with KinwallKit and a small app (Shots.swift, WatchShots.swift) that draws
 # each view with ImageRenderer. Copies read \.shotFamily instead of \.widgetFamily (which can't be
 # set outside WidgetKit), and la.py swaps the Live Activity context for a stand-in; the repo's files
-# are never changed. Not covered: the Dynamic Island and Watch corner complications.
+# are never changed. The expanded Dynamic Island is
+# only an approximation (medicine's at large text, cut at 160 points). Not covered: Watch corner complications.
 #
 #   scripts/widget-shots/run.sh [output dir]     # needs an iPhone and an Apple Watch simulator
 # Set SHOTS_IPHONE and SHOTS_WATCH to dedicated simulator UUIDs to avoid shared devices.
