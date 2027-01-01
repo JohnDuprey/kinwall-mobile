@@ -126,7 +126,10 @@ struct SmallActivity: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(context.attributes.icon).font(.footnote)
-                    Text(context.subject).font(.footnote.weight(.semibold)).lineLimit(1)
+                    Text(context.subject)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(context.showsTrailing ? 1 : 2)
+                        .minimumScaleFactor(context.showsTrailing ? 1 : 0.7)
                 }
                 ActivityState(context: context).font(.title2.weight(.semibold)).minimumScaleFactor(0.7)
                 if let detail = context.s.status ?? context.detailLine { Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
@@ -208,6 +211,8 @@ extension KinwallActivityAttributes {
 
 extension ActivityCard {
     var s: KinwallActivityAttributes.ContentState { state }
+    /// When a sealed card has no timing data, keep the title without a countdown or "Now".
+    var showsTrailing: Bool { attributes.kind != "sealed" || s.date != nil || s.left != nil }
     /// Past its time: a timer that's up, a leave-by or start-prep time that has come.
     var due: Bool { s.left == nil && (isStale || s.done || (s.date.map { $0 <= .now } ?? false)) }
     /// A cooking timer's headline and countdown (KinwallKit CookingLine).
@@ -307,7 +312,7 @@ struct Trailing: View {
             Text(Duration.seconds(ceil(left / 1000)).formatted(.time(pattern: left >= 3_600_000 ? .hourMinuteSecond : .minuteSecond))).monospacedDigit()
         } else if let date = context.s.date, !context.due {
             Text(timerInterval: Date.now...max(date, .now), countsDown: true).monospacedDigit().multilineTextAlignment(alignment)
-        } else {
+        } else if context.showsTrailing {
             Text(context.attributes.kind == "cooking" ? "Done" : "Now")
         }
     }

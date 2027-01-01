@@ -93,6 +93,7 @@ and handles data messages once, even in the foreground. Unreadable alerts say
 decryption has a separate key and stays disabled pending the locked phone check.
 An opened update can show its title before the widget has cached the start. The
 start still supplies the activity type and any actions that require its attributes.
+The generic fallback has no countdown. Its message can wrap on Apple Watch and CarPlay.
 Use test households to check medicine through Focus, Watch forwarding, Android Doze,
 battery saver, restart, app closed and foreground delivery before enabling a rollout.
 The OS can delay background work. A successful key check alone cannot verify delivery.
