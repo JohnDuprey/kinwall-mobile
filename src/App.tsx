@@ -15,8 +15,9 @@ import { LOCAL_NETWORK_DENIED, askLocalNetwork, clearServer, loadServer, resaveS
 import { ServerEntry } from './ServerEntry'
 import { type Session, freshTokens, loadSession, signOut } from './session'
 import { retryRemovalsNow, syncWatch, widgetConnection } from './sharedKey'
-import { type LinkAction, groceriesRoute, publicRecipePage, routeFor, notificationRoute, schemeLink, sharedRecipeRoute, webLink } from './links'
+import { type LinkAction, createLinkInbox, groceriesRoute, publicRecipePage, routeFor, notificationRoute, schemeLink, sharedRecipeRoute, webLink } from './links'
 import { isProviderReturn, providerReturnUrl } from './providerReturn'
+import { type VillageInvite, createVillageInviteHandoff, safeLastRoute } from './villageInvite'
 import { type Features, features, lists } from './api'
 import { pickGroceries } from './widgetData'
 import { showSampleCooking, showSampleMedication } from './liveActivities'
@@ -34,10 +35,8 @@ SplashScreen.preventAutoHideAsync().catch(() => {})
 // Links (a widget, a shortcut, the Groceries tile) are heard from the start, before App is up: the
 // process is often already running without a screen (the reminders' background refresh), and then
 // Android hands the link over as soon as the screen opens, before App listens; the tile opened Home.
-let linkTo: ((u: string) => void) | null = null
-let initialTaken = false
-const early: string[] = []
-Linking.addEventListener('url', (e) => { if (linkTo) linkTo(e.url); else early.push(e.url) })
+const links = createLinkInbox(Linking.getInitialURL)
+Linking.addEventListener('url', (e) => links.receive(e.url))
 
 /** The phone and tablet app: the household's own Kinwall web app, full screen, in a native frame
  * (docs/PLAN.md). First launch asks for the server, then signs in (OAuth in the system's auth
@@ -54,10 +53,16 @@ export default function App() {
   const [session, setSession] = useState<Session>(null)
   const [lanBlocked, setLanBlocked] = useState(false) // Android 17: a home-network server without Nearby devices
   const [route, setRoute] = useState<string | null>(null) // a tab to show, from a widget link or a reminder
-  const url = Linking.useURL()
+  const [invite, setInvite] = useState<VillageInvite | null>(null)
+  const [villageHandoff] = useState(() => createVillageInviteHandoff(setInvite, openBrowser))
+  const changingServer = useRef(false)
+  const handledProvider = useRef<string | null>(null)
   // The server a kinwall:// link may open a page on: the one signed in to (not the demo's).
   const signedIn = useRef<string | null>(null)
-  signedIn.current = server && session && session.mode !== 'demo' ? server : null
+  signedIn.current = server && session && session.mode !== 'demo' && !changingServer.current ? server : null
+  const inviteServer = useRef<string | null>(null)
+  inviteServer.current = lanBlocked ? null : signedIn.current
+  useEffect(() => { villageHandoff.serverChanged(inviteServer.current) }, [server, session, lanBlocked, villageHandoff])
   const ui = useUi()
   const tapped = Notifications.useLastNotificationResponse()
 
@@ -88,12 +93,29 @@ export default function App() {
   // Every link, not useURL's latest: tapping the same widget twice is the same URL, which useURL
   // doesn't pass on again, so the second tap left the app wherever it was.
   useEffect(() => {
-    const open = (u: string | null) => {
+    const open = (u: string | null, receivedOn = inviteServer.current) => {
       if (!u) return
-      if (__DEV__ && u.includes('debug=medication')) showSampleMedication(); if (__DEV__ && u.includes('debug=cooking')) showSampleCooking()
+      // Provider callbacks also use these listeners. Keeping useURL would retain every invite
+      // in the hook after it was handed to the web view.
+      if (isProviderReturn(u)) {
+        if (handledProvider.current === u) return
+        handledProvider.current = u
+        if (Platform.OS === 'ios') WebBrowser.dismissBrowser().catch(() => {})
+        const callback = signedIn.current ? providerReturnUrl(u, signedIn.current) : null
+        if (callback) setRoute(callback)
+        return
+      }
       // kinwall:// and https links (src/links.ts schemeLink, webLink): a page here, another family's
       // recipe to look up, or the page in the browser.
       const s = schemeLink(u, signedIn.current) ?? webLink(u, signedIn.current)
+      if (s && 'villageInvite' in s) {
+        if (Linking.getLinkingURL() === u) Linking.clearInitialURL()
+        const target = receivedOn === inviteServer.current ? receivedOn : null
+        if (target && Platform.OS === 'ios') WebBrowser.dismissBrowser().catch(() => {})
+        villageHandoff.open(s.villageInvite, target)
+        return
+      }
+      if (__DEV__ && u.includes('debug=medication')) showSampleMedication(); if (__DEV__ && u.includes('debug=cooking')) showSampleCooking()
       if (s && 'shared' in s) { openShared(s as SharedLink, signedIn.current); return }
       if (s && 'browser' in s) { openBrowser(s.browser); return }
       if (s && Platform.OS === 'ios') WebBrowser.dismissBrowser().catch(() => {}) // a link tapped in the in-app browser
@@ -109,25 +131,9 @@ export default function App() {
       setRoute(sharedRecipeRoute(s.shared))
     }
     if (server === undefined) return
-    linkTo = open
-    early.splice(0).forEach(open)
-    // The launch link once: this runs again on every server change (Change server, leaving the
-    // demo), and the old link was opened on the new family's page.
-    if (!initialTaken) { initialTaken = true; Linking.getInitialURL().then(open).catch(() => {}) }
-    return () => { linkTo = null }
-  }, [server])
-  // A Google/Microsoft sign-in handed back from the in-app browser (src/providerReturn.ts): close
-  // that browser (iOS; Android brings the app forward over its Custom Tab) and finish it in the web
-  // view, on this app's own server. Each link once (the session changes on every token refresh).
-  // Signed out or in the demo there's no web view that started it, so it's dropped.
-  const handled = useRef<string | null>(null)
-  useEffect(() => {
-    if (!url || server === undefined || handled.current === url || !isProviderReturn(url)) return
-    handled.current = url
-    if (Platform.OS === 'ios') WebBrowser.dismissBrowser().catch(() => {})
-    const callback = server && session && session.mode !== 'demo' ? providerReturnUrl(url, server) : null
-    if (callback) setRoute(callback)
-  }, [url, server, session])
+    const receivedOn = inviteServer.current
+    return links.listen(open, (u) => open(u, receivedOn))
+  }, [server, villageHandoff])
   // Siri and the Controls (native/ios/OpenIntents.swift) leave their link with the native module:
   // take it at launch, when told, and on every return to the app.
   useEffect(() => {
@@ -173,8 +179,30 @@ export default function App() {
 
   // Leaving the demo is the same as changing server: back to the first screen (the demo was never
   // saved), with its sample widgets and reminders cleared (src/demo.ts).
-  const changeServer = useCallback(async () => { endAllActivities(); if (session?.mode === 'demo') await leaveDemo(); else { await signOut(session); await clearServer() } setSession(null); setServer(null) }, [session])
-  const signedOut = useCallback(async () => { if (session?.mode === 'demo') { await leaveDemo(); setSession(null); setServer(null); return } await signOut(session); setSession(null) }, [session])
+  const changeServer = useCallback(async () => {
+    changingServer.current = true
+    signedIn.current = null
+    inviteServer.current = null
+    villageHandoff.serverChanged(null)
+    try {
+      endAllActivities()
+      if (session?.mode === 'demo') await leaveDemo()
+      else { await signOut(session); await clearServer() }
+      setSession(null)
+      setServer(null)
+    } finally { changingServer.current = false }
+  }, [session, villageHandoff])
+  const signedOut = useCallback(async () => {
+    changingServer.current = true
+    signedIn.current = null
+    inviteServer.current = null
+    villageHandoff.serverChanged(null)
+    try {
+      if (session?.mode === 'demo') { await leaveDemo(); setServer(null) }
+      else await signOut(session)
+      setSession(null)
+    } finally { changingServer.current = false }
+  }, [session, villageHandoff])
   const tryDemo = useCallback(() => { setSession({ mode: 'demo' }); setServer(DEMO_URL); enterDemo() }, [])
   const onTokens = useCallback((tokens: Tokens) => setSession({ mode: 'oauth', tokens }), [])
   const routeApplied = useCallback(() => setRoute(null), [])
@@ -185,7 +213,7 @@ export default function App() {
         : !server ? <SafeAreaView style={ui.root}><ScreenBar dark={ui.dark} /><ServerEntry onConnect={async (u) => { await leaveDemo(); await saveServer(u); setServer(u) }} onDemo={tryDemo} /></SafeAreaView>
         : !session ? <SafeAreaView style={ui.root}><ScreenBar dark={ui.dark} /><SignIn server={server} onSession={setSession} onChangeServer={changeServer} /></SafeAreaView>
         : lanBlocked ? <SafeAreaView style={ui.root}><ScreenBar dark={ui.dark} /><LocalNetworkNeeded server={server} onAllowed={() => setLanBlocked(false)} onChangeServer={changeServer} /></SafeAreaView>
-        : <WebShell url={server} session={session} route={route} onRouteApplied={routeApplied} onTokens={onTokens} onSignedOut={signedOut} onChangeServer={changeServer} />}
+        : <WebShell url={server} session={session} route={route} invite={invite} villageHandoff={villageHandoff} onRouteApplied={routeApplied} onTokens={onTokens} onSignedOut={signedOut} onChangeServer={changeServer} />}
     </SafeAreaProvider>
   )
 }
@@ -227,10 +255,20 @@ function ScreenBar({ dark }: { dark: boolean }) {
  * Android has verified the app's links; a Custom Tab if that fails. The same address again within a
  * few seconds is dropped, so a page that fires kinwall:// by itself can't loop. */
 let lastBrowser = { url: '', at: 0 }
+let lastPrivateBrowserAt = -Infinity
 function openBrowser(url: string) {
-  if (lastBrowser.url === url && Date.now() - lastBrowser.at < 3000) return
-  lastBrowser = { url, at: Date.now() }
-  if (Platform.OS === 'android' && KinwallNative?.openInBrowser?.(url)) return
+  const now = Date.now()
+  if (safeLastRoute(url)) {
+    if (lastBrowser.url === url && now - lastBrowser.at < 3000) return
+    lastBrowser = { url, at: now }
+  } else {
+    // A page can immediately fire the app scheme again. Guard the transition without keeping its URL.
+    if (now - lastPrivateBrowserAt < 3000) return
+    lastPrivateBrowserAt = now
+  }
+  try {
+    if (Platform.OS === 'android' && KinwallNative?.openInBrowser?.(url)) return
+  } catch { /* Try the in-app browser. */ }
   // One in-app browser at a time: a link tapped in it replaces it.
   WebBrowser.dismissBrowser().catch(() => {}).finally(() => WebBrowser.openBrowserAsync(url).catch(() => {}))
 }

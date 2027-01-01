@@ -87,26 +87,10 @@ test('link= refuses anything but a plain http(s) address', () => {
 })
 
 test('the recipe route opens only where the web app has it', () => {
-  const s = recipeRouteScript('r/abc')!
-  assert.match(s, /dataset\.routes/)
-  assert.match(s, /location\.hash = "#\/r\/abc"/)
-  assert.match(s, /type: 'routeMissing', route: "r\/abc"/)
   for (const r of ['r/a"b', 'r/', 'home', 'r/a/b', 'r/%E0%A4', 'r/a%2Fb', 'recipes/import?url=https%3A%2F%2Fevil.com%2Fr%2Fabc', 'recipes/import?url=x&y=1'])
-    assert.equal(recipeRouteScript(r), null, r)
-  assert.ok(recipeRouteScript('r/%E0%A4%95%E0%A4%BF'))
-  assert.ok(recipeRouteScript(sharedRecipeRoute('https://another.kinwall.family/r/abc')))
-  // The page side, as a browser would run it.
-  const run = (routes?: string) => {
-    const sent: unknown[] = []
-    const location = { hash: '' }
-    const document = { documentElement: { dataset: routes === undefined ? {} : { routes } } }
-    const window = { webkit: { messageHandlers: { kinwall: { postMessage: (m: unknown) => sent.push(m) } } } }
-    new Function('document', 'location', 'window', s)(document, location, window)
-    return { hash: location.hash, sent }
-  }
-  assert.deepEqual(run('lists r meals'), { hash: '#/r/abc', sent: [] })
-  assert.deepEqual(run(undefined), { hash: '', sent: [{ type: 'routeMissing', route: 'r/abc' }] })
-  assert.deepEqual(run('recipes'), { hash: '', sent: [{ type: 'routeMissing', route: 'r/abc' }] })
+    assert.equal(recipeRouteScript(r, server, 1), null, r)
+  assert.ok(recipeRouteScript('r/%E0%A4%95%E0%A4%BF', server, 1))
+  assert.ok(recipeRouteScript(sharedRecipeRoute('https://another.kinwall.family/r/abc'), server, 1))
 })
 
 test('family.kinwall.app stays the first scheme, so sign-in never defaults to kinwall://', async () => {

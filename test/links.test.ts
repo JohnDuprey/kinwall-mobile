@@ -1,7 +1,29 @@
 // node --test test/ (npm test). The app's family.kinwall.app:/open links: widgets, Live Activities, shares.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groceriesRoute, routeFor, importContactsScript, meetCall, notificationRoute, webPasskeys } from '../src/links.ts'
+import { groceriesRoute, routeFor, importContactsScript, meetCall, notificationRoute, webPasskeys, schemeLink, webLink, compatibleHealthRoute } from '../src/links.ts'
+
+test('Health links retain the visit on the signed-in family and work on older web apps', () => {
+  const server = 'https://our-family.kinwall.family'
+  const foreign = 'https://another-family.kinwall.family'
+  for (const route of ['health', 'health?visit=visit-1', 'trackers/health', 'trackers/health?visit=visit-1']) {
+    const ownLink = server + '/#/' + route
+    const foreignLink = foreign + '/#/' + route
+    const open = (url: string) => 'kinwall://open?link=' + encodeURIComponent(url)
+    assert.equal(notificationRoute('/#/' + route, server), route)
+    assert.equal(notificationRoute(ownLink, server), route)
+    assert.equal(notificationRoute(ownLink, server, foreign), null)
+    assert.equal(notificationRoute(foreignLink, server), null)
+    assert.deepEqual(webLink(ownLink, server), { route })
+    assert.deepEqual(schemeLink(open(ownLink), server), { route })
+    assert.deepEqual(webLink(foreignLink, server), { browser: foreignLink })
+    assert.deepEqual(schemeLink(open(foreignLink), server), { browser: foreignLink })
+    assert.equal(compatibleHealthRoute(route), route.startsWith('trackers/') ? route : 'trackers/' + route)
+  }
+  assert.equal(compatibleHealthRoute('trackers/library'), 'trackers/library')
+  assert.equal(notificationRoute('/#/health/other', server), null)
+})
+
 
 test('server notifications: every notification destination opens with its selection intact', () => {
   const server = 'https://our-family.kinwall.family'

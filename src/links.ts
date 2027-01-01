@@ -1,3 +1,6 @@
+import { routeWaitScript } from './routeWait.ts'
+import { villageInviteAddress } from './villageInvite.ts'
+
 // The app's own links (family.kinwall.app:/open?…) from widgets, Live Activities, reminders and
 // shares, as the web app's route. No React Native imports, so test/links.test.ts runs it under node.
 
@@ -70,6 +73,19 @@ export function routeFor(link: string, server?: string | null): string | null {
   return done ? `chores?done=${done}` : to
 }
 
+const HEALTH_ROUTE = /^health(?:\?visit=[^&#]+)?$/
+
+/** The old hash also opens Health on current Kinwall, which redirects it after checking access. */
+export function compatibleHealthRoute(route: string): string {
+  return HEALTH_ROUTE.test(route) ? 'trackers/' + route : route
+}
+
+function healthAddressRoute(url: URL): string | null {
+  const route = url.hash.slice(2)
+  if (url.pathname !== '/' || !url.hash.startsWith('#/')) return null
+  return HEALTH_ROUTE.test(route) || (route.startsWith('trackers/') && HEALTH_ROUTE.test(route.slice('trackers/'.length))) ? route : null
+}
+
 /** Server notification links can only open an app page on the current family's origin. */
 export function notificationRoute(link: string, server: string, source?: string): string | null {
   if (link.length > 4000 || /[\\\u0000-\u001f]/.test(link) || link.startsWith('//')) return null
@@ -79,6 +95,7 @@ export function notificationRoute(link: string, server: string, source?: string)
     if (u.origin !== own.origin || u.username || u.password) return null
     const route = u.hash.startsWith('#/') ? u.hash.slice(2) : u.pathname.slice(1) + u.search
     if (!route) return 'home'
+    if (HEALTH_ROUTE.test(route)) return route
     if (route.startsWith('pair?')) return pairingRoute(new URLSearchParams(route.slice(5)))
     return /^(?:home|calendar|chores|lists|meals|medications|contacts|trackers|settings|outings|upkeep|rewards|polls|journal|insights|newscast)(?:[/?]|$)/.test(route) ? route : null
   } catch { return null }
@@ -131,9 +148,9 @@ export function webPasskeys(server: string): boolean {
 
 /** What a kinwall:// link does (App.tsx): a route in this app's web view, or an https page for the
  * browser. Any app or web page can claim or fire a short scheme, so these only ever navigate: no
- * done=, shared=, receipt= or anything else that acts or fills in a change, and never sign-in
- * (src/oauth.ts and src/providerReturn.ts keep family.kinwall.app). */
-export type SchemeLink = { route: string } | { browser: string }
+ * done=, shared=, receipt= or sign-in (src/oauth.ts and src/providerReturn.ts keep family.kinwall.app).
+ * A Village invite only prefills the web app's review. */
+export type SchemeLink = { route: string } | { browser: string } | { villageInvite: string }
 
 // The pages a kinwall://open?to= link may open, and the selections it may carry (both only navigate).
 const SCHEME_PAGES = new Set(['home', 'calendar', 'chores', 'lists', 'meals', 'contacts', 'upkeep', 'groceries', 'groceries/shop'])
@@ -148,10 +165,48 @@ const SCHEME_PICKS = ['list', 'recipe', 'contact']
 export function schemeLink(link: string, server: string | null | undefined): LinkAction | null {
   const m = /^kinwall:(?:\/\/)?open\/?\?(.*)$/i.exec(link)
   if (!m || link.length > 4000) return null
-  const q = new URLSearchParams(m[1])
-  if (q.has('link')) return q.has('to') || q.getAll('link').length !== 1 ? null : schemeAddress(q.get('link')!, server)
+  const query = m[1]!
+  const q = new URLSearchParams(query)
+  if (q.has('link')) {
+    const values = q.getAll('link')
+    if (q.has('to') || values.length !== 1) return null
+    const raw = values[0]!
+    const invite = /^kinwall:\/\/open\?link=[^&#]+$/i.test(link) && !/[\\\s\p{Cc}]/u.test(link) ? villageInviteAddress(raw) : null
+    return invite ? { villageInvite: invite } : schemeAddress(raw, server)
+  }
   const route = schemePage(q.get('to'), q)
   return route ? { route } : null
+}
+
+/** Native URL events may arrive before the saved session is ready. The launch URL can also be
+ * reported as an event, so compare Village links just during the one initial lookup. */
+export function createLinkInbox(getInitialURL: () => Promise<string | null>) {
+  let listener: ((url: string) => void) | null = null
+  let launch: 'unread' | 'reading' | 'read' = 'unread'
+  const early: string[] = []
+  const drain = () => {
+    if (listener) early.splice(0).forEach(listener)
+  }
+  return {
+    receive(url: string) {
+      if (!listener || launch === 'reading') early.push(url)
+      else listener(url)
+    },
+    listen(open: (url: string) => void, openInitial: (url: string) => void) {
+      listener = open
+      if (launch === 'unread') {
+        launch = 'reading'
+        const finishLaunch = (url: string | null) => {
+          launch = 'read'
+          const duplicate = url && early.includes(url) && 'villageInvite' in (schemeLink(url, null) ?? {})
+          drain()
+          if (url && !duplicate) openInitial(url)
+        }
+        getInitialURL().then(finishLaunch, () => finishLaunch(null)).catch(() => {})
+      } else if (launch === 'read') drain()
+      return () => { listener = null }
+    },
+  }
 }
 
 function schemePage(to: string | null, q: URLSearchParams): string | null {
@@ -166,6 +221,8 @@ function schemeAddress(raw: string, server: string | null | undefined): LinkActi
   if (!u) return null
   // Another page on this server: the same pages and picks as to=, else the browser.
   return addressAction(u, server, (u, own) => {
+    const health = healthAddressRoute(u)
+    if (health) return health
     const route = notificationRoute(u.href, own.href)
     const [page, query] = (route ?? '').split('?')
     return schemePage(page ?? null, new URLSearchParams(query))
@@ -226,7 +283,8 @@ export function webLink(link: string, server: string | null | undefined): LinkAc
   if (!/^https:/i.test(link)) return null
   const u = plainAddress(link)
   if (!u) return null
-  return addressAction(u, server, (u, own) => own.hostname.endsWith('.kinwall.family') ? routeFor(u.href, own.href) : null)
+  return addressAction(u, server, (u, own) => healthAddressRoute(u)
+    ?? (own.hostname.endsWith('.kinwall.family') ? routeFor(u.href, own.href) : null))
 }
 
 /** Whether Android hands this address to the app (app.json's verified links: kinwall.family and
@@ -263,9 +321,12 @@ function sharedAddress(raw: string | null): string | null {
  * sharedRecipeRoute): opens it when the web app has the shared-recipe route (it lists "r" in
  * <html data-routes>, and has the import sheet), else asks the app to open the recipe's page in the
  * browser instead (an older server would show Home). */
-export function recipeRouteScript(route: string): string | null {
-  if (!missingRouteUrl(route, 'https://x.invalid')) return null
-  return `try { if ((document.documentElement.dataset.routes || '').split(/\\s+/).indexOf('r') >= 0) location.hash = ${JSON.stringify('#/' + route)}; else window.webkit.messageHandlers.kinwall.postMessage({ type: 'routeMissing', route: ${JSON.stringify(route)} }) } catch (e) {} true;`
+export function recipeRouteScript(route: string, server: string, id: number): string | null {
+  if (!missingRouteUrl(route, server)) return null
+  return routeWaitScript('recipe', new URL(server).origin, 'r', `
+    if (supported) location.hash = ${JSON.stringify('#/' + route)};
+    else window.webkit.messageHandlers.kinwall.postMessage({ type: 'routeMissing', id: ${JSON.stringify(id)}, route: ${JSON.stringify(route)} });
+  `)
 }
 
 /** The page to open in the browser when the web app lacks a recipeRouteScript route: this server's
