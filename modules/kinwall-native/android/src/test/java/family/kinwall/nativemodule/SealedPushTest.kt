@@ -1,11 +1,20 @@
 package family.kinwall.nativemodule
 
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class SealedPushTest {
+  // Structural equality ignores JSON object key order and preserves array order and value types.
+  private fun jsonValue(value: Any?): Any? = when (value) {
+    is JSONObject -> value.keys().asSequence().associateWith { jsonValue(value.get(it)) }
+    is JSONArray -> (0 until value.length()).map { jsonValue(value.get(it)) }
+    JSONObject.NULL -> null
+    else -> value
+  }
+
   @Test fun sharedFixtures() {
     val fixtures = listOf(File("../../../test/push-fixtures"), File("test/push-fixtures")).first { it.isDirectory }
     val files = fixtures.listFiles()!!.filter { it.extension == "json" }
@@ -18,7 +27,7 @@ class SealedPushTest {
       } else {
         val box = f.getJSONObject("sealed")
         if (f.getString("outcome") == "open") {
-          assertTrue(file.name, f.getJSONObject("expected").similar(SealedPush.message(key, box, f.getLong("now"))))
+          assertEquals(file.name, jsonValue(f.getJSONObject("expected")), jsonValue(SealedPush.message(key, box, f.getLong("now"))))
         } else assertThrows(Exception::class.java) { SealedPush.message(key, box, f.getLong("now")) }
       }
     }
