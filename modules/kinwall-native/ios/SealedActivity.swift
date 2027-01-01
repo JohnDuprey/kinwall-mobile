@@ -9,22 +9,23 @@ private struct LivePayload: Decodable {
     let aps: APS
 }
 
-// Apple keeps the neutral attributes fixed. Save the start's real attributes in the
-// shared Keychain for later updates that contain only content-state.
+// Apple keeps the neutral attributes fixed, so the server seals the card's real attributes into
+// every start, update and end. Nothing is saved while drawing. Without them, only the title shows.
 // TEST BRANCH ONLY: the card says why it stayed closed. Codes only, never keys, ids, names or text.
-// N1 no encrypted part · K1 no key · K2 <status> Keychain error · K4 stored key unreadable ·
-// K3 different key id · D1 decryption failed · M1 type · M2 size · M3 time · R1 details not
-// readable · S1 start details missing.
+// N1 no encrypted part · F1 app group missing · F2 key file missing · F3 <n> not readable ·
+// F4 not a key ring · K3 different key id · D1 decryption failed · M1 type · M2 size · M3 time ·
+// R1 details not readable · S1 start details missing.
 private struct Stopped: Error { let code: String }
 
 private struct Header: Decodable { let v, at, exp: Int; let type: String }
 
 private func unsealed(_ box: PushBox) throws -> Data {
     let stored: PushRing?
-    do { stored = try PushStore.load("live") }
-    catch PushError.keychain(let status) { throw Stopped(code: "K2 \(status)") }
-    catch { throw Stopped(code: "K4") }
-    guard let ring = stored else { throw Stopped(code: "K1") }
+    do { stored = try PushStore.liveRing() }
+    catch PushError.noGroup { throw Stopped(code: "F1") }
+    catch PushError.unreadable(let number) { throw Stopped(code: "F3 \(number)") }
+    catch { throw Stopped(code: "F4") }
+    guard let ring = stored else { throw Stopped(code: "F2") }
     guard let key = try? ring.key(box.k) else { throw Stopped(code: "K3") }
     guard let data = try? key.open(box.c) else { throw Stopped(code: "D1") }
     // The same checks as before; only a refusal is looked at again to name it.
@@ -36,10 +37,11 @@ private func unsealed(_ box: PushBox) throws -> Data {
     throw Stopped(code: "R1")
 }
 
-// Apple keeps the neutral attributes fixed. Save the start's real attributes in the
-// shared Keychain for later updates that contain only content-state.
+// Apple keeps the neutral attributes fixed, so the server seals the card's real attributes into
+// every start, update and end. Nothing is saved while drawing. Without them, only the title shows.
 extension KinwallActivityAttributes {
-    func opened(_ state: ContentState) -> (attributes: Self, state: ContentState) {
+    static let closedTitle = "Open Kinwall to see this"
+    public func opened(_ state: ContentState) -> (attributes: Self, state: ContentState) {
         guard kind == "sealed" || state.sealed != nil else {
             // The server's neutral update for a card the app started, with nothing sealed in it.
             var bare = state
@@ -47,7 +49,7 @@ extension KinwallActivityAttributes {
             return (self, bare)
         }
         func closed(_ code: String?) -> (attributes: Self, state: ContentState) {
-            (Self(kind: "sealed", name: "Kinwall"), ContentState(title: "Open Kinwall to see this", status: code.map { "Code " + $0 }))
+            (Self(kind: "sealed", name: "Kinwall"), ContentState(title: Self.closedTitle, status: code.map { "Code " + $0 }))
         }
         guard PushStore.liveEnabled else { return closed(nil) }
         do {
@@ -56,15 +58,12 @@ extension KinwallActivityAttributes {
                 let data = try unsealed(PushBox(v: sealed.v, k: sealed.k, c: sealed.c))
                 let payload = try JSONDecoder().decode(LivePayload.self, from: data).aps
                 current = payload.state
-                if let attributes = payload.attributes { original = attributes }
-            }
-            if kind == "sealed", let id = activity {
-                var starts: [String: Self] = (try? PushStore.load("starts")) ?? [:]
-                if original.kind != "sealed" {
-                    if starts.count >= 32, let oldest = starts.keys.first { starts.removeValue(forKey: oldest) }
-                    starts[id] = original
-                    try? PushStore.save(starts, "starts")
-                } else if let cached = starts[id] { original = cached }
+                // A button's own line and busy mark, set on this phone beside the sealed block.
+                current.status = state.status
+                current.statusUntil = state.statusUntil
+                current.busy = state.busy
+                // A card the app started keeps its own attributes (and the family's colors).
+                if kind == "sealed", let attributes = payload.attributes { original = attributes }
             }
             if original.kind == "sealed" {
                 // Updates carry a display title even when the start's kind and actions are unavailable.

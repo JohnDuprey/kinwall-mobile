@@ -1,7 +1,9 @@
 import CryptoKit
 import Foundation
 
-enum PushError: Error { case invalid, storage, keychain(Int32) }
+/// The last four are the Live Activity key file's: no app group, no file, not readable (Cocoa error
+/// number), not a key ring.
+enum PushError: Error { case invalid, storage, noGroup, noFile, unreadable(Int), undecodable }
 
 private extension Data {
     var encoded: String {

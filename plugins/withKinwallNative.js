@@ -112,7 +112,6 @@ const { probe, push: PUSH, timeSensitive: TIME_SENSITIVE, apnsEnvironment, appAt
 const withLocalOnly = (config) => {
   config = withInfoPlist(config, (c) => { c.modResults.CFBundleVersion = '$(CURRENT_PROJECT_VERSION)'; c.modResults.KinwallPush = PUSH; c.modResults.KinwallTimeSensitive = TIME_SENSITIVE; c.modResults.KinwallAppAttest = appAttest; return c })
   return withEntitlementsPlist(config, (c) => {
-    if (probe) (c.modResults['com.apple.security.application-groups'] ??= []).push('group.family.kinwall.push')
     if (!PUSH) delete c.modResults['aps-environment']
     else c.modResults['aps-environment'] = apnsEnvironment
     if (appAttest) c.modResults['com.apple.developer.devicecheck.appattest-environment'] = 'production'
