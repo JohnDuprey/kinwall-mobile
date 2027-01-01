@@ -80,6 +80,9 @@ registers that key. The gateway sees no registration key. The app sends an expli
 null on failure or key loss, retries a strict older server once without the field,
 and deletes the subscription and keys at sign-out. Offline deletion on the server
 is best effort. Keys rotate after 90 days, with seven days to receive older messages.
+The phone treats alert encryption as confirmed only when the server echoes the phone's
+alert key ID. Live Activities check their separate key ID. Servers that omit the
+confirmation can still register tokens, and the phone retries an explicit mismatch.
 Keep the registration, envelope, text and key material out of logs.
 
 The notification service opens alerts using the shared iOS Keychain after first unlock.

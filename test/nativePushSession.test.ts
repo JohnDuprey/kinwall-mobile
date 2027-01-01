@@ -108,3 +108,35 @@ test('key loss withdraws immediately even with an unchanged medicine subscriptio
   assert.deepEqual(calls, ['key', null])
   assert.equal(session.registration?.push, true)
 })
+
+for (const [description, confirmation, expected, requests] of [
+  ['matching', { encryptionKeyId: 'phone-key' }, 'phone-key', 1],
+  ['missing', {}, undefined, 1],
+  ['different', { encryptionKeyId: 'other-key' }, undefined, 2],
+  ['null', { encryptionKeyId: null }, undefined, 2],
+] as const) {
+  test(`native push: ${description} confirmation controls encryption status without disabling push`, async () => {
+    let count = 0
+    let response: { encryptionKeyId?: string | null } = { encryptionKeyId: 'old-key' }
+    let key = 'old-key'
+    const session = new NativePushSession({
+      encryption: async () => ({ v: 1, k: key, p256dh: 'point', auth: 'secret' }),
+      register: async () => {
+        count++
+        return { push: true, subscription: { id: 'phone' }, ...response }
+      },
+      remove: async () => {}, changed: () => {},
+    })
+    session.setDevice({ baseURL: 'https://family.example', key: 'test' })
+    await session.register('token')
+    assert.equal(session.registration?.encryptionKeyId, 'old-key')
+
+    key = 'phone-key'
+    response = confirmation
+    await session.register('token')
+    await session.register('token')
+    assert.equal(session.registration?.encryptionKeyId, expected)
+    assert.equal(session.registration?.push, true)
+    assert.equal(count, 1 + requests)
+  })
+}

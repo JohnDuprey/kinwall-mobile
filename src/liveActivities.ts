@@ -7,7 +7,7 @@ import { api, ApiError, type Connection } from './api'
 import { type LeaveByEvent, type LeaveByPerson, leaveByAlarms } from './leaveBy'
 import { registerGatewayPush, revokeGatewayToken } from './pushGateway'
 import type { PushStatus } from './pushGatewayRegistration'
-import { activityPushPreferences, activityPushWanted, endsOnServer, registerActivityPush, retireActivityPush } from './activityPushPreferences'
+import { activityPushPreferences, activityPushReady, activityPushWanted, endsOnServer, registerActivityPush, retireActivityPush } from './activityPushPreferences'
 import { widgetConnection } from './sharedKey'
 
 // The Live Activities on iPhone (modules/kinwall-native/ios/LiveActivities.swift draws nothing
@@ -64,7 +64,7 @@ const put = (t: ActivityToken, c = device) => {
       const encryption = await KinwallNative?.pushEncryption?.(true).catch(() => null) ?? null
       if (!valid()) return
       const result = await registerActivityPush(t, prefs, body => registerGatewayPush<PushStatus>(c, 'api/live-activities/tokens', { ...body, encryption }, t.kind === 'start' ? 'liveactivity-start' : 'liveactivity-update', valid), error => error instanceof ApiError && error.status === 400)
-      if (!result.push) throw new Error('Activity push is not ready')
+      if (!activityPushReady(result, encryption)) throw new Error('Activity push is not ready')
       if (t.kind === 'update' && updates.get(t.activity ?? '') === t) updates.delete(t.activity ?? '')
     })
     return pushQueue.then(() => {})

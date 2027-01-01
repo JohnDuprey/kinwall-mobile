@@ -48,3 +48,14 @@ test('a server-started travel card can be ended on time before the page signs in
  assert.equal(endsOnServer({kind:'update',token:'ab',activity:'leaveBy:e1'}),false,'no end time, nothing to end')
  assert.equal(endsOnServer({kind:'start',token:'ab'}),false)
 })
+
+test('Live Activity push accepts legacy confirmation and retries explicit key mismatches', async () => {
+ const {activityPushReady} = await import('../src/activityPushPreferences.ts')
+ const encryption = {v:1 as const,k:'phone-key',p256dh:'point',auth:'secret'}
+ assert.equal(activityPushReady({push:true,encryptionKeyId:'phone-key'},encryption),true)
+ assert.equal(activityPushReady({push:true},encryption),true)
+ assert.equal(activityPushReady({push:true,encryptionKeyId:'other-key'},encryption),false)
+ assert.equal(activityPushReady({push:true,encryptionKeyId:null},encryption),false)
+ assert.equal(activityPushReady({push:true,encryptionKeyId:null},null),true)
+ assert.equal(activityPushReady({push:false,encryptionKeyId:'phone-key'},encryption),false)
+})

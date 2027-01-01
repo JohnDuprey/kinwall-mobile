@@ -1,4 +1,11 @@
 // No native imports: choices are independently testable, and medicine starts don't depend on travel.
+import { pushKeyConfirmation, type PushEncryption } from './pushEncryption.ts'
+import type { PushStatus } from './pushGatewayRegistration'
+
+export function activityPushReady(result: PushStatus, encryption: PushEncryption | null) {
+ return result.push && pushKeyConfirmation(encryption, result.encryptionKeyId) !== 'mismatch'
+}
+
 export type ActivityPushPreferences = { events?:boolean; leaveBy: boolean; medications: boolean; medicationNames: boolean; kidDoses: boolean }
 export function activityPushPreferences(leaveBy: boolean, medicine: unknown, allowed = true, events = false): ActivityPushPreferences {
  const m = medicine && typeof medicine === 'object' ? medicine as Record<string,unknown> : {}
