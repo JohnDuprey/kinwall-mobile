@@ -157,7 +157,7 @@ func familyName(_ f: WidgetFamily) -> String {
         precondition(sealedUpdate.subject == "Soccer Practice" && sealedUpdate.headline == "Soccer Practice")
         precondition(sealedUpdate.showsTrailing)
         activity("sealedUpdate", sealedUpdate)
-        let sealedFallback = ShotContext(attributes: A(kind: "sealed", name: "Kinwall"), state: .init(title: "Open Kinwall to see this"))
+        let sealedFallback = ShotContext(attributes: A(kind: "sealed", name: "Kinwall"), state: .init(title: "Open Kinwall to see this", status: "Code K2 -34018"))
         precondition(!sealedFallback.showsTrailing)
         activity("sealedFallback", sealedFallback)
         activity("medication", ShotContext(attributes: A(kind: "medication", name: "Medicine", endsAt: .now.addingTimeInterval(3600), dose: .init(medicationId: "m1", date: "2026-12-05", time: "08:00")), state: .init(title: "Time for Maya's medicine", detail: "due", date: .now.addingTimeInterval(3600))))

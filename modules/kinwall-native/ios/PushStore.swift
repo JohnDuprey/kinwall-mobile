@@ -6,7 +6,7 @@ enum PushStore {
     static let liveEnabled = true
     private static let lock = NSLock()
     private static func query(_ name: String) throws -> [String: Any] {
-        guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String, !prefix.isEmpty, !prefix.hasPrefix("$(") else { throw PushError.storage }
+        guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String, !prefix.isEmpty, !prefix.hasPrefix("$(") else { throw PushError.keychain(0) }
         return [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "family.kinwall.sealed",
                 kSecAttrAccount as String: name, kSecAttrAccessGroup as String: prefix + "family.kinwall.shared"]
     }
@@ -16,7 +16,7 @@ enum PushStore {
         var result: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let bytes = result as? Data else { throw PushError.storage }
+        guard status == errSecSuccess, let bytes = result as? Data else { throw PushError.keychain(status) }
         return try JSONDecoder().decode(T.self, from: bytes)
     }
     static func save<T: Encodable>(_ value: T, _ name: String) throws {

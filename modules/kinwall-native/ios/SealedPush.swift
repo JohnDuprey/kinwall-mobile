@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-enum PushError: Error { case invalid, storage }
+enum PushError: Error { case invalid, storage, keychain(Int32) }
 
 private extension Data {
     var encoded: String {
