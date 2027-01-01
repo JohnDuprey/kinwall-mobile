@@ -63,7 +63,8 @@ import UIKit
         if (kind == "medication" || kind == "event") && UIApplication.shared.applicationState != .active { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled, let (attributes, state, stale) = try content(kind: kind, json: json, colors: colors) else { return }
         if kind == "medication" {
-            guard !medicineOwned, stale > .now else { return }
+            // No stale date, no new or changed card: the one that's up keeps its own limit.
+            guard !medicineOwned, let stale, stale > .now else { return }
             try await setMedicine(attributes, state, stale, onToken)
             return
         }
