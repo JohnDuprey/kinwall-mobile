@@ -14,7 +14,7 @@ private struct LivePayload: Decodable {
 extension KinwallActivityAttributes {
     func opened(_ state: ContentState) -> (attributes: Self, state: ContentState) {
         guard kind == "sealed" || state.sealed != nil else { return (self, state) }
-        let fallback = (Self(kind: "sealed", name: "Kinwall"), ContentState(title: "Open Kinwall to see this"))
+        let fallback = (attributes: Self(kind: "sealed", name: "Kinwall"), state: ContentState(title: "Open Kinwall to see this"))
         guard PushStore.liveEnabled else { return fallback }
         do {
             var original = self, current = state
@@ -27,14 +27,18 @@ extension KinwallActivityAttributes {
                 if let attributes = payload.attributes { original = attributes }
             }
             if kind == "sealed", let id = activity {
-                var starts: [String: Self] = try PushStore.load("starts") ?? [:]
+                var starts: [String: Self] = (try? PushStore.load("starts")) ?? [:]
                 if original.kind != "sealed" {
                     if starts.count >= 32, let oldest = starts.keys.first { starts.removeValue(forKey: oldest) }
                     starts[id] = original
                     try? PushStore.save(starts, "starts")
                 } else if let cached = starts[id] { original = cached }
             }
-            guard original.kind != "sealed" else { return fallback }
+            if original.kind == "sealed" {
+                // Updates carry a display title even when the start's kind and actions are unavailable.
+                guard state.sealed != nil, !current.title.isEmpty else { return fallback }
+                return (fallback.attributes, current)
+            }
             return (original, current)
         } catch { return fallback }
     }

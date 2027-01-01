@@ -217,7 +217,7 @@ extension ActivityCard {
         switch attributes.kind {
         case "cooking": s.left != nil ? "Paused: \(s.title)" : due ? "Done: \(s.title)" : cooking.headline
         case "shopping": s.count == 0 ? "All done at \(attributes.name)" : s.title.isEmpty ? "\(s.count) left" : s.title
-        case "event": s.title
+        case "event", "sealed": s.title
         case "medication": s.title // the web app's headline ("Time for Maya's medicine")
         default: due ? (s.detail ?? "Time to go") : s.title
         }
@@ -241,7 +241,7 @@ extension ActivityCard {
     var subject: String {
         switch attributes.kind {
         case "cooking": s.title // the timer: "Rice", "10 min"
-        case "event": s.title
+        case "event", "sealed": s.title
         default: attributes.name
         }
     }
@@ -268,6 +268,7 @@ extension ActivityCard {
         case "prep": return due ? s.title : s.date.map { "Start by \(time($0))" }
         case "event": return s.event?.location
         case "shopping": return nil // ShoppingLineView
+        case "sealed": return nil
         default: return s.title == attributes.name ? s.detail : s.title
         }
     }
