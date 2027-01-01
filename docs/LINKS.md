@@ -83,6 +83,13 @@ its current server and sign-in, hands the invite over in memory, and leaves invi
 its restart route and error details. A cross-family invite is passed to Settings on your own
 Kinwall. The browser handles visits to the other family's server.
 
+## Health links
+
+Notifications and links on your signed-in Kinwall can open `/#/health` or a specific visit with
+`/#/health?visit=<id>`. The app uses the compatible `/#/trackers/health` route in the WebView,
+keeping the visit. Current Kinwall redirects it to Health after checking access, and older Kinwall
+opens Health under Trackers. Health links from another family's address open in the browser.
+
 ## For developers
 
 - `src/links.ts` `schemeLink` parses `kinwall:` links (tests: `test/schemeLink.test.ts`) and

@@ -28,7 +28,7 @@ import { backAction, bridgeMessage, sameDocument, sameOrigin } from './bridge'
 import { printAvailable, routePrint } from './printing'
 import { cancelRouteWaitScript } from './routeWait'
 import { type VillageInvite, type createVillageInviteHandoff, safeLastRoute, safeLoadDetail, villageInviteScript } from './villageInvite'
-import { appClaims, importContactsScript, meetCall, missingRouteUrl, recipeRouteScript, webPasskeys } from './links'
+import { appClaims, compatibleHealthRoute, importContactsScript, meetCall, missingRouteUrl, recipeRouteScript, webPasskeys } from './links'
 import { barcodeScript, scanFacing } from './barcode'
 import { Scanner } from './Scanner'
 import { type LoadProblem, createLoadRecovery, createPageProbe, createReconnect, loadProblem, outdatedWebView } from './loadRecovery'
@@ -384,7 +384,7 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
     web.current?.injectJavaScript(/^https?:/.test(to) ? (isKinwall(to) ? `location.href = ${JSON.stringify(to)}; true;` : 'true;')
       : to === 'night' ? `window.dispatchEvent(new Event('kinwall:screensaver-start')); true;`
       : to === 'contacts/import' ? importContactsScript(KinwallNative?.takeSharedContacts?.())
-      : `location.hash = ${JSON.stringify('#/' + to)}; true;`)
+      : `location.hash = ${JSON.stringify('#/' + compatibleHealthRoute(to))}; true;`)
   }
   const isKinwall = (u: string) => sameOrigin(u, url)
 

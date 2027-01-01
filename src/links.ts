@@ -73,6 +73,19 @@ export function routeFor(link: string, server?: string | null): string | null {
   return done ? `chores?done=${done}` : to
 }
 
+const HEALTH_ROUTE = /^health(?:\?visit=[^&#]+)?$/
+
+/** The old hash also opens Health on current Kinwall, which redirects it after checking access. */
+export function compatibleHealthRoute(route: string): string {
+  return HEALTH_ROUTE.test(route) ? 'trackers/' + route : route
+}
+
+function healthAddressRoute(url: URL): string | null {
+  const route = url.hash.slice(2)
+  if (url.pathname !== '/' || !url.hash.startsWith('#/')) return null
+  return HEALTH_ROUTE.test(route) || (route.startsWith('trackers/') && HEALTH_ROUTE.test(route.slice('trackers/'.length))) ? route : null
+}
+
 /** Server notification links can only open an app page on the current family's origin. */
 export function notificationRoute(link: string, server: string, source?: string): string | null {
   if (link.length > 4000 || /[\\\u0000-\u001f]/.test(link) || link.startsWith('//')) return null
@@ -82,6 +95,7 @@ export function notificationRoute(link: string, server: string, source?: string)
     if (u.origin !== own.origin || u.username || u.password) return null
     const route = u.hash.startsWith('#/') ? u.hash.slice(2) : u.pathname.slice(1) + u.search
     if (!route) return 'home'
+    if (HEALTH_ROUTE.test(route)) return route
     if (route.startsWith('pair?')) return pairingRoute(new URLSearchParams(route.slice(5)))
     return /^(?:home|calendar|chores|lists|meals|medications|contacts|trackers|settings|outings|upkeep|rewards|polls|journal|insights|newscast)(?:[/?]|$)/.test(route) ? route : null
   } catch { return null }
@@ -207,6 +221,8 @@ function schemeAddress(raw: string, server: string | null | undefined): LinkActi
   if (!u) return null
   // Another page on this server: the same pages and picks as to=, else the browser.
   return addressAction(u, server, (u, own) => {
+    const health = healthAddressRoute(u)
+    if (health) return health
     const route = notificationRoute(u.href, own.href)
     const [page, query] = (route ?? '').split('?')
     return schemePage(page ?? null, new URLSearchParams(query))
@@ -267,7 +283,8 @@ export function webLink(link: string, server: string | null | undefined): LinkAc
   if (!/^https:/i.test(link)) return null
   const u = plainAddress(link)
   if (!u) return null
-  return addressAction(u, server, (u, own) => own.hostname.endsWith('.kinwall.family') ? routeFor(u.href, own.href) : null)
+  return addressAction(u, server, (u, own) => healthAddressRoute(u)
+    ?? (own.hostname.endsWith('.kinwall.family') ? routeFor(u.href, own.href) : null))
 }
 
 /** Whether Android hands this address to the app (app.json's verified links: kinwall.family and
