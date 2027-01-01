@@ -7,7 +7,9 @@ import { api, ApiError, type Connection } from './api'
 import { type LeaveByEvent, type LeaveByPerson, leaveByAlarms } from './leaveBy'
 import { registerGatewayPush, revokeGatewayToken } from './pushGateway'
 import type { PushStatus } from './pushGatewayRegistration'
-import { activityPushPreferences, activityPushReady, activityPushWanted, endsOnServer, registerActivityPush, retireActivityPush } from './activityPushPreferences'
+import { activityPushPreferences, activityUpdateConnection, activityStartPreferences, activityPushReady, activityPushWanted, endsOnServer, registerActivityPush, retireActivityPush } from './activityPushPreferences'
+import { putPush } from './pushEncryption'
+import { freshTokens, loadTokens } from './oauth'
 import { onGrantRevoked, widgetConnection } from './sharedKey'
 
 // The Live Activities on iPhone (modules/kinwall-native/ios/LiveActivities.swift draws nothing
@@ -18,11 +20,21 @@ import { onGrantRevoked, widgetConnection } from './sharedKey'
 const KINDS = ['cooking', 'shopping', 'leaveBy', 'medication', 'event']
 type Colors = { bg: string; fg: string; accent: string } | null
 
+let heldMedicine: {json: string; colors: Colors} | null = null
 export function showActivity(kind: unknown, payload: unknown, colors: Colors) {
   if (!KinwallNative || typeof kind !== 'string' || !KINDS.includes(kind) || !payload || typeof payload !== 'object') return
-  KinwallNative.activitySet(kind, JSON.stringify(payload), colors).catch(() => {}) // a payload the app can't read shows nothing
+  const json = JSON.stringify(payload)
+  if (kind === 'medication' && Platform.OS === 'ios') {
+    heldMedicine = {json, colors}
+    if (medicineOwned) return
+  }
+  KinwallNative.activitySet(kind, json, colors).catch(() => {})
 }
 export function endActivity(kind: unknown) {
+  if (kind === 'medication' && Platform.OS === 'ios') {
+    heldMedicine = null
+    if (medicineOwned) return
+  }
   if (typeof kind === 'string' && KINDS.includes(kind)) KinwallNative?.activityEnd(kind).catch(() => {})
 }
 /** Sign-out: nothing of this household stays on the Lock Screen (on Android, no leave-by alarm either). */
@@ -40,7 +52,51 @@ export function activitiesEnabled(): boolean | null {
 // leave-by and medicine activities while the app is closed and ends them on time. They're registered with the
 // key the page is signed in with (the server keeps them per device), never in the demo, and the
 // push-to-start token only while this device wants travel or medicine activities and has permission.
+// Paired sign-ins need their own key. OAuth already has a protected, refreshable sign-in.
+type ActivityIdentity = { baseURL: string; key: string } | { baseURL: string; clientId: string }
+type Enrollment = { identity: ActivityIdentity; medicineOwned: boolean }
+const ENROLLMENT = 'activityPushEnrollment'
+const STORE = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
+const capable = Platform.OS === 'ios' && KinwallNative?.pushEnabled?.() === true && !!KinwallNative.activityMedicineOwnership
+function loadEnrollment(): Enrollment | null {
+  if (!capable) return null
+  try { return JSON.parse(SecureStore.getItem(ENROLLMENT) ?? 'null') as Enrollment | null }
+  catch { return null }
+}
+let enrollment = loadEnrollment()
+let medicineOwned = enrollment?.medicineOwned === true
+let legacyMedicine: string[] = []
+let singleMedicineServer = false
+const restoreOwnership = medicineOwned
+  ? KinwallNative?.activityMedicineOwnership?.(true).then(ids => { if (medicineOwned) legacyMedicine = ids }).catch(() => {})
+  : undefined
+function saveEnrollment(identity: ActivityIdentity | null, owned: boolean) {
+  if (!capable) return
+  const next = identity ? {identity, medicineOwned: owned} : null
+  SecureStore.setItem(ENROLLMENT, JSON.stringify(next), STORE)
+  enrollment = next
+}
+async function setMedicineOwnership(owned: boolean) {
+  if (medicineOwned === owned) return
+  if (enrollment) saveEnrollment(enrollment.identity, owned)
+  medicineOwned = owned
+  const retired = await KinwallNative?.activityMedicineOwnership?.(owned)
+  if (medicineOwned === owned) legacyMedicine = retired ?? []
+  if (!medicineOwned && heldMedicine) {
+    const {json, colors} = heldMedicine
+    await KinwallNative?.activitySet('medication', json, colors).catch(() => {})
+  }
+}
+async function signedInConnection(identity: ActivityIdentity, current: () => boolean, refresh = true): Promise<Connection | null> {
+  if ('key' in identity) return identity
+  const tokens = await loadTokens()
+  if (!current() || tokens?.baseURL !== identity.baseURL || tokens.clientId !== identity.clientId) return null
+  const fresh = refresh ? await freshTokens(tokens) : tokens
+  return fresh?.baseURL === identity.baseURL && fresh.clientId === identity.clientId ? {baseURL: fresh.baseURL, key: fresh.accessToken} : null
+}
 let device: Connection | null = null
+let pageIdentity: ActivityIdentity | null = null
+let generation = 0
 let eventsWanted = false
 let followedPlans:EventActivity[]=[]
 let leaveByWanted = false
@@ -51,76 +107,163 @@ let revision = 0
 let start: ActivityToken | null = null
 const updates = new Map<string, ActivityToken>()
 const activityPushRetries = new ActivityPushRetries()
-let pushQueue: Promise<unknown> = Promise.resolve()
-const put = (t: ActivityToken, c = device) => {
-  const version = revision, prefs = { ...preferences }
-  // The widgets' key (flush) speaks for this device only until the page signs in.
-  const current = () => (device === c || (!device && endsOnServer(t))) && (t.kind === 'start'
-    ? version === revision && activityPushWanted(preferences)
-    : !t.endsAt || Date.parse(t.endsAt) > Date.now())
-  return activityPushRetries.register(`${t.kind}:${t.activity ?? ''}`, valid => {
+let pushQueue: Promise<unknown> = Promise.resolve(restoreOwnership)
+const medicineToken = (t: ActivityToken) => t.kind === 'update' && t.activity?.startsWith('medication:')
+const expired = (t: ActivityToken) => !!t.endsAt && Date.parse(t.endsAt) <= Date.now()
+// On resume, travel preferences can arrive before the page's medicine choices.
+const wantsStart = () => medicineOwned ? medicineWanted !== null || !allowed : activityPushWanted(preferences)
+function put(t: ActivityToken) {
+  const version = revision, signIn = generation, c = device, identity = enrollment?.identity ?? pageIdentity
+  const activity = t.activity ?? ''
+  const current = () => generation === signIn && (t.kind === 'start'
+    ? !!c && start === t && version === revision && wantsStart()
+    : updates.get(activity) === t && !expired(t))
+  return activityPushRetries.register(`${t.kind}:${activity}`, valid => {
     pushQueue = pushQueue.catch(() => {}).then(async () => {
-      if (!c || !valid()) return
+      if (!valid()) return
+      const enrolled = identity ? () => signedInConnection(identity, valid) : null
+      const connection = t.kind === 'start'
+        ? enrolled && enrollment ? await enrolled() : c
+        : await activityUpdateConnection(t, c, enrolled, widgetConnection)
+      if (!valid()) return
+      if (!connection) throw new Error('Activity sign-in unavailable')
       const encryption = await KinwallNative?.pushEncryption?.(true).catch(() => null) ?? null
       if (!valid()) return
-      const result = await registerActivityPush(t, prefs, body => registerGatewayPush<PushStatus>(c, 'api/live-activities/tokens', { ...body, encryption }, t.kind === 'start' ? 'liveactivity-start' : 'liveactivity-update', valid), error => error instanceof ApiError && error.status === 400)
+      const keyAnnouncement = encryption ? {encryption} : {}
+      if (t.kind === 'start' && encryption && preferences.medications && identity && !enrollment) {
+        try { saveEnrollment(identity, false) } catch { /* keep single-card mode if background sign-in cannot be stored */ }
+      }
+      const canStack = t.kind === 'start' && !!enrollment && !!encryption && capable && preferences.medications && !singleMedicineServer
+      const prefs = t.kind === 'start' ? activityStartPreferences(preferences, !!encryption, canStack) : preferences
+      if (canStack) await setMedicineOwnership(true)
+      if (!valid()) return
+      if (t.kind === 'start' && legacyMedicine.length) {
+        // Unlink cards the app closed before switching modes. Disable the old medicine
+        // start first so the server advances its notification generation for the new cards.
+        const off = {...preferences, medications:false, medicationNames:false, kidDoses:false}
+        await registerActivityPush({kind:'start', token:t.token}, off, body => {
+          if (!valid()) throw new Error('Activity registration superseded')
+          return putPush({...body, ...keyAnnouncement}, payload => activityRequest(connection, 'PUT', payload))
+        }, oldActivityServer)
+        for (const activity of legacyMedicine) {
+          if (!valid()) return
+          await activityRequest(connection, 'DELETE', {activity})
+        }
+        legacyMedicine = []
+        if (!valid()) return
+      }
+      const {result, medicationPerPerson} = await registerActivityPush({kind:t.kind, token:t.token, ...(t.activity ? {activity:t.activity} : {}), ...(t.endsAt ? {endsAt:t.endsAt} : {})}, prefs, body => {
+        if (!valid()) throw new Error('Activity registration superseded')
+        // The native instance ID is only for reconciliation on this phone.
+        return registerGatewayPush<PushStatus>(connection, 'api/live-activities/tokens', { ...body, ...keyAnnouncement }, t.kind === 'start' ? 'liveactivity-start' : 'liveactivity-update', valid, prefs.medications && t.kind === 'start')
+      }, oldActivityServer)
+      if (!valid()) return
+      if (t.kind === 'start' && !medicationPerPerson) {
+        if (canStack) singleMedicineServer = true
+        if (!activityPushWanted(preferences)) await removeStart(connection, t.token)
+        if (valid()) await setMedicineOwnership(false)
+      }
       if (!activityPushReady(result, encryption)) throw new Error('Activity push is not ready')
-      if (t.kind === 'update' && updates.get(t.activity ?? '') === t) updates.delete(t.activity ?? '')
+      if (t.kind === 'update') updates.delete(activity)
     })
     return pushQueue.then(() => {})
   }, current)
 }
-const flush = () => {
-  if (!device) { // woken by iOS for a card the server started: the page isn't signed in yet
-    const early = [...updates.values()].filter(t => endsOnServer(t) && Date.parse(t.endsAt!) > Date.now())
-    if (early.length) widgetConnection().then(w => { if (w && !device) for (const t of early) void put(t, w) }, () => {})
-    return
-  }
-  if (start && activityPushWanted(preferences)) put(start)
+function flush() {
+  if (device && start && wantsStart()) void put(start)
   for (const [activity, token] of updates) {
-    if (token.endsAt && Date.parse(token.endsAt) <= Date.now()) updates.delete(activity)
-    else void put(token)
+    if (expired(token)) updates.delete(activity)
+    else if (device || (medicineToken(token) && enrollment) || endsOnServer(token)) void put(token)
   }
 }
-onGrantRevoked(server => { if (device?.baseURL === server) flush() })
-export function setActivityDevice(c: Connection | null) {
-  if (!c || (device && device.baseURL !== c.baseURL)) {
-    if (device) retireDevice(device)
+onGrantRevoked(server => { if (device?.baseURL === server || enrollment?.identity.baseURL === server) flush() })
+export function setActivityDevice(c: Connection | null, clientId?: string) {
+  const identity = c && (clientId ? {baseURL:c.baseURL, clientId} : c)
+  const previous = enrollment?.identity ?? pageIdentity
+  const changed = previous ? JSON.stringify(previous) !== JSON.stringify(identity) : !!device && device.baseURL !== c?.baseURL
+  if (!c || changed) {
+    const oldDevice = device, token = start?.token
+    generation++
+    activityPushRetries.clear()
     updates.clear(); eventsWanted = false; followedPlans=[]; leaveByWanted = false; medicineWanted = null
     preferences = activityPushPreferences(false,null); revision++
+    heldMedicine = null; legacyMedicine = []; singleMedicineServer = false
+    const oldOwnership = medicineOwned
+    medicineOwned = false
+    if (oldOwnership) void KinwallNative?.activityMedicineOwnership?.(false).catch(() => {})
+    try { saveEnrollment(null, false) } catch { enrollment = null; void SecureStore.deleteItemAsync(ENROLLMENT).catch(() => {}) }
+    if (changed && c) endAllActivities()
+    pushQueue = pushQueue.catch(() => {}).then(async () => {
+      if (capable) await SecureStore.deleteItemAsync(ENROLLMENT).catch(() => {})
+      const old = oldDevice ?? (previous && await signedInConnection(previous, () => true, false))
+      if (old) await removeStart(old, token)
+    })
   }
-  device = c; flush()
+  device = c
+  pageIdentity = identity
+  flush()
 }
-function retireDevice(previous: Connection) {
-  activityPushRetries.clear()
-  updates.clear()
-  const token = start?.token
-  pushQueue = retireActivityPush(pushQueue,
-    async () => { // 10 s: a later sign-in's registrations queue behind this
-      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10_000)
-      try { return await api(previous.baseURL,previous.key,'DELETE','api/live-activities/tokens',{},ctl.signal) } finally { clearTimeout(timer) }
-    },
-    () => token ? revokeGatewayToken(previous.baseURL,token,'liveactivity-start') : Promise.resolve())
+const oldActivityServer = (error: unknown) => error instanceof ApiError && error.status === 400
+async function activityRequest<T>(c: Connection, method: 'PUT'|'DELETE', body: object) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10_000)
+  try { return await api<T>(c.baseURL, c.key, method, 'api/live-activities/tokens', body, ctl.signal) }
+  finally { clearTimeout(timer) }
 }
-/** Sign-out: stops at once; the promise is the queued server cleanup, which needs the old sign-in
- * to still authorize it (src/session.ts revokes the OAuth grant only after it). */
+function removeStart(previous: Connection, token?: string) {
+  return retireActivityPush(Promise.resolve(),
+    () => activityRequest(previous, 'DELETE', {}),
+    () => token ? revokeGatewayToken(previous.baseURL, token, 'liveactivity-start') : Promise.resolve())
+}
+/** Sign-out stops new registration at once and queues cleanup behind the last write. */
 export async function clearActivityPush() { setActivityDevice(null); await pushQueue }
 function syncActivityPreferences() {
   const next = activityPushPreferences(leaveByWanted,medicineWanted,allowed,eventsWanted)
   if (JSON.stringify(next) === JSON.stringify(preferences)) return
   const wasWanted = activityPushWanted(preferences)
   preferences = next; revision++
-  if (wasWanted && !activityPushWanted(next) && device) {
-    // Revoke after in-flight registration, before any later re-enable is queued.
-    retireDevice(device)
+  if (wasWanted && !activityPushWanted(next) && !medicineOwned && device) {
+    const c = device, token = start?.token
+    pushQueue = pushQueue.catch(() => {}).then(() => removeStart(c, token))
   }
   flush()
 }
 export function setLeaveByPush(on: boolean) { leaveByWanted = on; syncActivityPreferences() }
-export function setMedicineActivityPush(value: unknown) { medicineWanted = value; syncActivityPreferences() }
-export function setActivityPushAllowed(on: boolean) { allowed = on; syncActivityPreferences() }
-export function retryBlockedActivityPush() { if (allowed) void activityPushRetries.retryBlocked() }
-const activityToken = (t: ActivityToken) => { if (t.kind === 'start') start = t; else updates.set(t.activity ?? '', t); flush() }
+export function setMedicineActivityPush(value: unknown) {
+  const waiting = medicineOwned && medicineWanted === null
+  medicineWanted = value
+  syncActivityPreferences()
+  if (waiting && !preferences.medications) flush()
+}
+export function setActivityPushAllowed(on: boolean) {
+  const changed = allowed !== on
+  allowed = on
+  syncActivityPreferences()
+  if (changed && medicineOwned && !on) flush()
+}
+export function retryBlockedActivityPush() { if (allowed) { void activityPushRetries.retryBlocked(); flush() } }
+const activityToken = (t: ActivityToken) => {
+  if (t.kind === 'start') {
+    if (start?.token !== t.token) { start = t; if (device && wantsStart()) void put(t) }
+    return
+  }
+  const activity = t.activity
+  if (!activity) return
+  if (t.discarded) {
+    if (updates.get(activity)?.instance === t.instance) {
+      updates.delete(activity)
+      activityPushRetries.cancel('update:' + activity)
+    }
+    return
+  }
+  if (expired(t)) return
+  updates.set(activity, t)
+  // The server retains eight rows including the start token.
+  if (updates.size > 7) {
+    const old = [...updates.keys()].find(key => key !== activity && !key.startsWith('medication:')) ?? updates.keys().next().value
+    if (old) { updates.delete(old); activityPushRetries.cancel('update:' + old) }
+  }
+  if (device || (medicineToken(t) && enrollment) || endsOnServer(t)) void put(t)
+}
 KinwallNative?.addListener('activityToken', activityToken)
 for (const token of KinwallNative?.activityPushTokens?.() ?? []) activityToken(token)
 

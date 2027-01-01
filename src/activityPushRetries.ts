@@ -42,6 +42,10 @@ export class ActivityPushRetries {
    for(const [key,job]of this.jobs)if(job.due!==undefined&&job.due<=Date.now())void this.attempt(key,job)
   },Math.max(0,Math.min(...due)-Date.now()))
  }
+ cancel(key:string) {
+  this.jobs.delete(key)
+  this.schedule()
+ }
  clear() {
   this.jobs.clear()
   if(this.timer!==null)clearTimeout(this.timer)

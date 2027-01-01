@@ -30,11 +30,16 @@ const client = new GatewayEnrollmentClient({
   request: gatewayRequest,
 })
 
-export function registerGatewayPush<T extends PushStatus>(c: Connection, path: 'api/push/native'|'api/live-activities/tokens', body: { token: string; [key: string]: unknown }, kind: GatewayKind, current?: () => boolean): Promise<T> {
+export function registerGatewayPush<T extends PushStatus>(c: Connection, path: 'api/push/native'|'api/live-activities/tokens', body: { token: string; [key: string]: unknown }, kind: GatewayKind, current?: () => boolean, requireEncryption = false): Promise<T> {
   return registerPush(c, body, kind, {
     register: async payload => {
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000)
-      try { return await putPush(payload, body => api<T>(c.baseURL, c.key, 'PUT', path, body, controller.signal)) }
+      try {
+        const send = (body: object) => api<T>(c.baseURL, c.key, 'PUT', path, body, controller.signal)
+        // A legacy server must not start a medicine activity without its encryption key.
+        return requireEncryption && (payload.preferences as {medications?: boolean} | undefined)?.medications
+          ? await send(payload) : await putPush(payload, send)
+      }
       finally { clearTimeout(timer) }
     },
     enroll: input => client.get(input), revoke: input => client.revoke(input), current,
