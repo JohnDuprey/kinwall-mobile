@@ -130,16 +130,28 @@ struct MarkDoseActivityIntent: LiveActivityIntent {
                 return .result()
             }
         }
-        // Taken says so for a few seconds. Snooze clears only this dose's card until it's due again.
+        // Snooze clears only this dose's card until it's due again.
+        if action == "snooze" {
+            for activity in mine where matches(activity) { await activity.end(nil, dismissalPolicy: .immediate) }
+            return .result()
+        }
+        // iOS takes an ended activity out of the Dynamic Island at once, so Taken is shown first and the
+        // card ended 2 seconds later. Nothing here holds up another card's buttons. The near stale date
+        // lets the app's sweep take the card away if this is cut short (so does the server's own end).
+        var shown: [(Activity<KinwallActivityAttributes>, ActivityContent<KinwallActivityAttributes.ContentState>)] = []
         for activity in mine where matches(activity) {
-            if action == "snooze" { await activity.end(nil, dismissalPolicy: .immediate); continue }
             var s = activity.content.state
             s.status = WidgetTapNote.taken
             s.statusUntil = nil
-            // No buttons for the seconds it stays: the card just read may predate "Saving…".
+            // No buttons while it stays: the card just read may predate "Saving…".
             s.busy = true
-            await activity.end(ActivityContent(state: s, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(4)))
+            let content = ActivityContent(state: s, staleDate: .now.addingTimeInterval(4))
+            await activity.update(content)
+            shown.append((activity, content))
         }
+        try? await Task.sleep(for: .seconds(2)) // cancelled: end it now
+        // Already ended by the server's push: ending again leaves it ended. The Lock Screen keeps it 2 more seconds.
+        for (activity, content) in shown { await activity.end(content, dismissalPolicy: .after(.now.addingTimeInterval(2))) }
         return .result()
     }
 }

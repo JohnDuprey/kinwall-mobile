@@ -102,7 +102,7 @@ struct IslandBottom: View {
                     if context.attributes.kind != "medication", !context.headline.localizedCaseInsensitiveContains(context.attributes.name) {
                         Text(context.attributes.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    if let status = context.s.status { Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(context.attributes.kind == "medication" && textSize > .large ? 1 : 2) }
+                    if let status = context.s.status { Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
                     else if context.attributes.kind == "shopping" { ShoppingLineView(context: context).font(.subheadline).foregroundStyle(.secondary) }
                     else if let line = context.stepLine { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                     else if context.attributes.kind == "medication", textSize <= .large { Text(context.medicationLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
@@ -248,7 +248,8 @@ extension ActivityCard {
     var taken: Bool { attributes.kind == "medication" && s.status == WidgetTapNote.taken }
     var moreDoses: String? { taken ? nil : medicine.more }
     /// The expanded island can't grow with large text, so a medicine's stops here (the Lock Screen's doesn't).
-    var islandTextCap: DynamicTypeSize { attributes.kind == "medication" ? .xLarge : .accessibility5 }
+    /// With a status line (why a save failed, in two lines) it stops at the default size.
+    var islandTextCap: DynamicTypeSize { attributes.kind != "medication" ? .accessibility5 : s.status == nil ? .xLarge : .large }
 
     /// The small line over the subject: what kind of thing this is.
     var kindLine: String {
