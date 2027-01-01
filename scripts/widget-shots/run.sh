@@ -44,7 +44,7 @@ shoot() { # $1 device, $2 app
 device() { xcrun simctl list devices available | grep -E "$1" | head -1 | grep -oE '[0-9A-F-]{36}'; }
 
 mkdir -p "$out/png"
-prepare Shots Shots.swift targets/widgets/{KinwallWidgets,InteractiveWidgets,HealthWidgets,MoreWidgets,WidgetIntents}.swift modules/kinwall-native/ios/KinwallActivityAttributes.swift
+prepare Shots Shots.swift targets/widgets/{KinwallWidgets,InteractiveWidgets,HealthWidgets,MoreWidgets,WidgetIntents}.swift modules/kinwall-native/ios/{KinwallActivityAttributes,SealedActivity,SealedPush,PushStore}.swift
 cp "$repo/test/swift/LockedWidgetProviders.swift" "$out/Shots-src/"
 sed -i '' '/^import KinwallKit$/d' "$out/Shots-src/LockedWidgetProviders.swift"
 python3 "$here/la.py" "$repo/targets/widgets/LiveActivities.swift" "$out/Shots-src/W_LiveActivities.swift"

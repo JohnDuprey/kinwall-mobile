@@ -73,7 +73,9 @@ import UIKit
             if state.done { if let current { await close(current, next, after: .now.addingTimeInterval(doneFor)) }; return }
             if current == nil && timers.isSubset(of: seenOff) { return }
         }
-        if let current { await current.update(next); return }
+        // A card the server started sealed keeps its attributes inside the sealed block: the page's
+        // plain state would leave it unable to open. The server's own updates keep it current.
+        if let current { if current.attributes.kind != "sealed" { await current.update(next) }; return }
         let push = pushEnabled && attributes.activity != nil
         let activity = try Activity.request(attributes: attributes, content: next, pushType: push ? .token : nil)
         if push { watchToken(activity, onToken) }
@@ -132,8 +134,11 @@ import UIKit
     private static func removeStale(now: Date) async {
         for activity in Activity<Attributes>.activities where activity.activityState == .active || activity.activityState == .stale {
             let a = activity.opened.attributes, s = activity.opened.state
+            // A sealed card the app can't open either, with its key readable: it never will, and with
+            // no update token the server can't end it. Opening Kinwall takes it away.
+            let lost = activity.attributes.kind == "sealed" && s.title == Attributes.closedTitle && (try? PushStore.liveRing()) != nil
             let over = (s.event.flatMap { date($0.endsAt) }.map { $0 <= now } ?? false) || (a.endsAt.map { $0 <= now } ?? false) || (a.kind == "cooking" && (s.date.map { $0.addingTimeInterval(30 * 60) <= now } ?? false)) || (a.kind == "shopping" && (activity.content.staleDate.map { $0 <= now } ?? false))
-            if over { await close(activity) }
+            if over || lost { await close(activity) }
         }
     }
 

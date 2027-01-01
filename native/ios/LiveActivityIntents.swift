@@ -102,7 +102,7 @@ struct MarkDoseActivityIntent: LiveActivityIntent {
     init(medicationId: String, date: String, time: String, action: String) { self.medicationId = medicationId; self.date = date; self.time = time; self.action = action }
 
     func perform() async throws -> some IntentResult {
-        let mine = Activity<KinwallActivityAttributes>.activities.filter { $0.attributes.dose == .init(medicationId: medicationId, date: date, time: time) }
+        let mine = Activity<KinwallActivityAttributes>.activities.filter { $0.attributes.opened($0.content.state).attributes.dose == .init(medicationId: medicationId, date: date, time: time) }
         let connection = try? SharedKeychain.widgetStore.load()
         if connection == nil, (try? SharedKeychain.demoStore.load()) == nil { throw GotItError.signedOut } // the demo: nothing to save
         let before = mine.map { $0.content.state }
@@ -154,7 +154,10 @@ struct StopEventActivityIntent: LiveActivityIntent {
     init() {}
     init(eventId: String, occurrenceStart: String) { self.eventId = eventId; self.occurrenceStart = occurrenceStart }
     func perform() async throws -> some IntentResult {
-        let mine = Activity<KinwallActivityAttributes>.activities.filter { $0.content.state.event?.eventId == eventId && ($0.content.state.event?.occurrenceStart ?? "") == occurrenceStart }
+        let mine = Activity<KinwallActivityAttributes>.activities.filter {
+            let event = $0.attributes.opened($0.content.state).state.event // sealed cards carry it inside
+            return event?.eventId == eventId && (event?.occurrenceStart ?? "") == occurrenceStart
+        }
         if let connection = try? SharedKeychain.widgetStore.load() {
             let before = mine.map { $0.content.state }
             for activity in mine { await saySaving(activity, WidgetTapNote.saving) }
