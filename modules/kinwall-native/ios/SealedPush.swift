@@ -80,11 +80,13 @@ struct PushKey: Codable {
         return plain
     }
 
-    func message(_ box: PushBox, now: Int = Int(Date().timeIntervalSince1970)) throws -> PushMessage {
+    /// `redraw`: a Live Activity draws its stored card again for hours, long past `exp`. That limits
+    /// delivery, not display; alerts and delivery checks leave it false.
+    func message(_ box: PushBox, now: Int = Int(Date().timeIntervalSince1970), redraw: Bool = false) throws -> PushMessage {
         guard box.v == 1, box.k == k else { throw PushError.invalid }
         let data = try open(box.c)
         let m = try JSONDecoder().decode(PushMessage.self, from: data)
-        guard [512,1024,2048,2688].contains(data.count), m.v == 1, !m.id.isEmpty, m.exp > now, m.exp > m.at,
+        guard [512,1024,2048,2688].contains(data.count), m.v == 1, !m.id.isEmpty, (redraw || m.exp > now), m.exp > m.at,
               m.type == "routine-sync" || (m.type == "liveactivity" && m.aps != nil && data.count <= 2048) ||
               (m.type == "alert" && m.title != nil && m.body != nil && m.url != nil) else { throw PushError.invalid }
         return m

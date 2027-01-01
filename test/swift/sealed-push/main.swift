@@ -24,6 +24,11 @@ let alert = try sample.message(sample.challenge())
 precondition(alert.urgent)
 let live = try sample.message(sample.challenge(live: true))
 precondition(live.aps?.state.title == "Test")
+// A card redrawn hours later still opens; delivery still expires.
+let sent = try sample.challenge(live: true), later = Int(Date().timeIntervalSince1970) + 7200
+precondition((try? sample.message(sent, now: later)) == nil)
+let redrawn = try sample.message(sent, now: later, redraw: true)
+precondition(redrawn.aps?.state.title == "Test")
 var ring = PushRing(current: sample)
 precondition(!ring.rotate(now: sample.created + 89 * 86400))
 precondition(ring.rotate(now: sample.created + 90 * 86400))
