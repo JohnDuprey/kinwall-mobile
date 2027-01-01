@@ -21,7 +21,7 @@ extension KinwallActivityAttributes {
             if let sealed = state.sealed {
                 let box = PushBox(v: sealed.v, k: sealed.k, c: sealed.c)
                 let key = try PushStore.key(box, live: true)
-                guard try key.message(box).type == "liveactivity" else { return fallback }
+                guard try key.message(box, redraw: true).type == "liveactivity" else { return fallback }
                 let payload = try JSONDecoder().decode(LivePayload.self, from: key.open(box.c)).aps
                 current = payload.state
                 if let attributes = payload.attributes { original = attributes }
