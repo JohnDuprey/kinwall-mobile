@@ -89,6 +89,16 @@ struct ShareStayTests {
         #expect(review.name == "Typed by Alex")
     }
 
+    @Test func listingLinkInsideSharedMessage() {
+        let shared = "Check out this place in New England I found on Vrbo. https://vrbo.onelink.me/ItNz/mqau43q5 ."
+        #expect(Share.onlyLink(shared) == nil)
+        #expect(Share.listingLink(in: shared)?.absoluteString == "https://vrbo.onelink.me/ItNz/mqau43q5")
+        #expect(Share.listingLink(in: "Look: https://www.airbnb.com/rooms/123456")?.host == "www.airbnb.com")
+        #expect(Share.listingLink(in: "Party Saturday, details at https://example.org/party") == nil)
+        #expect(Share.listingLink(in: "See https://notvrbo.com/1234567 and https://vrbo.com.example.org/1234567") == nil)
+        #expect(Share.listingLink(in: "See https://someone@vrbo.com/1234567") == nil)
+    }
+
     @Test func tripChangeNotices() {
         #expect(Share.StayTripChange.deleted.notice(hasTrip: true) == "That trip was deleted. Check the trip below before adding.")
         #expect(Share.StayTripChange.changed.notice(hasTrip: true) == "The trip changed. Check the trip and stay group before adding.")

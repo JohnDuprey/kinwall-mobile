@@ -57,7 +57,7 @@ A recipe, restaurant or book is sent with `preview: true` first, and the answer'
 
 ### Add a stay to a trip
 
-On iPhone and iPad, share a lodging link with **Kinwall**. When the server recognizes the listing and Trips is on, **Add to a trip** shows the name and any photo, town, dates, price or capacity the listing supplied. The sheet shows the price in the listing's currency and uses a price basis only when the server provided one.
+On iPhone and iPad, share a lodging link with **Kinwall**. A message with a listing link in it, as the Vrbo app shares ("Check out this place… https://vrbo.onelink.me/…"), goes as that link with the message, when the link is on a site in `Share.listingLink(in:)` (the server's places-to-stay sites); other text with a link stays text. When the server recognizes the listing and Trips is on, **Add to a trip** shows the name and any photo, town, dates, price or capacity the listing supplied. The sheet shows the price in the listing's currency and uses a price basis only when the server provided one.
 
 The suggested trip is already picked. Tap **Trip** to see the choices and their dates. The sheet shows the stay group or says Kinwall will make a new one. If Kinwall could not read the listing, check the shared name or enter one. While editing the name, tap **Done** or scroll to dismiss the keyboard and bring back **Add**. With no upcoming or current trips, **Open Trips** tries the server's HTTPS link. If iOS refuses the handoff, the app opens Trips when you next bring it forward.
 

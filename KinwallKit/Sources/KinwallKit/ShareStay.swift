@@ -159,6 +159,38 @@ extension Share {
         case regular(Outcome)
     }
 
+    /// Places-to-stay sites, as in the server's share-stay.ts `providers` (their sites and app share links).
+    private static let listingHosts: [String] = [
+        "abnb.me", "t.vrbo.io", "vrbo.app.link", "vrbo.onelink.me",
+        "hotels.app.link", "hotelscom.app.link", "hotels.onelink.me", "hcom.onelink.me", "expe.app.link", "expe.onelink.me",
+        "airbnb.com", "airbnb.ca", "airbnb.co.uk", "airbnb.com.au", "airbnb.co.nz", "airbnb.co.in", "airbnb.co.kr", "airbnb.com.br",
+        "airbnb.com.mx", "airbnb.com.ar", "airbnb.cl", "airbnb.com.co", "airbnb.de", "airbnb.fr", "airbnb.es", "airbnb.it", "airbnb.nl",
+        "airbnb.pt", "airbnb.ie", "airbnb.at", "airbnb.ch", "airbnb.be", "airbnb.dk", "airbnb.fi", "airbnb.no", "airbnb.se",
+        "airbnb.pl", "airbnb.cz", "airbnb.hu", "airbnb.gr", "airbnb.jp", "airbnb.cn", "airbnb.com.tw", "airbnb.com.hk",
+        "airbnb.com.sg", "airbnb.com.my", "airbnb.co.id", "airbnb.co.th", "airbnb.ae", "airbnb.co.za", "airbnb.com.tr",
+        "vrbo.com", "vrbo.ca", "vrbo.co.uk", "vrbo.com.au", "vrbo.de", "vrbo.fr", "vrbo.es", "vrbo.it", "vrbo.nl", "vrbo.jp",
+        "stayz.com.au", "abritel.fr", "fewo-direkt.de", "booking.com", "hotels.com",
+        "expedia.com", "expedia.ca", "expedia.co.uk", "expedia.com.au", "expedia.co.nz", "expedia.co.in", "expedia.com.br",
+        "expedia.mx", "expedia.de", "expedia.fr", "expedia.es", "expedia.it", "expedia.nl", "expedia.ie", "expedia.at", "expedia.ch",
+        "expedia.be", "expedia.dk", "expedia.fi", "expedia.no", "expedia.se", "expedia.co.jp", "expedia.co.kr", "expedia.com.tw",
+        "expedia.com.hk", "expedia.com.sg", "expedia.com.my", "expedia.co.th", "expedia.ae",
+        "marriott.com", "marriott.co.uk", "marriott.de", "marriott.fr", "marriott.co.jp", "marriott.com.cn", "ritzcarlton.com",
+        "hilton.com", "hilton.co.uk", "hilton.com.cn", "hiltonhotels.jp", "hyatt.com", "ihg.com", "ihg.com.cn", "accor.com",
+        "accorhotels.com", "wyndhamhotels.com", "choicehotels.com", "choicehotels.com.au", "choicehotels.ca", "bestwestern.com",
+        "bestwestern.co.uk", "bestwestern.de", "bestwestern.fr", "radissonhotels.com", "premierinn.com",
+    ]
+
+    /// A place to stay's link inside a message ("Check out this place… https://vrbo.onelink.me/… ."),
+    /// which apps share as text. Other text with a link stays text.
+    public static func listingLink(in text: String) -> URL? {
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let links = detector?.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url) ?? []
+        return links.first { url in
+            guard isWeb(url), url.user == nil, url.password == nil, let host = url.host?.lowercased() else { return false }
+            return listingHosts.contains { host == $0 || host.hasSuffix("." + $0) }
+        }
+    }
+
     public static func stayOutcome(status: Int, data: Data, saving: Bool = false, refreshing: Bool = false) -> StayOutcome {
         if saving, status == 409 { return .tripChanged(.changed) }
         if saving, status == 404,

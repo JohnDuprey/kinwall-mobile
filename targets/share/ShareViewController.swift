@@ -112,7 +112,8 @@ final class ShareViewController: UIViewController {
         return await sendPlace(place, card: card)
       }
       if let vcard = shared.vcard { return await importContacts(vcard) }
-      if let link = shared.urls.first ?? shared.texts.lazy.compactMap(Share.onlyLink).first {
+      let bare = shared.urls.first ?? shared.texts.lazy.compactMap(Share.onlyLink).first
+      if let link = bare ?? shared.texts.lazy.compactMap(Share.listingLink(in:)).first {
         let text = shared.texts.first { $0.nilIfBlank != nil && Share.onlyLink($0) == nil }
         return await sendLink(.init(url: link.absoluteString, text: text, preview: true, shareStay: true))
       }
