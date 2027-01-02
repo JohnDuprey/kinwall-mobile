@@ -9,19 +9,20 @@ The app opens three kinds of links.
   app can claim a short scheme and any web page can fire one, so these links only open a page. They
   never tick or save anything, and sign-in never uses them. A Village invite can fill in a review.
 - **`https://<family>.kinwall.family/…`**, a family's own web addresses, tapped in Messages, Mail
-  or anywhere else: recipe links (`/r/<name>`), `/open` and `/#/` pages. They open the app instead
+  or anywhere else: recipe links (`/r/<name>`), stay links (`/stay-link`), `/open` and `/#/` pages. They open the app instead
   of the browser (see below).
 
 ## Family web addresses
 
 The iPhone app claims `kinwall.family` and `*.kinwall.family` (Associated Domains, with the paths
 the site's `apple-app-site-association` lists: `/open`, `/#/…` and, once it lists it, `/r/*`). The
-Android app claims only `/r/` and `/open` on the same hosts, verified (`autoVerify`, in `app.json`),
+Android app claims `/r/`, `/open` and `/stay-link` on the same hosts, verified (`autoVerify`, in `app.json`),
 which needs the site's `assetlinks.json` to carry `handle_all_urls` and the app's signing key.
 
 | Link | Signed in to that family | Signed in to another family | Signed out, or the demo |
 |---|---|---|---|
 | `/r/<name>` | The recipe (`#/r/<name>`) | Public: the recipe in the import sheet, with **Add recipe**. Family-only, stopped or unknown: the browser | The browser |
+| `/stay-link#/stay-link?code=…` | The place in Trips | The place in Trips when this family can see it | Keeps the link until sign-in. In the demo, only links from the demo open in the app. |
 | `/open?to=…` | That page, as a widget link would | The browser | The browser |
 | `/#/<page>` | That page | The browser | The browser |
 
@@ -82,6 +83,20 @@ address ends in `/#/village?code=<code>` with an optional base64url `&name=<name
 its current server and sign-in, hands the invite over in memory, and leaves invite details out of
 its restart route and error details. A cross-family invite is passed to Settings on your own
 Kinwall. The browser handles visits to the other family's server.
+
+## Stay links
+
+A place shared from Trips has an address ending in `/stay-link#/stay-link?code=<uuid>`.
+A shared trip link can also have `&group=<uuid>`. The app accepts either the HTTPS address
+or `kinwall://open?link=<encoded address>` from the browser's **Open in the Kinwall app** button.
+For direct HTTPS delivery on iPhone, the family's `apple-app-site-association` must list
+`/stay-link`.
+
+The app keeps the link in memory through sign-in and waits for the configured Kinwall's
+`stay-link` token in `<html data-routes>`. It passes the original address to `/#/open-stay?link=…`.
+The web app checks who can see the place and navigates to Trips. An older server opens the
+original address in the browser, including the whole fragment. The app keeps its configured server
+throughout.
 
 ## Health links
 

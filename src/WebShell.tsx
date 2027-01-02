@@ -26,7 +26,8 @@ import * as Speech from 'expo-speech'
 import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio'
 import { backAction, bridgeMessage, sameDocument, sameOrigin } from './bridge'
 import { printAvailable, routePrint } from './printing'
-import { cancelRouteWaitScript } from './routeWait'
+import { stayLinkAddress, stayLinkScript } from './stayLink'
+import { cancelRouteWaitScript, type createPageLinkHandoff, type PageLink } from './routeWait'
 import { type VillageInvite, type createVillageInviteHandoff, safeLastRoute, safeLoadDetail, villageInviteScript } from './villageInvite'
 import { appClaims, compatibleHealthRoute, importContactsScript, meetCall, missingRouteUrl, recipeRouteScript, webPasskeys } from './links'
 import { barcodeScript, scanFacing } from './barcode'
@@ -100,6 +101,10 @@ type Props = {
   route: string | null
   invite: VillageInvite | null
   villageHandoff: ReturnType<typeof createVillageInviteHandoff>
+  stay: PageLink | null
+  stayHandoff: ReturnType<typeof createPageLinkHandoff>
+  onStayLink: (url: string) => void
+  onPairedStayReady: (server: string) => void
   onRouteApplied: () => void
   onTokens: (t: Tokens) => void
   onSignedOut: () => void
@@ -112,7 +117,7 @@ const REJECTED: LoadProblem = { title: "Couldn't sign in", message: "Kinwall did
 const WEBVIEW_PAGE = 'https://play.google.com/store/apps/details?id=com.google.android.webview'
 const UNFINISHED: LoadProblem = { title: "Kinwall didn't load", message: "Kinwall didn't finish loading.", detail: '', reconnect: false }
 
-export function WebShell({ url, session, route, invite, villageHandoff, onRouteApplied, onTokens, onSignedOut, onChangeServer }: Props) {
+export function WebShell({ url, session, route, invite, villageHandoff, stay, stayHandoff, onStayLink, onPairedStayReady, onRouteApplied, onTokens, onSignedOut, onChangeServer }: Props) {
   const web = useRef<WebView>(null)
   const printHost = useRef<View>(null)
   const ui = useUi()
@@ -142,7 +147,7 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
   }, [url])
   const stopRouteWaits = () => {
     waitingRecipe.current = null
-    web.current?.injectJavaScript(cancelRouteWaitScript('recipe') + cancelRouteWaitScript('village'))
+    web.current?.injectJavaScript(cancelRouteWaitScript('recipe') + cancelRouteWaitScript('village') + cancelRouteWaitScript('stay'))
   }
   useEffect(() => {
     setRoutineConnection(null, session.mode === 'demo')
@@ -341,6 +346,15 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
     return () => target.injectJavaScript(cancelRouteWaitScript('village'))
   }, [invite, loading, failed, url, session.mode, villageHandoff])
 
+  useEffect(() => {
+    if (!stay || stay.server !== url || !stayHandoff.isPending(stay.id)) return
+    if (failed) { stayHandoff.result(stay.id, false); return }
+    if (loading || !web.current) return
+    const target = web.current
+    target.injectJavaScript(stayLinkScript(stay))
+    return () => target.injectJavaScript(cancelRouteWaitScript('stay'))
+  }, [stay, loading, failed, url, stayHandoff, mount.n])
+
   // Android: Back asks the page first (a cancelable 'kinwall:back' on window, which web/src closes
   // an open sheet or dialog with), then goes back in the web app's history, else Home (a page a
   // link opened has no history the WebView will go back to: src/bridge.ts), else leaves. The page
@@ -431,6 +445,7 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
         break
       }
       case 'back': if (backTimer.current) back(m.handled === true); break // Android's Back, answered (above)
+      case 'stayLinkResult': stayHandoff.result(m.id, m.applied === true); break
       case 'villageInviteResult': villageHandoff.result(m.id, m.applied === true); break
       case 'routeMissing': { // recipeRouteScript: a server without the shared-recipe route opens the recipe's page in the browser
         if (waitingRecipe.current === null || m.id !== waitingRecipe.current) break
@@ -538,6 +553,7 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
       case 'key':
         if (session.mode !== 'demo' && m.key) { setRoutineConnection({ baseURL: url, key: m.key }); refreshRoutine() }
         if (!m.key || session.mode === 'demo') return // the demo's sample key never reaches the widgets, Watch or reminders
+        if (session.mode === 'paired') onPairedStayReady(url)
         if (synced.current === `${url} ${m.key}`) { await syncNativePush().catch(() => {}); return }
         synced.current = `${url} ${m.key}`
         retryRemovalsNow(url) // signed in here again: a plain http address may have removals waiting (src/removeLater.ts)
@@ -615,11 +631,19 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
         originWhitelist={['http://*', 'https://*', 'intent:*']}
         // Other sites open outside the app (openOutside); Kinwall stays here.
         onShouldStartLoadWithRequest={(r) => {
+          const stayUrl = r.isTopFrame !== false && stayLinkAddress(r.url)
+          if (stayUrl) { onStayLink(stayUrl); return false }
           if (isKinwall(r.url) || r.url.startsWith('about:') || r.url.startsWith('blob:')) return true
           if (r.isTopFrame !== false) openOutside(r.url)
           return false
         }}
-        onOpenWindow={(e) => { const u = e.nativeEvent.targetUrl; if (isKinwall(u)) web.current?.injectJavaScript(`location.href = ${JSON.stringify(u)}; true;`); else openOutside(u) }}
+        onOpenWindow={(e) => {
+          const u = e.nativeEvent.targetUrl
+          const stayUrl = stayLinkAddress(u)
+          if (stayUrl) onStayLink(stayUrl)
+          else if (isKinwall(u)) web.current?.injectJavaScript(`location.href = ${JSON.stringify(u)}; true;`)
+          else openOutside(u)
+        }}
         onFileDownload={(e) => { Linking.openURL(e.nativeEvent.downloadUrl).catch(() => {}) }} // the photo zip, a saved drawing: the browser saves it
         contentInsetAdjustmentBehavior="never" // the page lays itself out with env(safe-area-inset-*)
         bounces={false}

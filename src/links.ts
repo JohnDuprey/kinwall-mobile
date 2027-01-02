@@ -1,4 +1,5 @@
 import { routeWaitScript } from './routeWait.ts'
+import { stayLinkAddress } from './stayLink.ts'
 import { villageInviteAddress } from './villageInvite.ts'
 
 // The app's own links (family.kinwall.app:/open?…) from widgets, Live Activities, reminders and
@@ -27,7 +28,7 @@ export function routeFor(link: string, server?: string | null): string | null {
   // modules/kinwall-native ShareActivity.kt): only its
   // route, so it opens on this app's own server. WebShell sets it as location.hash, quoted.
   if (to === 'shared') {
-    const route = /^https?:\/\/[^#\s]+#\/((?:calendar|meals|trackers\/library)(?:\?[^\s]*)?)$/i.exec(q.get('link') ?? '')?.[1]
+    const route = /^https?:\/\/[^#\s]+#\/((?:calendar|meals|trackers\/library)(?:\?[^\s]*)?|trips)$/i.exec(q.get('link') ?? '')?.[1]
     return route && route.length <= 2000 ? route : null
   }
   // A contact shared on Android (plugins/withKinwallNative.js): WebShell takes its vCard from the native module.
@@ -149,8 +150,8 @@ export function webPasskeys(server: string): boolean {
 /** What a kinwall:// link does (App.tsx): a route in this app's web view, or an https page for the
  * browser. Any app or web page can claim or fire a short scheme, so these only ever navigate: no
  * done=, shared=, receipt= or sign-in (src/oauth.ts and src/providerReturn.ts keep family.kinwall.app).
- * A Village invite only prefills the web app's review. */
-export type SchemeLink = { route: string } | { browser: string } | { villageInvite: string }
+ * Village invites prefill a review and stay links open a place. */
+export type SchemeLink = { route: string } | { browser: string } | { villageInvite: string } | { stayLink: string }
 
 // The pages a kinwall://open?to= link may open, and the selections it may carry (both only navigate).
 const SCHEME_PAGES = new Set(['home', 'calendar', 'chores', 'lists', 'meals', 'contacts', 'upkeep', 'groceries', 'groceries/shop'])
@@ -171,15 +172,17 @@ export function schemeLink(link: string, server: string | null | undefined): Lin
     const values = q.getAll('link')
     if (q.has('to') || values.length !== 1) return null
     const raw = values[0]!
-    const invite = /^kinwall:\/\/open\?link=[^&#]+$/i.test(link) && !/[\\\s\p{Cc}]/u.test(link) ? villageInviteAddress(raw) : null
-    return invite ? { villageInvite: invite } : schemeAddress(raw, server)
+    const exact = /^kinwall:\/\/open\?link=[^&#]+$/i.test(link) && !/[\\\s\p{Cc}]/u.test(link)
+    const invite = exact ? villageInviteAddress(raw) : null
+    const stay = exact ? stayLinkAddress(raw) : null
+    return invite ? { villageInvite: invite } : stay ? { stayLink: stay } : schemeAddress(raw, server)
   }
   const route = schemePage(q.get('to'), q)
   return route ? { route } : null
 }
 
 /** Native URL events may arrive before the saved session is ready. The launch URL can also be
- * reported as an event, so compare Village links just during the one initial lookup. */
+ * reported as an event, so deduplicate handoffs during the initial lookup. */
 export function createLinkInbox(getInitialURL: () => Promise<string | null>) {
   let listener: ((url: string) => void) | null = null
   let launch: 'unread' | 'reading' | 'read' = 'unread'
@@ -198,7 +201,8 @@ export function createLinkInbox(getInitialURL: () => Promise<string | null>) {
         launch = 'reading'
         const finishLaunch = (url: string | null) => {
           launch = 'read'
-          const duplicate = url && early.includes(url) && 'villageInvite' in (schemeLink(url, null) ?? {})
+          const action = url ? schemeLink(url, null) ?? webLink(url, null) : null
+          const duplicate = url && early.includes(url) && action && ('villageInvite' in action || 'stayLink' in action)
           drain()
           if (url && !duplicate) openInitial(url)
         }
@@ -281,6 +285,8 @@ export type LinkAction = SchemeLink | { shared: string; browser: string }
  * Another family's other pages, or signed out: the browser, never nothing. Not an https link → null. */
 export function webLink(link: string, server: string | null | undefined): LinkAction | null {
   if (!/^https:/i.test(link)) return null
+  const stay = stayLinkAddress(link)
+  if (stay) return { stayLink: stay }
   const u = plainAddress(link)
   if (!u) return null
   return addressAction(u, server, (u, own) => healthAddressRoute(u)
@@ -293,7 +299,7 @@ export function webLink(link: string, server: string | null | undefined): LinkAc
 export function appClaims(url: string): boolean {
   const u = plainAddress(url)
   return !!u && u.protocol === 'https:' && !u.port && (u.hostname === 'kinwall.family' || u.hostname.endsWith('.kinwall.family'))
-    && (u.pathname.startsWith('/r/') || u.pathname === '/open')
+    && (u.pathname.startsWith('/r/') || u.pathname === '/open' || u.pathname === '/stay-link')
 }
 
 /** Whether another family's recipe page (fetched without ?p=) is one anyone may see and save: a

@@ -55,6 +55,16 @@ A recipe, restaurant or book is sent with `preview: true` first, and the answer'
 - **Add to Kinwall** sends the same share without `preview`, with the preview's `token` for a link so the server doesn't read the page again (`Share.Request.saving`). The ✕ closes the sheet without adding anything.
 - A Kinwall server too old for previews saves on the first send, as before.
 
+### Add a stay to a trip
+
+On iPhone and iPad, share a lodging link with **Kinwall**. When the server recognizes the listing and Trips is on, **Add to a trip** shows the name and any photo, town, dates, price or capacity the listing supplied. The sheet shows the price in the listing's currency and uses a price basis only when the server provided one.
+
+The suggested trip is already picked. Tap **Trip** to change it. The sheet shows the stay group or says Kinwall will make a new one. If Kinwall could not read the listing, check the shared name or enter one. With no upcoming or current trips, **Open Trips** tries the server's HTTPS link. If iOS refuses the handoff, the app opens Trips when you next bring it forward.
+
+**Add** saves the stay. If it is already in that trip, the sheet says so and you can choose another trip. If someone changed the trip while the sheet was open, Kinwall refreshes the choices and keeps the name you entered. Check the new choice before tapping **Add** again. **Choose another share type** opens the usual flow for an outing, restaurant or other kind.
+
+Only the iOS link review sends `shareStay: true` with the preview. A stay save sends the selected trip's revision, the stay group (or `null`), and the checked listing. The photo loads separately without Kinwall credentials. Existing server responses still use their usual flows, and Android and Shortcuts keep their existing requests.
+
 ### Events
 
 An event is sent as the model's lines, a `---` line, then the words as read, so the server can take a street the model left out. The answer's `event` fills a SwiftUI form in the sheet (`targets/share/EventReview.swift`): Title, Date, All day, Starts, Ends, Place, Notes and **Calendar**.

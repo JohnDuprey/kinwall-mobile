@@ -1,4 +1,4 @@
-import { routeWaitScript } from './routeWait.ts'
+import { routeWaitScript, type PageLink } from './routeWait.ts'
 
 // The public link from kinwall's server/src/village.ts and web/src/villageInvite.ts.
 const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
@@ -30,46 +30,8 @@ export function villageInviteAddress(raw: string): string | null {
   } catch { return null }
 }
 
-export type VillageInvite = { id: number; server: string; url: string }
-
-/** One in-memory handoff, tied to the signed-in server at receipt. A reply only carries its ID. */
-export function createVillageInviteHandoff(
-  changed: (invite: VillageInvite | null) => void,
-  browser: (url: string) => void,
-  wait = (run: () => void) => {
-    const timer = setTimeout(run, 15_000)
-    return () => clearTimeout(timer)
-  },
-) {
-  let pending: VillageInvite | null = null
-  let stopWaiting: (() => void) | undefined
-  let nextId = 0
-  const result = (id: unknown, applied: boolean) => {
-    if (!pending || id !== pending.id) return
-    const { url } = pending
-    pending = null
-    stopWaiting?.()
-    stopWaiting = undefined
-    changed(null)
-    if (!applied) browser(url)
-  }
-  return {
-    open(url: string, server: string | null) {
-      if (!server) { browser(url); return }
-      if (pending?.url === url && pending.server === server) return
-      stopWaiting?.()
-      const invite = { id: ++nextId, server, url }
-      pending = invite
-      stopWaiting = wait(() => result(invite.id, false))
-      changed(invite)
-    },
-    serverChanged(server: string | null) {
-      if (pending && pending.server !== server) result(pending.id, false)
-    },
-    isPending(id: number) { return pending?.id === id },
-    result,
-  }
-}
+export type VillageInvite = PageLink
+export { createPageLinkHandoff as createVillageInviteHandoff } from './routeWait.ts'
 
 /** Match web/src/shareLink.ts and web/src/villageInvite.ts. Check the actual document before
  * changing the hash, and send no invite material back through the bridge. */
@@ -84,17 +46,17 @@ export function villageInviteScript(invite: VillageInvite): string {
   `)
 }
 
-function privateVillageRoute(text: string): boolean {
-  return /#\/village\?|#\/settings\?(?:[^#\s]*&)?invite=/i.test(text)
+function privateLinkRoute(text: string): boolean {
+  return /#\/(?:open-stay|stay-link)\?|#\/village\?|#\/settings\?(?:[^#\s]*&)?invite=/i.test(text)
 }
 
-/** A private fragment can appear in native navigation events even when the page never posts it. */
+/** A private link fragment can appear in native navigation events even when the page never posts it. */
 export function safeLastRoute(url: string): string | null {
-  return privateVillageRoute(url) ? null : url
+  return privateLinkRoute(url) ? null : url
 }
 
 export function safeLoadDetail(description: string, url: string): string {
-  if (privateVillageRoute(url) || privateVillageRoute(description)) return ''
-  try { if (privateVillageRoute(decodeURIComponent(description))) return '' } catch {}
+  if (privateLinkRoute(url) || privateLinkRoute(description)) return ''
+  try { if (privateLinkRoute(decodeURIComponent(description))) return '' } catch {}
   return description
 }
