@@ -156,8 +156,10 @@
           "data": [
             { "scheme": "https", "host": "kinwall.family", "pathPrefix": "/r/" },
             { "scheme": "https", "host": "kinwall.family", "path": "/open" },
+            { "scheme": "https", "host": "kinwall.family", "path": "/stay-link" },
             { "scheme": "https", "host": "*.kinwall.family", "pathPrefix": "/r/" },
-            { "scheme": "https", "host": "*.kinwall.family", "path": "/open" }
+            { "scheme": "https", "host": "*.kinwall.family", "path": "/open" },
+            { "scheme": "https", "host": "*.kinwall.family", "path": "/stay-link" }
           ]
         }
       ]

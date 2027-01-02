@@ -54,13 +54,16 @@ public enum Share {
         /// One of the family's own types chosen there instead; sent only then, so an older Kinwall
         /// without it never sees it.
         public private(set) var customTypeId: String?
-        public init(kind: Kind? = nil, url: String? = nil, text: String? = nil, name: String? = nil, event: EventDraft? = nil, save: Bool? = nil, calendarId: String? = nil, preview: Bool? = nil, token: String? = nil) {
+        /// Only the iPhone and iPad share review opts in to stay previews and saves.
+        public var shareStay: Bool?
+        public var stay: StaySave?
+        public init(kind: Kind? = nil, url: String? = nil, text: String? = nil, name: String? = nil, event: EventDraft? = nil, save: Bool? = nil, calendarId: String? = nil, preview: Bool? = nil, token: String? = nil, shareStay: Bool? = nil, stay: StaySave? = nil) {
             self.kind = kind; self.url = url; self.text = text; self.name = name; self.event = event; self.save = save; self.calendarId = calendarId
-            self.preview = preview; self.token = token
+            self.preview = preview; self.token = token; self.shareStay = shareStay; self.stay = stay
         }
 
         private enum CodingKeys: String, CodingKey {
-            case kind, url, text, name, phone, address, website, event, save, calendarId, preview, token, recipeKind, customTypeId
+            case kind, url, text, name, phone, address, website, event, save, calendarId, preview, token, recipeKind, customTypeId, shareStay, stay
         }
         public func encode(to encoder: Encoder) throws {
             var body = encoder.container(keyedBy: CodingKeys.self)
@@ -76,6 +79,8 @@ public enum Share {
             try body.encodeIfPresent(calendarId, forKey: .calendarId)
             try body.encodeIfPresent(preview, forKey: .preview)
             try body.encodeIfPresent(token, forKey: .token)
+            try body.encodeIfPresent(shareStay, forKey: .shareStay)
+            try body.encodeIfPresent(stay, forKey: .stay)
             if preview != true && (kind == nil || kind == .recipe) {
                 try body.encodeIfPresent(recipeKind, forKey: .recipeKind)
                 try body.encodeIfPresent(customTypeId, forKey: .customTypeId)
@@ -103,6 +108,7 @@ public enum Share {
         public func saving(_ preview: Result, choice: RecipeChoice?) -> Request {
             var r = self
             r.preview = nil
+            r.shareStay = nil
             r.token = preview.preview?.token
             let typed = preview.kind == .recipe && preview.preview?.recipe?.kind != nil
             r.recipeKind = nil
@@ -324,14 +330,22 @@ public enum Share {
 
     /// The server's answer as one line: its summary, or what to do about an error without one.
     public static func outcome(status: Int, data: Data) -> Outcome {
-        struct Failure: Decodable { let error: String?; let summary: String? }
+        outcome(status: status, data: data, failureAction: nil)
+    }
+
+    struct Failure: Decodable { let error: String?; let summary: String? }
+
+    static func outcome(status: Int, data: Data, failureAction: String?) -> Outcome {
         if status == 200, let r = try? JSONDecoder().decode(Result.self, from: data) { return .done(r) }
         let f = try? JSONDecoder().decode(Failure.self, from: data)
-        if let s = f?.summary?.nilIfEmpty { return .failed(s) }
+        if let s = f?.summary?.nilIfEmpty {
+            return .failed(failureAction.map { "\($0). \(s)" } ?? s)
+        }
+        let detail = f?.error?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "error \(status)"
         let message = switch status {
-        case 401, 403: signInMessage // signed out, or everyday access
+        case 401, 403: failureAction.map { "\($0). \(signInMessage)" } ?? signInMessage
         case 404: "This Kinwall can't take shares yet. Update it, then share again."
-        default: "Couldn't add it to Kinwall: \(f?.error ?? "error \(status)")."
+        default: "\(failureAction ?? "Couldn't add it to Kinwall"): \(detail)\(detail.hasSuffix(".") ? "" : ".")"
         }
         return .failed(message)
     }
@@ -846,13 +860,17 @@ public enum AppSignIn {
 extension Share {
     /// Sends it to the family's Kinwall: the answer, or one line saying what went wrong.
     public static func send(_ request: Request) async -> Outcome {
+        await exchange(request, reply: outcome, failed: { .failed($0) })
+    }
+
+    static func exchange<T>(_ request: Request, reply: (Int, Data) -> T, failed: (String) -> T) async -> T {
         do {
-            guard let (data, status) = try await AppSignIn.post("api/share", json: try JSONEncoder().encode(request), timeout: 60) else { return .failed(signInMessage) }
-            return outcome(status: status, data: data)
+            guard let (data, status) = try await AppSignIn.post("api/share", json: try JSONEncoder().encode(request), timeout: 60) else { return failed(signInMessage) }
+            return reply(status, data)
         } catch is AppSignIn.SignInNeeded {
-            return .failed(signInMessage)
+            return failed(signInMessage)
         } catch {
-            return .failed("Can't reach Kinwall. Check your connection and try again.")
+            return failed("Can't reach Kinwall. Check your connection and try again.")
         }
     }
 

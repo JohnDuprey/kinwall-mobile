@@ -22,7 +22,15 @@ final class ShareViewController: UIViewController {
   private lazy var done = UIButton(configuration: .filled(), primaryAction: UIAction(title: "Done") { [weak self] _ in
     self?.extensionContext?.completeRequest(returningItems: nil)
   })
-  private var savedResult: Share.Result?
+  private lazy var backToStay: UIButton = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Back") { [weak self] _ in
+    guard let self, let review = self.review else { return }
+    self.backToStay.isHidden = true
+    self.done.isHidden = true
+    self.label.isHidden = true
+    review.view.isHidden = false
+  })
+  private var savedConfirmation: UUID?
+  private var started = false
   private var touched = false
   private var review: UIViewController?
   private var waiting: CheckedContinuation<Share.Kind, Never>?
@@ -69,14 +77,14 @@ final class ShareViewController: UIViewController {
     label.font = .preferredFont(forTextStyle: .headline)
     label.textAlignment = .center
     label.numberOfLines = 0
-    for b in [done, notThat, upkeep] { b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true }
-    for v in [notThat, choices, placeChoices, upkeep, done] { v.isHidden = true }
+    for b in [done, backToStay, notThat, upkeep] { b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true }
+    for v in [notThat, choices, placeChoices, upkeep, backToStay, done] { v.isHidden = true }
     spinner.startAnimating()
     // Any touch keeps a saved result's sheet open (it closes itself otherwise).
     let touch = UITapGestureRecognizer(target: self, action: #selector(touchedSheet))
     touch.cancelsTouchesInView = false
     view.addGestureRecognizer(touch)
-    let stack = UIStackView(arrangedSubviews: [spinner, label, upkeep, notThat, choices, placeChoices, done])
+    let stack = UIStackView(arrangedSubviews: [spinner, label, upkeep, notThat, choices, placeChoices, backToStay, done])
     stack.axis = .vertical
     stack.spacing = 16
     stack.translatesAutoresizingMaskIntoConstraints = false
@@ -90,6 +98,8 @@ final class ShareViewController: UIViewController {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    guard !started else { return }
+    started = true
     Task { @MainActor in
       let shared = await Shared.read(extensionContext)
       // Apple Maps shares a place as its link and a location vCard (name, phone, address, website),
@@ -102,8 +112,10 @@ final class ShareViewController: UIViewController {
         return await sendPlace(place, card: card)
       }
       if let vcard = shared.vcard { return await importContacts(vcard) }
-      if let link = shared.urls.first ?? shared.texts.lazy.compactMap(Share.onlyLink).first {
-        return await send(.init(url: link.absoluteString), reading: "Reading the page…")
+      let bare = shared.urls.first ?? shared.texts.lazy.compactMap(Share.onlyLink).first
+      if let link = bare ?? shared.texts.lazy.compactMap(Share.listingLink(in:)).first {
+        let text = shared.texts.first { $0.nilIfBlank != nil && Share.onlyLink($0) == nil }
+        return await sendLink(.init(url: link.absoluteString, text: text, preview: true, shareStay: true))
       }
       if let text = shared.texts.first(where: { $0.nilIfBlank != nil }) {
         busy("Reading it…")
@@ -286,7 +298,19 @@ final class ShareViewController: UIViewController {
     review?.view.removeFromSuperview()
     review?.removeFromParent()
     review = nil
+    setStayDismissalProtected(false)
     label.isHidden = false
+  }
+
+  /// The SwiftUI review is a child. The extension controller, or its enclosing
+  /// presented container, owns the sheet's interactive dismissal.
+  private func setStayDismissalProtected(_ protected: Bool) {
+    var controller: UIViewController? = self
+    while let current = controller {
+      current.isModalInPresentation = protected
+      if current.presentingViewController?.presentedViewController === current { break }
+      controller = current.parent
+    }
   }
 
   /// Cancel is a plain button under the choices; Done the filled one under a result.
@@ -323,14 +347,17 @@ final class ShareViewController: UIViewController {
       let providers = items.flatMap { $0.attachments ?? [] }
       var s = Shared(vcard: await ContactImport.sharedVCard(context))
       for p in providers {
+        let url: URL?
         if p.hasItemConformingToTypeIdentifier(UTType.url.identifier), !p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
-           let url = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL, url.scheme == "https" || url.scheme == "http" { s.urls.append(url) }
-        else if p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier), !p.hasItemConformingToTypeIdentifier(UTType.vCard.identifier),
-                let text = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String { s.texts.append(text) }
-        else if s.images.count < maxPhotos, p.hasItemConformingToTypeIdentifier(UTType.image.identifier) { s.images.append(p) }
+           let web = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL, web.scheme == "https" || web.scheme == "http" {
+          url = web
+          s.urls.append(web)
+        } else { url = nil }
+        if p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier), !p.hasItemConformingToTypeIdentifier(UTType.vCard.identifier),
+           let text = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String { s.texts.append(text) }
+        else if url == nil, s.images.count < maxPhotos, p.hasItemConformingToTypeIdentifier(UTType.image.identifier) { s.images.append(p) }
       }
-      // A page's title that comes with its link isn't something to add on its own.
-      if s.urls.isEmpty, s.images.isEmpty { s.texts += items.compactMap { $0.attributedContentText?.string } }
+      if !s.urls.isEmpty || s.images.isEmpty { s.texts += items.compactMap { $0.attributedContentText?.string } }
       return s
     }
   }
@@ -355,7 +382,11 @@ final class ShareViewController: UIViewController {
     guard var request else { return finish("Nothing to add.") }
     request.preview = true
     busy(reading)
-    switch await Share.send(request) {
+    show(await Share.send(request), for: request, guessed: guessed)
+  }
+
+  private func show(_ outcome: Share.Outcome, for request: Share.Request, guessed: [String]? = nil) {
+    switch outcome {
     case .failed(let message):
       finish(message)
       // A guess that didn't fit (a "menu" with no name): pick what it is instead.
@@ -368,6 +399,60 @@ final class ShareViewController: UIViewController {
     case .done(let r) where r.needsReview: review(r)
     case .done(let r): saved(r)
     }
+  }
+
+  private func sendLink(_ request: Share.Request) async {
+    busy("Reading the page…")
+    switch await Share.sendStay(request) {
+    case .preview(let stay, let link): showStay(stay, link: link, request: request)
+    case .regular(let outcome): show(outcome, for: request)
+    case .saved(_, let summary): finish(summary)
+    case .tripChanged: finish("Couldn't read the listing. Try sharing again.")
+    }
+  }
+
+  private func showStay(_ stay: Share.StayPreview, link: String, request: Share.Request) {
+    spinner.stopAnimating()
+    spinner.isHidden = true
+    label.isHidden = true
+    let context = extensionContext
+    review = embed(StayReview(
+      stay: stay, link: link,
+      refresh: { await Share.sendStay(request, refreshing: true) },
+      saved: { [weak self] summary in self?.closeReview(); self?.saved(summary) },
+      other: { [weak self] kind in
+        Task { @MainActor in await self?.previewAlternate(kind, from: request) }
+      },
+      openTrips: { [weak self] link in self?.openTrips(link) },
+      protectDismissal: { [weak self] protected in self?.setStayDismissalProtected(protected) },
+      cancel: { context?.completeRequest(returningItems: nil) }
+    ))
+  }
+
+  private func previewAlternate(_ kind: Share.Kind, from request: Share.Request) async {
+    guard let review, !review.view.isHidden else { return }
+    // Keep the same hosted review so Back can restore its draft and selection.
+    review.view.isHidden = true
+    label.isHidden = false
+    busy("Reading the page…")
+    var alternate = request
+    alternate.kind = kind
+    let outcome = await Share.send(alternate)
+    if case .failed(let message) = outcome {
+      finish(message)
+      backToStay.isHidden = false
+    } else {
+      closeReview()
+      show(outcome, for: alternate)
+    }
+  }
+
+  private func openTrips(_ link: String) {
+    guard let appLink = Share.appLink(link) else { return }
+    closeReview()
+    busy("Opening Trips…")
+    let webLink = URL(string: link).flatMap { $0.scheme == "https" ? $0 : nil }
+    openInApp(webLink ?? appLink, fallback: appLink, summary: "Open Kinwall to see Trips.")
   }
 
   /// What Kinwall would save, with Add to Kinwall (SharePreview); "Not a menu?" when it was a guess.
@@ -392,12 +477,17 @@ final class ShareViewController: UIViewController {
 
   /// Saved: Kinwall's line; the sheet closes itself after about 3 s unless it's touched.
   private func saved(_ r: Share.Result, summary: String? = nil) {
-    finish(summary ?? r.summary)
-    savedResult = r
+    saved(summary ?? r.summary)
+  }
+
+  private func saved(_ summary: String) {
+    finish(summary)
+    let confirmation = UUID()
+    savedConfirmation = confirmation
     touched = false
     Task { @MainActor in
       try? await Task.sleep(for: .seconds(3))
-      if !touched, savedResult == r { extensionContext?.completeRequest(returningItems: nil) }
+      if !touched, savedConfirmation == confirmation { extensionContext?.completeRequest(returningItems: nil) }
     }
   }
 
@@ -412,11 +502,11 @@ final class ShareViewController: UIViewController {
   }
 
   /// Opens `link` in the app, or leaves it for the app's next start and says `summary`.
-  private func openInApp(_ link: URL, summary: String) {
+  private func openInApp(_ link: URL, fallback: URL? = nil, summary: String) {
     extensionContext?.open(link) { [weak self] opened in
       Task { @MainActor in
         if opened { self?.extensionContext?.completeRequest(returningItems: nil) } else {
-          AppSignIn.leaveForApp(link)
+          AppSignIn.leaveForApp(fallback ?? link)
           self?.upkeep.isHidden = true
           self?.notThat.isHidden = true
           self?.cancelling(false)

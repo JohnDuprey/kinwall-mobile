@@ -18,6 +18,8 @@ import { retryRemovalsNow, syncWatch, widgetConnection } from './sharedKey'
 import { type LinkAction, createLinkInbox, groceriesRoute, publicRecipePage, routeFor, notificationRoute, schemeLink, sharedRecipeRoute, webLink } from './links'
 import { isProviderReturn, providerReturnUrl } from './providerReturn'
 import { type VillageInvite, createVillageInviteHandoff, safeLastRoute } from './villageInvite'
+import { createPageLinkHandoff, type PageLink } from './routeWait'
+import { stayLinkTarget } from './stayLink'
 import { type Features, features, lists } from './api'
 import { pickGroceries } from './widgetData'
 import { showSampleCooking, showSampleMedication } from './liveActivities'
@@ -55,6 +57,10 @@ export default function App() {
   const [route, setRoute] = useState<string | null>(null) // a tab to show, from a widget link or a reminder
   const [invite, setInvite] = useState<VillageInvite | null>(null)
   const [villageHandoff] = useState(() => createVillageInviteHandoff(setInvite, openBrowser))
+  const [awaitingStay, setAwaitingStay] = useState<string | null>(null)
+  const [pairedStayServer, setPairedStayServer] = useState<string | null>(null)
+  const [stay, setStay] = useState<PageLink | null>(null)
+  const [stayHandoff] = useState(() => createPageLinkHandoff(setStay, openBrowser))
   const changingServer = useRef(false)
   const handledProvider = useRef<string | null>(null)
   // The server a kinwall:// link may open a page on: the one signed in to (not the demo's).
@@ -63,6 +69,21 @@ export default function App() {
   const inviteServer = useRef<string | null>(null)
   inviteServer.current = lanBlocked ? null : signedIn.current
   useEffect(() => { villageHandoff.serverChanged(inviteServer.current) }, [server, session, lanBlocked, villageHandoff])
+  // Pairing creates the native session before the web page has a device key.
+  const stayServer = session && !lanBlocked && (session.mode !== 'paired' || pairedStayServer === server) ? server ?? null : null
+  useEffect(() => {
+    stayHandoff.serverChanged(stayServer)
+    if (!awaitingStay) return
+    const target = stayLinkTarget(awaitingStay, stayServer, session?.mode === 'demo')
+    if (!target) return
+    setAwaitingStay(null)
+    if (target === 'browser') openBrowser(awaitingStay)
+    else stayHandoff.open(awaitingStay, target.server)
+  }, [awaitingStay, stayServer, session?.mode, stayHandoff])
+  const openStay = useCallback((url: string) => {
+    if (Platform.OS === 'ios') WebBrowser.dismissBrowser().catch(() => {})
+    setAwaitingStay(url)
+  }, [])
   const ui = useUi()
   const tapped = Notifications.useLastNotificationResponse()
 
@@ -115,6 +136,11 @@ export default function App() {
         villageHandoff.open(s.villageInvite, target)
         return
       }
+      if (s && 'stayLink' in s) {
+        if (Linking.getLinkingURL() === u) Linking.clearInitialURL()
+        openStay(s.stayLink)
+        return
+      }
       if (__DEV__ && u.includes('debug=medication')) showSampleMedication(); if (__DEV__ && u.includes('debug=cooking')) showSampleCooking()
       if (s && 'shared' in s) { openShared(s as SharedLink, signedIn.current); return }
       if (s && 'browser' in s) { openBrowser(s.browser); return }
@@ -133,7 +159,7 @@ export default function App() {
     if (server === undefined) return
     const receivedOn = inviteServer.current
     return links.listen(open, (u) => open(u, receivedOn))
-  }, [server, villageHandoff])
+  }, [server, villageHandoff, openStay])
   // Siri and the Controls (native/ios/OpenIntents.swift) leave their link with the native module:
   // take it at launch, when told, and on every return to the app.
   useEffect(() => {
@@ -184,6 +210,8 @@ export default function App() {
     signedIn.current = null
     inviteServer.current = null
     villageHandoff.serverChanged(null)
+    stayHandoff.serverChanged(null)
+    setPairedStayServer(null)
     try {
       endAllActivities()
       if (session?.mode === 'demo') await leaveDemo()
@@ -191,18 +219,20 @@ export default function App() {
       setSession(null)
       setServer(null)
     } finally { changingServer.current = false }
-  }, [session, villageHandoff])
+  }, [session, villageHandoff, stayHandoff])
   const signedOut = useCallback(async () => {
     changingServer.current = true
     signedIn.current = null
     inviteServer.current = null
     villageHandoff.serverChanged(null)
+    stayHandoff.serverChanged(null)
+    setPairedStayServer(null)
     try {
       if (session?.mode === 'demo') { await leaveDemo(); setServer(null) }
       else await signOut(session)
       setSession(null)
     } finally { changingServer.current = false }
-  }, [session, villageHandoff])
+  }, [session, villageHandoff, stayHandoff])
   const tryDemo = useCallback(() => { setSession({ mode: 'demo' }); setServer(DEMO_URL); enterDemo() }, [])
   const onTokens = useCallback((tokens: Tokens) => setSession({ mode: 'oauth', tokens }), [])
   const routeApplied = useCallback(() => setRoute(null), [])
@@ -213,7 +243,7 @@ export default function App() {
         : !server ? <SafeAreaView style={ui.root}><ScreenBar dark={ui.dark} /><ServerEntry onConnect={async (u) => { await leaveDemo(); await saveServer(u); setServer(u) }} onDemo={tryDemo} /></SafeAreaView>
         : !session ? <SafeAreaView style={ui.root}><ScreenBar dark={ui.dark} /><SignIn server={server} onSession={setSession} onChangeServer={changeServer} /></SafeAreaView>
         : lanBlocked ? <SafeAreaView style={ui.root}><ScreenBar dark={ui.dark} /><LocalNetworkNeeded server={server} onAllowed={() => setLanBlocked(false)} onChangeServer={changeServer} /></SafeAreaView>
-        : <WebShell url={server} session={session} route={route} invite={invite} villageHandoff={villageHandoff} onRouteApplied={routeApplied} onTokens={onTokens} onSignedOut={signedOut} onChangeServer={changeServer} />}
+        : <WebShell url={server} session={session} route={route} invite={invite} villageHandoff={villageHandoff} stay={stay} stayHandoff={stayHandoff} onStayLink={openStay} onPairedStayReady={setPairedStayServer} onRouteApplied={routeApplied} onTokens={onTokens} onSignedOut={signedOut} onChangeServer={changeServer} />}
     </SafeAreaProvider>
   )
 }
@@ -249,7 +279,7 @@ function ScreenBar({ dark }: { dark: boolean }) {
 }
 
 /** A link to a page this app won't open (another server, signed out): a browser that can't hand it
- * back to the app, since the app claims kinwall.family's /r/, /open and /#/ links. iPhone: Safari
+ * back to the app, since the app claims Kinwall links on kinwall.family. iPhone: Safari
  * inside the app (a universal link the app opens itself could come straight back). Android: the
  * phone's browser by name (KinwallNative.openInBrowser), as a plain link would come back once
  * Android has verified the app's links; a Custom Tab if that fails. The same address again within a

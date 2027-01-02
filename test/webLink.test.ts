@@ -78,14 +78,16 @@ test('the import sheet route carries the address, encoded', () => {
   assert.equal(sharedRecipeRoute(`${other}/r/abc`), 'recipes/import?url=https%3A%2F%2Fanother.kinwall.family%2Fr%2Fabc')
 })
 
-test('Android claims only kinwall.family\'s /r/ and /open, verified; sign-in stays on its own scheme', async () => {
+test('Android claims kinwall.family\'s /r/, /open and /stay-link, verified; sign-in stays on its own scheme', async () => {
   const { readFile } = await import('node:fs/promises')
   const app = JSON.parse(await readFile(new URL('../app.json', import.meta.url), 'utf8'))
   assert.deepEqual(app.expo.android.intentFilters, [{
     action: 'VIEW', autoVerify: true, category: ['BROWSABLE', 'DEFAULT'],
     data: [
       { scheme: 'https', host: 'kinwall.family', pathPrefix: '/r/' }, { scheme: 'https', host: 'kinwall.family', path: '/open' },
+      { scheme: 'https', host: 'kinwall.family', path: '/stay-link' },
       { scheme: 'https', host: '*.kinwall.family', pathPrefix: '/r/' }, { scheme: 'https', host: '*.kinwall.family', path: '/open' },
+      { scheme: 'https', host: '*.kinwall.family', path: '/stay-link' },
     ],
   }])
   assert.deepEqual(app.expo.scheme, ['family.kinwall.app', 'kinwall'])
