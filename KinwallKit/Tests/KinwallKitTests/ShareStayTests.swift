@@ -63,16 +63,18 @@ struct ShareStayTests {
     @Test func staleSavesRefreshChoicesAndKeepTypedName() throws {
         let initial = try preview(previewJSON)
         var review = Share.StayReview(initial)
+        #expect(!review.hasEditedName)
         review.name = "Typed by Alex"
+        #expect(review.hasEditedName)
         review.tripId = "first"
-        #expect(Share.stayOutcome(status: 409, data: Data(), saving: true) == .changed)
+        #expect(Share.stayOutcome(status: 409, data: Data(), saving: true) == .tripChanged(.changed))
         review.refresh(try preview(previewJSON.replacingOccurrences(of: "\"revision\": 2", with: "\"revision\": 3")))
         #expect(review.trip?.id == "first")
         #expect(review.saveRequest?.stay?.revision == 3)
         #expect(review.name == "Typed by Alex")
 
         let deleted = Data(#"{"error":"Trip not found.","summary":"Trip not found."}"#.utf8)
-        #expect(Share.stayOutcome(status: 404, data: deleted, saving: true) == .changed)
+        #expect(Share.stayOutcome(status: 404, data: deleted, saving: true) == .tripChanged(.deleted))
         #expect(Share.stayOutcome(status: 404, data: deleted) == .regular(.failed("Trip not found.")))
         let refreshed = try preview(previewJSON
             .replacingOccurrences(of: "\"id\": \"first\"", with: "\"id\": \"new\"")
@@ -85,6 +87,22 @@ struct ShareStayTests {
         #expect(review.trip == nil)
         #expect(review.saveRequest == nil)
         #expect(review.name == "Typed by Alex")
+    }
+
+    @Test func tripChangeNotices() {
+        #expect(Share.StayTripChange.deleted.notice(hasTrip: true) == "That trip was deleted. Check the trip below before adding.")
+        #expect(Share.StayTripChange.changed.notice(hasTrip: true) == "The trip changed. Check the trip and stay group before adding.")
+        #expect(Share.StayTripChange.deleted.notice(hasTrip: false) == nil)
+    }
+
+    @Test func uneditedNameFollowsRefresh() throws {
+        var review = Share.StayReview(try preview(previewJSON))
+        review.name = "An edit"
+        review.name = "Maple Cabin"
+        #expect(!review.hasEditedName)
+        review.refresh(try preview(previewJSON.replacingOccurrences(of: "Maple Cabin", with: "Maple Lodge")))
+        #expect(review.name == "Maple Lodge")
+        #expect(!review.hasEditedName)
     }
 
     @Test func tripDateLabels() throws {

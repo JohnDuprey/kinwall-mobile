@@ -22,6 +22,13 @@ final class ShareViewController: UIViewController {
   private lazy var done = UIButton(configuration: .filled(), primaryAction: UIAction(title: "Done") { [weak self] _ in
     self?.extensionContext?.completeRequest(returningItems: nil)
   })
+  private lazy var backToStay: UIButton = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Back") { [weak self] _ in
+    guard let self, let review = self.review else { return }
+    self.backToStay.isHidden = true
+    self.done.isHidden = true
+    self.label.isHidden = true
+    review.view.isHidden = false
+  })
   private var savedConfirmation: UUID?
   private var started = false
   private var touched = false
@@ -70,14 +77,14 @@ final class ShareViewController: UIViewController {
     label.font = .preferredFont(forTextStyle: .headline)
     label.textAlignment = .center
     label.numberOfLines = 0
-    for b in [done, notThat, upkeep] { b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true }
-    for v in [notThat, choices, placeChoices, upkeep, done] { v.isHidden = true }
+    for b in [done, backToStay, notThat, upkeep] { b.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true }
+    for v in [notThat, choices, placeChoices, upkeep, backToStay, done] { v.isHidden = true }
     spinner.startAnimating()
     // Any touch keeps a saved result's sheet open (it closes itself otherwise).
     let touch = UITapGestureRecognizer(target: self, action: #selector(touchedSheet))
     touch.cancelsTouchesInView = false
     view.addGestureRecognizer(touch)
-    let stack = UIStackView(arrangedSubviews: [spinner, label, upkeep, notThat, choices, placeChoices, done])
+    let stack = UIStackView(arrangedSubviews: [spinner, label, upkeep, notThat, choices, placeChoices, backToStay, done])
     stack.axis = .vertical
     stack.spacing = 16
     stack.translatesAutoresizingMaskIntoConstraints = false
@@ -290,7 +297,19 @@ final class ShareViewController: UIViewController {
     review?.view.removeFromSuperview()
     review?.removeFromParent()
     review = nil
+    setStayDismissalProtected(false)
     label.isHidden = false
+  }
+
+  /// The SwiftUI review is a child. The extension controller, or its enclosing
+  /// presented container, owns the sheet's interactive dismissal.
+  private func setStayDismissalProtected(_ protected: Bool) {
+    var controller: UIViewController? = self
+    while let current = controller {
+      current.isModalInPresentation = protected
+      if current.presentingViewController?.presentedViewController === current { break }
+      controller = current.parent
+    }
   }
 
   /// Cancel is a plain button under the choices; Done the filled one under a result.
@@ -387,7 +406,7 @@ final class ShareViewController: UIViewController {
     case .preview(let stay, let link): showStay(stay, link: link, request: request)
     case .regular(let outcome): show(outcome, for: request)
     case .saved(_, let summary): finish(summary)
-    case .changed: finish("Couldn't read the listing. Try sharing again.")
+    case .tripChanged: finish("Couldn't read the listing. Try sharing again.")
     }
   }
 
@@ -401,15 +420,30 @@ final class ShareViewController: UIViewController {
       refresh: { await Share.sendStay(request, refreshing: true) },
       saved: { [weak self] summary in self?.closeReview(); self?.saved(summary) },
       other: { [weak self] kind in
-        guard let self else { return }
-        self.closeReview()
-        var alternate = request
-        alternate.kind = kind
-        Task { @MainActor in await self.send(alternate, reading: "Reading the page…") }
+        Task { @MainActor in await self?.previewAlternate(kind, from: request) }
       },
       openTrips: { [weak self] link in self?.openTrips(link) },
+      protectDismissal: { [weak self] protected in self?.setStayDismissalProtected(protected) },
       cancel: { context?.completeRequest(returningItems: nil) }
     ))
+  }
+
+  private func previewAlternate(_ kind: Share.Kind, from request: Share.Request) async {
+    guard let review, !review.view.isHidden else { return }
+    // Keep the same hosted review so Back can restore its draft and selection.
+    review.view.isHidden = true
+    label.isHidden = false
+    busy("Reading the page…")
+    var alternate = request
+    alternate.kind = kind
+    let outcome = await Share.send(alternate)
+    if case .failed(let message) = outcome {
+      finish(message)
+      backToStay.isHidden = false
+    } else {
+      closeReview()
+      show(outcome, for: alternate)
+    }
   }
 
   private func openTrips(_ link: String) {

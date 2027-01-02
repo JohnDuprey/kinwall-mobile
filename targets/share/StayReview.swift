@@ -9,7 +9,7 @@ struct StayReview: View {
   @State private var form: Share.StayReview
   @State private var link: String
   @State private var working = false
-  @State private var needsRefresh = false
+  @State private var tripChange: Share.StayTripChange?
   @State private var notice: String?
   @State private var choosingTrip = false
   @State private var failedPhotoAddress: String?
@@ -18,17 +18,20 @@ struct StayReview: View {
   let saved: (String) -> Void
   let other: (Share.Kind) -> Void
   let openTrips: (String) -> Void
+  let protectDismissal: (Bool) -> Void
   let cancel: () -> Void
 
   init(stay: Share.StayPreview, link: String, refresh: @escaping () async -> Share.StayOutcome,
        saved: @escaping (String) -> Void, other: @escaping (Share.Kind) -> Void,
-       openTrips: @escaping (String) -> Void, cancel: @escaping () -> Void) {
+       openTrips: @escaping (String) -> Void, protectDismissal: @escaping (Bool) -> Void,
+       cancel: @escaping () -> Void) {
     _form = State(initialValue: Share.StayReview(stay))
     _link = State(initialValue: link)
     self.refresh = refresh
     self.saved = saved
     self.other = other
     self.openTrips = openTrips
+    self.protectDismissal = protectDismissal
     self.cancel = cancel
   }
 
@@ -74,15 +77,19 @@ struct StayReview: View {
         }
         Section {
           Menu {
-            Button("Outing") { other(.outing) }
-            Button("Restaurant") { other(.restaurant) }
-            Button("Place") { other(.place) }
-            Button("Recipe") { other(.recipe) }
-            Button("Book") { other(.book) }
-            Button("Event") { other(.event) }
+            Button("Outing") { chooseOther(.outing) }
+            Button("Restaurant") { chooseOther(.restaurant) }
+            Button("Place") { chooseOther(.place) }
+            Button("Recipe") { chooseOther(.recipe) }
+            Button("Book") { chooseOther(.book) }
+            Button("Event") { chooseOther(.event) }
           } label: {
-            Text("Choose another share type").frame(minHeight: 44)
+            Text("Choose another share type")
+              .padding(.horizontal, 16)
+              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+              .contentShape(Rectangle())
           }
+          .listRowInsets(EdgeInsets())
         }
       }
       .scrollDismissesKeyboard(.interactively)
@@ -107,9 +114,50 @@ struct StayReview: View {
           Button("Done") { nameFocused = false }
         }
         ToolbarItem(placement: .topBarTrailing) {
-          Button(action: cancel) { Image(systemName: "xmark") }.accessibilityLabel("Cancel").disabled(working)
+          Button(action: cancel) { Image(systemName: "xmark") }.accessibilityLabel("Cancel")
         }
       }
+    }
+    .onChange(of: form.hasEditedName || working) { _, protected in
+      protectDismissal(protected)
+    }
+  }
+
+  private func chooseOther(_ kind: Share.Kind) {
+    nameFocused = false
+    other(kind)
+  }
+
+  private var nameEditor: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text("Name").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+      ZStack(alignment: .leading) {
+        if !nameFocused {
+          Button {
+            nameFocused = true
+          } label: {
+            Text(form.name.isEmpty ? "Enter a name" : form.name)
+              .foregroundStyle(form.name.isEmpty ? .secondary : .primary)
+              .multilineTextAlignment(.leading)
+              .fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Name")
+          .accessibilityValue(form.name)
+        }
+        TextField("Name", text: $form.name)
+          .focused($nameFocused)
+          .submitLabel(.done)
+          .onSubmit { nameFocused = false }
+          .accessibilityLabel("Name")
+          .frame(minHeight: 44)
+          .opacity(nameFocused ? 1 : 0)
+          .allowsHitTesting(nameFocused)
+          .accessibilityHidden(!nameFocused)
+      }
+      .font(.title3.bold())
     }
   }
 
@@ -122,16 +170,7 @@ struct StayReview: View {
           .id(imageUrl)
       }
       if !preview.read { Text("Kinwall couldn't read the listing. You can enter its name.").foregroundStyle(.secondary) }
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Name").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
-        TextField("Name", text: $form.name)
-          .focused($nameFocused)
-          .submitLabel(.done)
-          .onSubmit { nameFocused = false }
-          .accessibilityLabel("Name")
-          .font(.title3.bold())
-          .frame(minHeight: 44)
-      }
+      nameEditor
       if form.name.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count > 200 {
         Text("Use 200 characters or fewer for the name.").foregroundStyle(.secondary)
       }
@@ -153,23 +192,20 @@ struct StayReview: View {
       if let notice { Label(notice, systemImage: "info.circle").font(.subheadline) }
       if working {
         ProgressView().frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel("Working")
-      } else if needsRefresh {
+      } else if tripChange != nil {
         primary("Try again") { Task { await updatePreview() } }
-      } else if form.trip == nil {
-        primary("Open Trips") { openTrips(link) }
-      } else if form.trip?.already != nil {
-        Label("Already in this trip", systemImage: "checkmark.circle").frame(maxWidth: .infinity, minHeight: 44)
-      } else if form.saveRequest != nil {
-        primary("Add") { Task { await add() } }
-      } else {
-        Button {} label: {
-          Text("Add").bold()
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(Color(uiColor: .secondaryLabel))
-            .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+      } else if let trip = form.trip {
+        if trip.already != nil {
+          Label("Already in this trip", systemImage: "checkmark.circle").frame(maxWidth: .infinity, minHeight: 44)
+        } else {
+          Text("To: \(trip.title)")
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          primary("Add", enabled: form.saveRequest != nil) { Task { await add() } }
         }
-        .buttonStyle(.plain)
-        .disabled(true)
+      } else {
+        primary("Open Trips") { openTrips(link) }
       }
     }
     .padding(.horizontal)
@@ -177,11 +213,10 @@ struct StayReview: View {
     .background(.bar)
   }
 
-  private func primary(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-    Button(action: action) { Text(title).bold().frame(maxWidth: .infinity, minHeight: 44) }
-      .buttonStyle(.borderedProminent)
-      .tint(.kinwallAction)
-      .foregroundStyle(.white)
+  private func primary(_ title: LocalizedStringKey, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+    Button(title, action: action)
+      .buttonStyle(StayActionButtonStyle(enabled: enabled))
+      .disabled(!enabled)
   }
 
   private func priceLabel(_ amount: String, basis: Share.StayPrice.Basis?) -> LocalizedStringKey {
@@ -195,14 +230,14 @@ struct StayReview: View {
   }
 
   @MainActor private func add() async {
-    guard !working, !needsRefresh, let request = form.saveRequest else { return }
+    guard !working, tripChange == nil, let request = form.saveRequest else { return }
     working = true
     defer { working = false }
     notice = nil
     switch await Share.sendStay(request) {
     case .saved(_, let summary): saved(summary)
-    case .changed:
-      needsRefresh = true
+    case .tripChanged(let change):
+      tripChange = change
       await refreshTrips()
     case .regular(.failed(let message)): notice = message
     default: notice = "Couldn't add the stay. Try again."
@@ -223,11 +258,29 @@ struct StayReview: View {
       if preview.listing.imageUrl != form.preview.listing.imageUrl { failedPhotoAddress = nil }
       form.refresh(preview)
       link = updatedLink
-      needsRefresh = false
-      notice = "The trip changed. Check the trip and stay group before adding."
+      notice = tripChange?.notice(hasTrip: form.trip != nil)
+      tripChange = nil
     case .regular(.failed(let message)): notice = message
     default: notice = "Couldn't refresh the trips. Try again."
     }
+  }
+}
+
+private struct StayActionButtonStyle: ButtonStyle {
+  @Environment(\.colorScheme) private var colorScheme
+  let enabled: Bool
+
+  func makeBody(configuration: Configuration) -> some View {
+    let dark = colorScheme == .dark
+    let foreground = enabled ? Color.white : Color(white: dark ? 0.9 : 0.2)
+    let background = enabled ? Color.kinwallAction : Color(white: dark ? 0.2 : 0.9)
+    configuration.label
+      .bold()
+      .padding(.vertical, 8)
+      .frame(maxWidth: .infinity, minHeight: 44)
+      .foregroundStyle(foreground)
+      .background(background, in: RoundedRectangle(cornerRadius: 10))
+      .opacity(configuration.isPressed ? 0.8 : 1)
   }
 }
 

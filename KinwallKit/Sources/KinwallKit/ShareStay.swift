@@ -115,9 +115,10 @@ extension Share {
         }
 
         public var trip: StayTrip? { preview.trips.first { $0.id == tripId } }
+        public var hasEditedName: Bool { name != (preview.listing.name ?? "") }
 
         public mutating func refresh(_ updated: StayPreview) {
-            if name == (preview.listing.name ?? "") { name = updated.listing.name ?? "" }
+            if !hasEditedName { name = updated.listing.name ?? "" }
             tripId = Self.pick(in: updated, keeping: tripId)
             preview = updated
         }
@@ -138,19 +139,32 @@ extension Share {
         }
     }
 
+    public enum StayTripChange: Equatable, Sendable {
+        case changed, deleted
+
+        /// What to say once the trips are read again; nothing when none are left (the no-trips state says it).
+        public func notice(hasTrip: Bool) -> String? {
+            guard hasTrip else { return nil }
+            switch self {
+            case .changed: return "The trip changed. Check the trip and stay group before adding."
+            case .deleted: return "That trip was deleted. Check the trip below before adding."
+            }
+        }
+    }
+
     public enum StayOutcome: Equatable, Sendable {
         case preview(StayPreview, link: String)
         case saved(StaySaved, summary: String)
-        case changed
+        case tripChanged(StayTripChange)
         case regular(Outcome)
     }
 
     public static func stayOutcome(status: Int, data: Data, saving: Bool = false, refreshing: Bool = false) -> StayOutcome {
-        if saving, status == 409 { return .changed }
+        if saving, status == 409 { return .tripChanged(.changed) }
         if saving, status == 404,
            let failure = try? JSONDecoder().decode(Failure.self, from: data),
            failure.error == "Trip not found." {
-            return .changed
+            return .tripChanged(.deleted)
         }
 
         struct Reply: Decodable {
