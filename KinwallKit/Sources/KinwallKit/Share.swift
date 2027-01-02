@@ -330,14 +330,22 @@ public enum Share {
 
     /// The server's answer as one line: its summary, or what to do about an error without one.
     public static func outcome(status: Int, data: Data) -> Outcome {
-        struct Failure: Decodable { let error: String?; let summary: String? }
+        outcome(status: status, data: data, failureAction: nil)
+    }
+
+    struct Failure: Decodable { let error: String?; let summary: String? }
+
+    static func outcome(status: Int, data: Data, failureAction: String?) -> Outcome {
         if status == 200, let r = try? JSONDecoder().decode(Result.self, from: data) { return .done(r) }
         let f = try? JSONDecoder().decode(Failure.self, from: data)
-        if let s = f?.summary?.nilIfEmpty { return .failed(s) }
+        if let s = f?.summary?.nilIfEmpty {
+            return .failed(failureAction.map { "\($0). \(s)" } ?? s)
+        }
+        let detail = f?.error?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "error \(status)"
         let message = switch status {
-        case 401, 403: signInMessage // signed out, or everyday access
+        case 401, 403: failureAction.map { "\($0). \(signInMessage)" } ?? signInMessage
         case 404: "This Kinwall can't take shares yet. Update it, then share again."
-        default: "Couldn't add it to Kinwall: \(f?.error ?? "error \(status)")."
+        default: "\(failureAction ?? "Couldn't add it to Kinwall"): \(detail)\(detail.hasSuffix(".") ? "" : ".")"
         }
         return .failed(message)
     }

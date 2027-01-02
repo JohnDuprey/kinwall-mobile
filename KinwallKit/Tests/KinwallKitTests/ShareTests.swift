@@ -71,7 +71,7 @@ import Testing
         #expect(request.kind == .place && request.name == card.name && request.phone == card.phone && request.address == card.address && request.website == card.website)
     }
 
-    @Test func answers() {
+    @Test func answers() throws {
         let ok = Data(#"{"kind":"event","summary":"Check the event: Spring fair, Sat May 9","link":"https://k/#/calendar?draft=event","review":true}"#.utf8)
         guard case .done(let r) = Share.outcome(status: 200, data: ok) else { Issue.record("not done"); return }
         #expect(r.summary == "Check the event: Spring fair, Sat May 9" && r.needsReview)
@@ -86,6 +86,10 @@ import Testing
         #expect(!Share.signInMessage.contains("grown-up"))
         #expect(Share.signInMessage == "This needs full access to Kinwall. Open Kinwall and sign in with your passkey, choosing Full access (on a phone paired with a code, sign out in Settings first), then try again.")
         #expect(Share.outcome(status: 500, data: Data()) == .failed("Couldn't add it to Kinwall: error 500."))
+        for detail in ["Server is busy", "Server is busy.", "Server is busy. "] {
+            let error = try JSONEncoder().encode(["error": detail])
+            #expect(Share.outcome(status: 500, data: error) == .failed("Couldn't add it to Kinwall: Server is busy."))
+        }
     }
 
     @Test func openingTheAppAtTheLink() {

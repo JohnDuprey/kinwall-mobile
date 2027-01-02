@@ -16,7 +16,8 @@ struct ShareStayTests {
         },
         "read": false, "checkIn": "2027-06-10", "checkOut": "2027-06-13", "suggestedTripId": "second",
         "trips": [
-          {"id": "first", "title": "City weekend", "revision": 2, "group": null, "already": null},
+          {"id": "first", "title": "City weekend", "revision": 2, "startDate": "2027-06-10",
+           "endDate": "2027-06-13", "group": null, "already": null},
           {"id": "second", "title": "Springfield trip", "revision": 4,
            "group": {"id": "old", "label": "Springfield"}, "already": {"id": "option", "groupId": "old"}}
         ]
@@ -59,20 +60,55 @@ struct ShareStayTests {
         #expect(preview.listing.price?.formattedAmount(locale: Locale(identifier: "en_US")) == "$150.00")
     }
 
-    @Test func refreshKeepsTypedNameAndUsesCurrentChoices() throws {
+    @Test func staleSavesRefreshChoicesAndKeepTypedName() throws {
         let initial = try preview(previewJSON)
         var review = Share.StayReview(initial)
         review.name = "Typed by Alex"
         review.tripId = "first"
-        let refreshed = try preview(previewJSON.replacingOccurrences(of: "\"id\": \"first\"", with: "\"id\": \"new\""))
+        #expect(Share.stayOutcome(status: 409, data: Data(), saving: true) == .changed)
+        review.refresh(try preview(previewJSON.replacingOccurrences(of: "\"revision\": 2", with: "\"revision\": 3")))
+        #expect(review.trip?.id == "first")
+        #expect(review.saveRequest?.stay?.revision == 3)
+        #expect(review.name == "Typed by Alex")
+
+        let deleted = Data(#"{"error":"Trip not found.","summary":"Trip not found."}"#.utf8)
+        #expect(Share.stayOutcome(status: 404, data: deleted, saving: true) == .changed)
+        #expect(Share.stayOutcome(status: 404, data: deleted) == .regular(.failed("Trip not found.")))
+        let refreshed = try preview(previewJSON
+            .replacingOccurrences(of: "\"id\": \"first\"", with: "\"id\": \"new\"")
+            .replacingOccurrences(of: "\"suggestedTripId\": \"second\"", with: "\"suggestedTripId\": \"new\""))
         review.refresh(refreshed)
         #expect(review.name == "Typed by Alex")
-        #expect(review.trip?.id == "second")
-        #expect(review.saveRequest == nil)
+        #expect(review.trip?.id == "new")
+        #expect(review.saveRequest?.stay?.listing.name == "Typed by Alex")
         review.refresh(try preview(previewJSON.replacingOccurrences(of: #"(?s)"trips": \[.*?\]"#, with: #""trips": []"#, options: .regularExpression)))
         #expect(review.trip == nil)
         #expect(review.saveRequest == nil)
         #expect(review.name == "Typed by Alex")
+    }
+
+    @Test func tripDateLabels() throws {
+        let locale = Locale(identifier: "en_US")
+        let initial = try preview(previewJSON)
+        #expect(initial.trips[0].dateLabel(locale: locale) == "Jun 10, 2027 – Jun 13, 2027")
+        #expect(initial.trips[1].dateLabel(locale: locale) == nil)
+        let sameDay = try preview(previewJSON.replacingOccurrences(of: "\"endDate\": \"2027-06-13\"", with: "\"endDate\": \"2027-06-10\""))
+        #expect(sameDay.trips[0].dateLabel(locale: locale) == "Jun 10, 2027")
+        let endOnly = try preview(previewJSON.replacingOccurrences(of: "\"startDate\": \"2027-06-10\"", with: "\"startDate\": null"))
+        #expect(endOnly.trips[0].dateLabel(locale: locale) == "Jun 13, 2027")
+        let startOnly = try preview(previewJSON.replacingOccurrences(of: "\"endDate\": \"2027-06-13\"", with: "\"endDate\": \"unknown\""))
+        #expect(startOnly.trips[0].dateLabel(locale: locale) == "Jun 10, 2027")
+    }
+
+    @Test func refreshErrorNamesTheFailedAction() {
+        let failure = Data(#"{"error":"Server is busy."}"#.utf8)
+        #expect(Share.stayOutcome(status: 500, data: failure, refreshing: true) ==
+            .regular(.failed("Couldn't refresh the trips: Server is busy.")))
+        #expect(Share.stayOutcome(status: 500, data: failure, saving: true) ==
+            .regular(.failed("Couldn't add it to Kinwall: Server is busy.")))
+        let summarized = Data(#"{"error":"busy","summary":"Server is busy."}"#.utf8)
+        #expect(Share.stayOutcome(status: 500, data: summarized, refreshing: true) ==
+            .regular(.failed("Couldn't refresh the trips. Server is busy.")))
     }
 
     @Test func capabilityAndOlderServer() throws {
@@ -91,10 +127,13 @@ struct ShareStayTests {
         #expect(preview.saving(result).shareStay == nil)
         let failure = Data(#"{"error":"Recipe page answered 403.","summary":"Recipe page answered 403."}"#.utf8)
         #expect(Share.stayOutcome(status: 502, data: failure) == .regular(.failed("Recipe page answered 403.")))
+        #expect(Share.stayOutcome(status: 404, data: Data("Not Found".utf8), saving: true) ==
+            .regular(.failed("This Kinwall can't take shares yet. Update it, then share again.")))
+        let disabled = Data(#"{"error":"Trips is off.","summary":"Trips is off."}"#.utf8)
+        #expect(Share.stayOutcome(status: 404, data: disabled, saving: true) == .regular(.failed("Trips is off.")))
     }
 
-    @Test func conflictAndConcurrentDuplicate() {
-        #expect(Share.stayOutcome(status: 409, data: Data(), saving: true) == .changed)
+    @Test func concurrentDuplicate() {
         let saved = Data(#"{"kind":"stay","review":false,"summary":"This listing is already in Springfield trip.","link":"https://ours.example/#/trips","staySaved":{"tripId":"second","groupId":"old","stayId":"option","already":true}}"#.utf8)
         guard case .saved(let receipt, let summary) = Share.stayOutcome(status: 200, data: saved, saving: true) else {
             Issue.record("Expected the existing-stay confirmation"); return

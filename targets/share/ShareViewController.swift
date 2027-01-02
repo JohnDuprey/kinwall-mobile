@@ -398,7 +398,7 @@ final class ShareViewController: UIViewController {
     let context = extensionContext
     review = embed(StayReview(
       stay: stay, link: link,
-      refresh: { await Share.sendStay(request) },
+      refresh: { await Share.sendStay(request, refreshing: true) },
       saved: { [weak self] summary in self?.closeReview(); self?.saved(summary) },
       other: { [weak self] kind in
         guard let self else { return }

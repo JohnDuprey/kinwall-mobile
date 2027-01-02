@@ -51,6 +51,22 @@ extension Share {
         public let endDate: String?
         public let group: Group?
         public let already: Duplicate?
+
+        public func dateLabel(locale: Locale = .current) -> String? {
+            let start = Share.stayDateLabel(startDate, locale: locale)
+            let end = Share.stayDateLabel(endDate, locale: locale)
+            if let start, let end, start != end { return "\(start) – \(end)" }
+            return start ?? end
+        }
+    }
+
+    public static func stayDateLabel(_ day: String?, locale: Locale = .current) -> String? {
+        guard let date = pickerDate(day) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.dateStyle = .medium
+        formatter.timeZone = utc
+        return formatter.string(from: date)
     }
 
     public struct StayPreview: Decodable, Equatable, Sendable {
@@ -129,8 +145,13 @@ extension Share {
         case regular(Outcome)
     }
 
-    public static func stayOutcome(status: Int, data: Data, saving: Bool = false) -> StayOutcome {
+    public static func stayOutcome(status: Int, data: Data, saving: Bool = false, refreshing: Bool = false) -> StayOutcome {
         if saving, status == 409 { return .changed }
+        if saving, status == 404,
+           let failure = try? JSONDecoder().decode(Failure.self, from: data),
+           failure.error == "Trip not found." {
+            return .changed
+        }
 
         struct Reply: Decodable {
             let kind: String
@@ -142,17 +163,17 @@ extension Share {
         }
 
         guard status == 200, let response = try? JSONDecoder().decode(Reply.self, from: data), response.kind == "stay" else {
-            return .regular(outcome(status: status, data: data))
+            return .regular(outcome(status: status, data: data, failureAction: refreshing ? "Couldn't refresh the trips" : nil))
         }
         if response.review, let preview = response.stay { return .preview(preview, link: response.link) }
         if !response.review, let saved = response.staySaved { return .saved(saved, summary: response.summary) }
-        return .regular(.failed("Couldn't read the stay from Kinwall. Try again."))
+        return .regular(.failed(refreshing ? "Couldn't refresh the trips. Try again." : "Couldn't read the stay from Kinwall. Try again."))
     }
 
     #if canImport(Security)
-    public static func sendStay(_ request: Request) async -> StayOutcome {
-        await exchange(request, reply: { stayOutcome(status: $0, data: $1, saving: request.stay != nil) },
-                       failed: { .regular(.failed($0)) })
+    public static func sendStay(_ request: Request, refreshing: Bool = false) async -> StayOutcome {
+        await exchange(request, reply: { stayOutcome(status: $0, data: $1, saving: request.stay != nil, refreshing: refreshing) },
+                       failed: { .regular(.failed(refreshing ? "Couldn't refresh the trips. \($0)" : $0)) })
     }
     #endif
 }
