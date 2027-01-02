@@ -240,7 +240,7 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
   useEffect(() => {
     if (!token) return
     const c = { baseURL: url, key: token }
-    setActivityDevice(c)
+    setActivityDevice(c, session.mode === 'oauth' ? session.tokens.clientId : undefined)
     syncNativePush(c).catch(() => {})
   }, [url, token])
 
@@ -542,7 +542,7 @@ export function WebShell({ url, session, route, invite, villageHandoff, onRouteA
         synced.current = `${url} ${m.key}`
         retryRemovalsNow(url) // signed in here again: a plain http address may have removals waiting (src/removeLater.ts)
         try {
-          setActivityDevice({ baseURL: url, key: m.key })
+          setActivityDevice({ baseURL: url, key: m.key }, session.mode === 'oauth' ? session.tokens.clientId : undefined)
           if (session.mode === 'paired') await shareKey({ baseURL: url, key: m.key })
           await ensureWidgetKey(url, m.key)
           reloadWidgets()

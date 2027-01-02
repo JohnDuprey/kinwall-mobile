@@ -101,8 +101,13 @@ struct PushKey: Codable {
             sample["type"] = "liveactivity"
             sample["aps"] = ["event": "update", "content-state": ["title": "Test", "count": 0, "done": false]] as [String: Any]
         }
-        var data = try JSONSerialization.data(withJSONObject: sample)
-        data.append(Data(repeating: 32, count: 512 - data.count))
+        return try seal(JSONSerialization.data(withJSONObject: sample))
+    }
+
+    func seal(_ payload: Data) throws -> PushBox {
+        guard let padded = [512, 1024, 2048].first(where: { $0 >= payload.count }) else { throw PushError.invalid }
+        var data = payload
+        data.append(Data(repeating: 32, count: padded - data.count))
         data.append(2)
         let sender = P256.KeyAgreement.PrivateKey()
         let salt = SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }

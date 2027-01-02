@@ -2,6 +2,7 @@ import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import * as WebBrowser from 'expo-web-browser'
 import { Platform } from 'react-native'
+import { needsRefresh, refreshed } from './tokenRefresh'
 import KinwallNative from '../modules/kinwall-native'
 
 // Signing in with Kinwall's OAuth (the same authorization server MCP clients use): the app
@@ -22,8 +23,8 @@ const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).rep
 const random = (n: number) => base64url(Crypto.getRandomValues(new Uint8Array(n)))
 const form = (fields: Record<string, string>) => Object.entries(fields).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
 
-async function tokenRequest(baseURL: string, clientId: string, fields: Record<string, string>): Promise<Tokens> {
-  const res = await fetch(new URL('oauth/token', baseURL).toString(), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form(fields) })
+async function tokenRequest(baseURL: string, clientId: string, fields: Record<string, string>, signal?: AbortSignal): Promise<Tokens> {
+  const res = await fetch(new URL('oauth/token', baseURL).toString(), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form(fields), signal })
   const r = (await res.json().catch(() => ({}))) as { access_token: string; refresh_token: string; expires_in: number; scope: string; error?: string; error_description?: string }
   if (!res.ok) throw new OAuthError(r.error ?? `http_${res.status}`, r.error_description ?? r.error ?? `HTTP ${res.status}`)
   return { baseURL, clientId, accessToken: r.access_token, refreshToken: r.refresh_token, expiresAt: Date.now() + r.expires_in * 1000, scope: r.scope }
@@ -52,7 +53,13 @@ export async function signIn(baseURL: string): Promise<Tokens | null> {
   return tokenRequest(baseURL, clientId, { grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT_URI })
 }
 
-export const refresh = (t: Tokens) => tokenRequest(t.baseURL, t.clientId, { grant_type: 'refresh_token', refresh_token: t.refreshToken, client_id: t.clientId })
+export async function refresh(t: Tokens): Promise<Tokens> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 10_000)
+  try {
+    return await tokenRequest(t.baseURL, t.clientId, { grant_type: 'refresh_token', refresh_token: t.refreshToken, client_id: t.clientId }, controller.signal)
+  } finally { clearTimeout(timeout) }
+}
 
 // The tokens, in the keychain / keystore. iOS keeps them in the shared Keychain group, where the
 // share extension (targets/share) reads them to import a recipe, refreshing and saving them back.
@@ -67,9 +74,42 @@ export async function loadTokens(): Promise<Tokens | null> {
   }
   return s ? (JSON.parse(s) as Tokens) : null
 }
-export const saveTokens = (t: Tokens) =>
-  KinwallNative ? KinwallNative.keychainSet(SHARED, true, JSON.stringify(t)) : SecureStore.setItemAsync('household', JSON.stringify(t), STORE)
+let signInWrites: Promise<unknown> = Promise.resolve()
+let signInGeneration = 0
+function writeSignIn(write: () => Promise<unknown>) {
+  const next = signInWrites.then(write, write)
+  signInWrites = next.catch(() => {})
+  return next
+}
+export const saveTokens = (t: Tokens) => writeSignIn(() =>
+  KinwallNative ? KinwallNative.keychainSet(SHARED, true, JSON.stringify(t)) : SecureStore.setItemAsync('household', JSON.stringify(t), STORE))
+let refreshing: Promise<Tokens | null> | null = null
+/** Tokens good for at least five minutes, refreshing if needed (`force`: now, e.g. the server
+ * rejected keys that look fine). Null when the grant is gone (revoked, or the refresh token
+ * expired): the foreground caller signs out. One refresh at a time here (refresh tokens rotate); the share
+ * sheet and Siri refresh apart from it (src/tokenRefresh.ts). */
+export function freshTokens(t: Tokens, force = false): Promise<Tokens | null> {
+  if (!force && !needsRefresh(t)) return Promise.resolve(t)
+  const generation = signInGeneration
+  if (!refreshing) {
+    const pending = refreshed(t, force, {
+      load: async () => {
+        const saved = await loadTokens()
+        return saved?.clientId === t.clientId ? saved : null
+      },
+      refresh,
+      save: next => generation === signInGeneration ? saveTokens(next) : Promise.resolve(),
+    }).finally(() => { if (refreshing === pending) refreshing = null })
+    refreshing = pending
+  }
+  return refreshing.then(next => generation === signInGeneration ? next : null)
+}
+
 export async function clearTokens() {
-  await KinwallNative?.keychainSet(SHARED, true, null)
-  await SecureStore.deleteItemAsync('household', STORE)
+  signInGeneration++
+  refreshing = null
+  await writeSignIn(async () => {
+    await KinwallNative?.keychainSet(SHARED, true, null)
+    await SecureStore.deleteItemAsync('household', STORE)
+  })
 }

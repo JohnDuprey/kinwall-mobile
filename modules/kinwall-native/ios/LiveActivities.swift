@@ -5,12 +5,16 @@ import UIKit
 
 /// The app's Live Activities (a cooking timer, a shopping trip, the next leave-by or start-prep
 /// time, a medicine that's due), started, updated and ended from the web app's messages (src/liveActivities.ts, and
-/// web/src/liveActivity.ts in the kinwall repo, which decides what they say). One of each kind at a
-/// time. The deployment target is iOS 17, so ActivityKit and its interactive buttons are always
+/// web/src/liveActivity.ts in the kinwall repo, which decides what they say). The server may
+/// start one medicine card per person. The deployment target is iOS 17, so ActivityKit and its interactive buttons are always
 /// there; Live Activities turned off in Settings make all of this a no-op.
 @MainActor public enum LiveActivities {
     typealias Attributes = KinwallActivityAttributes
     private static let eventWork = EventActivityCoordinator()
+    private static var medicineOwned = false
+    private static var medicineSurvivors = Set<String>()
+    private static var observed = Set<String>()
+    private static var reportedMedicine: [String: (token: [String: Any], send: ([String: Any]) -> Void)] = [:]
 
     /// Apple push is only signed in with a paid team: the plugin sets KinwallPush when a build has
     /// the push entitlement (KINWALL_PUSH=1 at prebuild, docs/PLAN.md). Without it no tokens are asked for.
@@ -40,7 +44,8 @@ import UIKit
     nonisolated static let shoppingIdle: TimeInterval = 3 * 60 * 60
 
     private static func close(_ activity: Activity<Attributes>, _ content: ActivityContent<Attributes.ContentState>? = nil, after: Date? = nil) async {
-        endedHere.insert(activity.id)
+        if activity.attributes.kind == "cooking" { endedHere.insert(activity.id) }
+        forgetMedicineToken(activity.id)
         await activity.end(content, dismissalPolicy: after.map { .after($0) } ?? .immediate)
     }
 
@@ -57,6 +62,12 @@ import UIKit
     private static func setActivity(kind: String, json: String, colors: Attributes.Colors?, onToken: @escaping ([String: Any]) -> Void) async throws {
         if (kind == "medication" || kind == "event") && UIApplication.shared.applicationState != .active { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled, let (attributes, state, stale) = try content(kind: kind, json: json, colors: colors) else { return }
+        if kind == "medication" {
+            // No stale date, no new or changed card: the one that's up keeps its own limit.
+            guard !medicineOwned, let stale, stale > .now else { return }
+            try await setMedicine(attributes, state, stale, onToken)
+            return
+        }
         if kind == "event", let key = attributes.activity, UserDefaults.standard.bool(forKey: "dismissed:" + key) { return }
         var current: Activity<Attributes>?
         for activity in onScreen(kind).sorted(by: { $0.id < $1.id }) {
@@ -81,6 +92,52 @@ import UIKit
         if push { watchToken(activity, onToken) }
         if kind == "cooking" { watchSwipe(activity) }
         if kind == "event" { watchEventDismissal(activity) }
+    }
+
+    static func setMedicineOwnership(_ owned: Bool) async -> [String] {
+        var retired: [String] = []
+        try? await eventWork.perform {
+            let enrolling = owned && !medicineOwned
+            medicineOwned = owned
+            if enrolling {
+                for card in onScreen("medication") where card.opened.attributes.person == nil {
+                    if let key = card.opened.attributes.activity { retired.append(key) }
+                    await close(card)
+                }
+            }
+            await coalesce("medication", preferred: nil)
+        }
+        return retired
+    }
+
+    private static func setMedicine(_ attributes: Attributes, _ state: Attributes.ContentState, _ stale: Date, _ onToken: @escaping ([String: Any]) -> Void) async throws {
+        await coalesce("medication", preferred: nil)
+        let cards = onScreen("medication").filter(running)
+        if cards.contains(where: { serverMedicine($0) || $0.opened.attributes.person != nil }) { return }
+        var current = cards.first { $0.opened.attributes.activity == attributes.activity }
+        for card in cards where card.id != current?.id { await close(card) }
+        // Upgrade a legacy local card before writing any new content onto it.
+        if let card = current, card.attributes.kind != "sealed", card.attributes.dose != nil {
+            await close(card)
+            current = nil
+        }
+        if (try? PushStore.liveRing()) == nil { _ = PushStore.announcement(live: true) }
+        let display = state.keepingFailure(of: current?.opened.state)
+        let sealed = (try? PushStore.liveRing()).flatMap { try? attributes.sealedMedicine(display, using: $0.current) }
+        let raw: Attributes
+        if sealed != nil { raw = .init(kind: "sealed", name: "Kinwall", activity: Attributes.localMedicine) }
+        else { raw = .init(kind: "medication", name: "Medicine", activity: attributes.activity) }
+        let next = ActivityContent(state: sealed ?? .init(title: Attributes.closedTitle), staleDate: stale)
+        if let card = current {
+            if card.attributes.kind == raw.kind {
+                await card.update(next)
+                return
+            }
+            await close(card)
+        }
+        let push = pushEnabled && sealed != nil
+        let card = try Activity.request(attributes: raw, content: next, pushType: push ? .token : nil)
+        if push { watchToken(card, onToken) }
     }
 
     nonisolated private static func watchEventDismissal(_ activity: Activity<Attributes>) {
@@ -113,7 +170,12 @@ import UIKit
     static func end(kind: String) async {
         if (kind == "medication" || kind == "event") && UIApplication.shared.applicationState != .active { return }
         if coalesced.contains(kind) {
-            try? await eventWork.perform { for activity in onScreen(kind) { await close(activity) } }
+            try? await eventWork.perform {
+                if kind == "medication" && medicineOwned { return }
+                for activity in onScreen(kind) where kind != "medication" || activity.opened.attributes.person == nil {
+                    await close(activity)
+                }
+            }
         } else {
             for activity in onScreen(kind) { await close(activity) }
         }
@@ -128,7 +190,10 @@ import UIKit
     /// Ones the page can't end because the app wasn't open: a leave-by past its end, a cooking
     /// timer that rang half an hour ago, a shopping trip idle for `shoppingIdle`. Called when the app comes back and from background refresh.
     static func endStale(now: Date = .now) async {
-        try? await eventWork.perform { await removeStale(now: now) }
+        try? await eventWork.perform {
+            await removeStale(now: now)
+            await coalesce("medication", preferred: nil)
+        }
     }
 
     private static func removeStale(now: Date) async {
@@ -137,56 +202,102 @@ import UIKit
             // A sealed card the app can't open either, with its key readable: it never will, and with
             // no update token the server can't end it. Opening Kinwall takes it away.
             let lost = activity.attributes.kind == "sealed" && s.title == Attributes.closedTitle && (try? PushStore.liveRing()) != nil
-            let over = (s.event.flatMap { date($0.endsAt) }.map { $0 <= now } ?? false) || (a.endsAt.map { $0 <= now } ?? false) || (a.kind == "cooking" && (s.date.map { $0.addingTimeInterval(30 * 60) <= now } ?? false)) || (a.kind == "shopping" && (activity.content.staleDate.map { $0 <= now } ?? false))
-            if over || lost { await close(activity) }
+            let over = (s.event.flatMap { date($0.endsAt) }.map { $0 <= now } ?? false) || (a.endsAt.map { $0 <= now } ?? false) || (a.kind == "medication" && (activity.content.staleDate.map { $0 <= now } ?? false)) || (a.kind == "cooking" && (s.date.map { $0.addingTimeInterval(30 * 60) <= now } ?? false)) || (a.kind == "shopping" && (activity.content.staleDate.map { $0 <= now } ?? false))
+            // A taken card the intent didn't get to end (the app closed in between) goes now.
+            if over || lost || s.saysTaken { await close(activity) }
         }
     }
 
     /// With push (a paid team): the push-to-start token, and each leave-by activity's update token
     /// (ones the server started too), for the app to register with the server.
     nonisolated static func watchPush(_ onToken: @escaping ([String: Any]) -> Void) {
-        Task { @MainActor in try? await eventWork.perform { for kind in coalesced { await coalesce(kind, preferred: nil) } } }
-        guard pushEnabled else { return }
-        if #available(iOS 17.2, *) {
-            Task { for await data in Activity<Attributes>.pushToStartTokenUpdates { onToken(["kind": "start", "token": hex(data)]) } }
+        Task { @MainActor in
+            try? await eventWork.perform { for kind in coalesced { await coalesce(kind, preferred: nil) } }
+            guard pushEnabled else { return }
+            if #available(iOS 17.2, *) {
+                Task {
+                    if let data = Activity<Attributes>.pushToStartToken { onToken(["kind": "start", "token": hex(data)]) }
+                    for await data in Activity<Attributes>.pushToStartTokenUpdates { onToken(["kind": "start", "token": hex(data)]) }
+                }
+            }
+            for activity in Activity<Attributes>.activities { watchToken(activity, onToken) }
+            for await activity in Activity<Attributes>.activityUpdates { watchToken(activity, onToken) }
         }
-        for activity in Activity<Attributes>.activities where activity.opened.attributes.activity != nil { watchToken(activity, onToken) }
-        Task { for await activity in Activity<Attributes>.activityUpdates where activity.opened.attributes.activity != nil { watchToken(activity, onToken) } }
     }
 
     /// Kinds the server can start by push while the app shows one too.
     nonisolated static let coalesced: Set<String> = ["event", "medication"]
 
-    /// Apple may start a card while the foreground app is creating one, or deliver the same card
-    /// twice. Reconcile on arrival, not only when the web page next refreshes, and keep one
-    /// deterministic live instance of the kind.
+    private static func running(_ card: Activity<Attributes>) -> Bool {
+        card.activityState == .active || card.activityState == .stale
+    }
+
+    private static func serverMedicine(_ card: Activity<Attributes>) -> Bool {
+        card.attributes.kind == "sealed" && card.attributes.activity != Attributes.localMedicine
+    }
+
+    /// Reconcile from the current inventory, never from the token callback's ordering.
     private static func coalesce(_ kind: String, preferred: String?) async {
         let cards = onScreen(kind)
+        if kind == "medication" {
+            let keep = EventActivityCoordinator.medicineKeepers(cards.map {
+                let a = $0.opened.attributes
+                return .init(id: $0.id, activity: a.activity, person: a.person, remote: serverMedicine($0),
+                             running: running($0) && (a.endsAt ?? $0.content.staleDate ?? .distantFuture) > .now)
+            }, preferred: medicineSurvivors)
+            medicineSurvivors = keep
+            for card in cards where running(card) && !keep.contains(card.id) { await close(card) }
+            return
+        }
         let keep = EventActivityCoordinator.keeper(cards.map {
-            .init(id: $0.id, activity: $0.opened.attributes.activity, running: ($0.activityState == .active || $0.activityState == .stale) && !UserDefaults.standard.bool(forKey: "dismissed:" + ($0.opened.attributes.activity ?? "")))
+            .init(id: $0.id, activity: $0.opened.attributes.activity, running: running($0) && !UserDefaults.standard.bool(forKey: "dismissed:" + ($0.opened.attributes.activity ?? "")))
         }, preferred: preferred)
         for card in cards where card.id != keep { await close(card) }
     }
 
-    nonisolated private static func watchToken(_ activity: Activity<Attributes>, _ onToken: @escaping ([String: Any]) -> Void) {
-        let kind = activity.opened.attributes.kind
-        guard kind != "sealed" else { return }
-        if kind == "event" { watchEventDismissal(activity) }
-        if coalesced.contains(kind) {
-            Task { @MainActor in try? await eventWork.perform { await coalesce(kind, preferred: activity.opened.attributes.activity) } }
+    private static func forgetMedicineToken(_ id: String) {
+        guard let old = reportedMedicine.removeValue(forKey: id) else { return }
+        var discarded = old.token
+        discarded["discarded"] = true
+        discarded["token"] = ""
+        old.send(discarded)
+    }
+
+    private static func watchToken(_ activity: Activity<Attributes>, _ onToken: @escaping ([String: Any]) -> Void) {
+        let initial = activity.opened.attributes
+        let mayBeMedicine = initial.kind == "medication" || initial.kind == "sealed"
+        guard mayBeMedicine || initial.activity != nil, running(activity), observed.insert(activity.id).inserted else { return }
+        if initial.kind == "event" { watchEventDismissal(activity) }
+
+        func publish() async {
+            try? await eventWork.perform {
+                let before = activity.opened.attributes
+                if coalesced.contains(before.kind) { await coalesce(before.kind, preferred: before.activity) }
+                let a = activity.opened.attributes
+                guard running(activity), let key = a.activity, let data = activity.pushToken else { return }
+                var token: [String: Any] = ["kind": "update", "token": hex(data), "activity": key, "instance": activity.id]
+                if let ends = a.endsAt { token["endsAt"] = ISO8601DateFormatter().string(from: ends) }
+                if a.kind == "medication" {
+                    if let old = reportedMedicine[activity.id]?.token,
+                       old["token"] as? String == token["token"] as? String,
+                       old["activity"] as? String == key { return }
+                    forgetMedicineToken(activity.id)
+                    reportedMedicine[activity.id] = (token, onToken)
+                }
+                onToken(token)
+            }
         }
         Task {
-            for await data in activity.pushTokenUpdates {
-                var token: [String: Any] = ["kind": "update", "token": hex(data), "activity": activity.opened.attributes.activity ?? ""]
-                if let ends = activity.opened.attributes.endsAt { token["endsAt"] = ISO8601DateFormatter().string(from: ends) }
-                if coalesced.contains(kind) {
-                    let registered = token
-                    try? await eventWork.perform {
-                        await coalesce(kind, preferred: activity.opened.attributes.activity)
-                        // A duplicate's late token must never replace the survivor's server token.
-                        if activity.activityState == .active || activity.activityState == .stale { onToken(registered) }
-                    }
-                } else { onToken(token) }
+            await publish()
+            for await _ in activity.pushTokenUpdates { await publish() }
+        }
+        let changes = mayBeMedicine ? Task { for await _ in activity.contentUpdates { await publish() } } : nil
+        Task {
+            for await state in activity.activityStateUpdates where state == .ended || state == .dismissed {
+                changes?.cancel()
+                observed.remove(activity.id)
+                forgetMedicineToken(activity.id)
+                return
             }
         }
     }

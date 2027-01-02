@@ -88,7 +88,7 @@ enum GotItError: Error, CustomLocalizedStringResourceConvertible {
 
 // Taken and Snooze on the medicine Live Activity (targets/widgets/LiveActivities.swift): the dose is
 // marked with the widgets' key, which belongs to the device's person, so the server lets a person's
-// own phone mark only theirs. Both end the activity; the web app starts it again when a snooze runs out.
+// own phone mark only theirs. Both end the activity; a snoozed card can return when the dose is due again.
 struct MarkDoseActivityIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Mark a dose"
     /// Writes to the family's Kinwall: only on an unlocked device (docs/WIDGETS-AND-WATCH.md, Locked iPhone).
@@ -102,26 +102,56 @@ struct MarkDoseActivityIntent: LiveActivityIntent {
     init(medicationId: String, date: String, time: String, action: String) { self.medicationId = medicationId; self.date = date; self.time = time; self.action = action }
 
     func perform() async throws -> some IntentResult {
-        let mine = Activity<KinwallActivityAttributes>.activities.filter { $0.attributes.opened($0.content.state).attributes.dose == .init(medicationId: medicationId, date: date, time: time) }
+        let tuple = KinwallActivityAttributes.Dose(medicationId: medicationId, date: date, time: time)
+        func matches(_ card: Activity<KinwallActivityAttributes>) -> Bool {
+            card.attributes.opened(card.content.state).attributes.dose == tuple
+        }
+        let mine = Activity<KinwallActivityAttributes>.activities.filter(matches)
         let connection = try? SharedKeychain.widgetStore.load()
         if connection == nil, (try? SharedKeychain.demoStore.load()) == nil { throw GotItError.signedOut } // the demo: nothing to save
-        let before = mine.map { $0.content.state }
-        for activity in mine { await saySaving(activity, action == "snooze" ? "Snoozing…" : WidgetTapNote.saving) }
+        for activity in mine where matches(activity) {
+            var state = activity.content.state
+            state.status = action == "snooze" ? "Snoozing…" : WidgetTapNote.saving
+            state.statusUntil = nil
+            state.busy = true
+            await activity.update(ActivityContent(state: state, staleDate: activity.content.staleDate))
+        }
         if let connection {
             let dose = DueDose(medicationId: medicationId, memberId: "", date: date, time: time, dueAt: "", name: nil, dose: nil)
             do { try await KinwallClient(connection).mark(dose, action == "snooze" ? .snooze : .taken) } catch {
                 // It comes back, saying so, with Taken and Snooze there to try again.
-                for (activity, s) in zip(mine, before) { await sayFailed(activity, s, WidgetTapNote.failure(error, doing: action == "snooze" ? "Snooze" : "Taken")) }
+                for activity in mine where matches(activity) {
+                    var state = activity.content.state
+                    state.status = WidgetTapNote.failure(error, doing: action == "snooze" ? "Snooze" : "Taken")
+                    state.statusUntil = .now.addingTimeInterval(KinwallActivityAttributes.ContentState.failureFor)
+                    state.busy = nil
+                    await activity.update(ActivityContent(state: state, staleDate: activity.content.staleDate))
+                }
                 return .result()
             }
         }
-        // Either way it goes: Taken says so for a few seconds, and after a snooze the web app starts it again when it's due.
-        for activity in mine {
-            if action == "snooze" { await activity.end(nil, dismissalPolicy: .immediate); continue }
-            var s = activity.content.state
-            s.status = WidgetTapNote.taken
-            await activity.end(ActivityContent(state: s, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(4)))
+        // Snooze clears only this dose's card until it's due again.
+        if action == "snooze" {
+            for activity in mine where matches(activity) { await activity.end(nil, dismissalPolicy: .immediate) }
+            return .result()
         }
+        // iOS takes an ended activity out of the Dynamic Island at once, so Taken is shown first and the
+        // card ended 2 seconds later. Nothing here holds up another card's buttons. The near stale date
+        // lets the app's sweep take the card away if this is cut short (so does the server's own end).
+        var shown: [(Activity<KinwallActivityAttributes>, ActivityContent<KinwallActivityAttributes.ContentState>)] = []
+        for activity in mine where matches(activity) {
+            var s = activity.content.state
+            s.status = KinwallActivityAttributes.ContentState.taken
+            s.statusUntil = nil
+            // No buttons while it stays: the card just read may predate "Saving…".
+            s.busy = true
+            let content = ActivityContent(state: s, staleDate: .now.addingTimeInterval(4))
+            await activity.update(content)
+            shown.append((activity, content))
+        }
+        try? await Task.sleep(for: .seconds(2)) // cancelled: end it now
+        // Already ended by the server's push: ending again leaves it ended. The Lock Screen keeps it 2 more seconds.
+        for (activity, content) in shown { await activity.end(content, dismissalPolicy: .after(.now.addingTimeInterval(2))) }
         return .result()
     }
 }

@@ -51,6 +51,9 @@ public struct KinwallActivityAttributes: ActivityAttributes {
         /// How long a button's failure line outlasts the page's updates: a button's wake reloads the
         /// app's page about 2 s later, and its update would wipe the reason before it could be read.
         public static let failureFor: TimeInterval = 60
+        /// The status Taken leaves once the dose is saved: the card has nothing left to do.
+        public static let taken = "💊 Marked as taken"
+        public var saysTaken: Bool { status == Self.taken }
 
         /// The page's update, still saying why the last button's save failed while that's fresh and
         /// the activity is on the same item. A done line, or a later success, isn't kept.
@@ -129,8 +132,10 @@ public struct KinwallActivityAttributes: ActivityAttributes {
     public var endsAt: Date?
     public var colors: Colors?
     public var dose: Dose?
+    /// Opaque grouping value sent only inside sealed medicine attributes.
+    public var person: String?
 
-    public init(kind: String, name: String, listId: String? = nil, eventId: String? = nil, activity: String? = nil, endsAt: Date? = nil, colors: Colors? = nil, dose: Dose? = nil) {
-        self.kind = kind; self.name = name; self.listId = listId; self.eventId = eventId; self.activity = activity; self.endsAt = endsAt; self.colors = colors; self.dose = dose
+    public init(kind: String, name: String, listId: String? = nil, eventId: String? = nil, activity: String? = nil, endsAt: Date? = nil, colors: Colors? = nil, dose: Dose? = nil, person: String? = nil) {
+        self.kind = kind; self.name = name; self.listId = listId; self.eventId = eventId; self.activity = activity; self.endsAt = endsAt; self.colors = colors; self.dose = dose; self.person = person
     }
 }

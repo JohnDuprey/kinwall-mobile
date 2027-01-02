@@ -59,3 +59,28 @@ test('Live Activity push accepts legacy confirmation and retries explicit key mi
  assert.equal(activityPushReady({push:true,encryptionKeyId:null},null),true)
  assert.equal(activityPushReady({push:false,encryptionKeyId:'phone-key'},encryption),false)
 })
+
+test('capable devices negotiate with a one-card server before dropping event preferences', async () => {
+ const {registerActivityPush} = await import('../src/activityPushPreferences.ts')
+ const p = activityPushPreferences(true, {on:true,kids:true}, true, true, true)
+ assert.equal(p.medicationPerPerson, true)
+ assert.equal(activityPushPreferences(true, {on:true}, false, true, true).medicationPerPerson, undefined)
+ const token = {kind:'start' as const, token:'obvious-fake'}
+ const sent: unknown[] = []
+ const accepted = await registerActivityPush(token, p, async body => {
+   sent.push(body)
+   if ((body.preferences as typeof p).medicationPerPerson) throw {status:400}
+   return {push:true}
+ }, error => (error as {status:number}).status === 400)
+ assert.equal(accepted.medicationPerPerson, false)
+ assert.deepEqual(sent, [{...token, preferences:p}, {...token, preferences:{events:true,leaveBy:true,medications:true,medicationNames:false,kidDoses:true}}])
+})
+
+
+test('key loss leaves the foreground medicine fallback and preserves other starts',async()=>{
+ const {activityStartPreferences} = await import('../src/activityPushPreferences.ts')
+ const p=activityPushPreferences(true,{on:true,names:true,kids:true},true,true,true)
+ assert.deepEqual(activityStartPreferences(p,false,true),{events:true,leaveBy:true,medications:false,medicationNames:false,kidDoses:false})
+ assert.equal(activityStartPreferences(p,true,false).medicationPerPerson,undefined)
+ assert.equal(activityStartPreferences(p,true,true).medicationPerPerson,true)
+})

@@ -45,7 +45,7 @@ import Testing
     @Test func liveActivityButtonsSayWhatTheyreDoing() {
         #expect(WidgetTapNote.ticking("Dish soap") == "Ticking off Dish soap…")
         #expect(WidgetTapNote.got("Dish soap") == "✓ Got Dish soap")
-        #expect(WidgetTapNote.saving == "Saving…" && WidgetTapNote.taken == "💊 Marked as taken")
+        #expect(WidgetTapNote.saving == "Saving…")
     }
 }
 
