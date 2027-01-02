@@ -9,11 +9,14 @@ struct StayReview: View {
   @State private var form: Share.StayReview
   @State private var link: String
   @State private var working = false
+  @State private var saving = false
+  @State private var editingName = false
   @State private var tripChange: Share.StayTripChange?
   @State private var notice: String?
   @State private var choosingTrip = false
   @State private var failedPhotoAddress: String?
   @FocusState private var nameFocused: Bool
+  @Environment(\.dynamicTypeSize) private var typeSize
   let refresh: () async -> Share.StayOutcome
   let saved: (String) -> Void
   let other: (Share.Kind) -> Void
@@ -115,6 +118,7 @@ struct StayReview: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
           Button(action: cancel) { Image(systemName: "xmark") }.accessibilityLabel("Cancel")
+            .disabled(saving)
         }
       }
     }
@@ -131,10 +135,19 @@ struct StayReview: View {
   private var nameEditor: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text("Name").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
-      ZStack(alignment: .leading) {
-        if !nameFocused {
+      // Only one of the two is in the view at a time, so VoiceOver stops once.
+      Group {
+        if editingName {
+          TextField("Name", text: $form.name)
+            .focused($nameFocused)
+            .submitLabel(.done)
+            .onSubmit { nameFocused = false }
+            .accessibilityLabel("Name")
+            .frame(minHeight: 44)
+            .onAppear { nameFocused = true }
+        } else {
           Button {
-            nameFocused = true
+            editingName = true
           } label: {
             Text(form.name.isEmpty ? "Enter a name" : form.name)
               .foregroundStyle(form.name.isEmpty ? .secondary : .primary)
@@ -147,17 +160,11 @@ struct StayReview: View {
           .accessibilityLabel("Name")
           .accessibilityValue(form.name)
         }
-        TextField("Name", text: $form.name)
-          .focused($nameFocused)
-          .submitLabel(.done)
-          .onSubmit { nameFocused = false }
-          .accessibilityLabel("Name")
-          .frame(minHeight: 44)
-          .opacity(nameFocused ? 1 : 0)
-          .allowsHitTesting(nameFocused)
-          .accessibilityHidden(!nameFocused)
       }
       .font(.title3.bold())
+    }
+    .onChange(of: nameFocused) { _, focused in
+      if !focused { editingName = false }
     }
   }
 
@@ -199,8 +206,9 @@ struct StayReview: View {
           Label("Already in this trip", systemImage: "checkmark.circle").frame(maxWidth: .infinity, minHeight: 44)
         } else {
           Text("To: \(trip.title)")
-            .lineLimit(1)
+            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
             .truncationMode(.middle)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
           primary("Add", enabled: form.saveRequest != nil) { Task { await add() } }
         }
@@ -234,7 +242,10 @@ struct StayReview: View {
     working = true
     defer { working = false }
     notice = nil
-    switch await Share.sendStay(request) {
+    saving = true
+    let outcome = await Share.sendStay(request)
+    saving = false
+    switch outcome {
     case .saved(_, let summary): saved(summary)
     case .tripChanged(let change):
       tripChange = change
